@@ -1,0 +1,22 @@
+[configuration]
+
+compatibility_minimum = "${CompatibilityMinimum}"
+entry_symbol = "${EntrySymbol}"
+reloadable = ${Reloadable}
+
+[libraries]
+
+macos.debug = "lib/lib${LibraryName}.dylib"
+macos.release = "lib/lib${LibraryName}.dylib"
+windows.debug.x86_64 = "bin/${LibraryName}.dll"
+windows.release.x86_64 = "bin/${LibraryName}.dll"
+windows.debug.arm64 = "bin/${LibraryName}.dll"
+windows.release.arm64 = "bin/${LibraryName}.dll"
+linux.debug.x86_64 = "lib/lib${LibraryName}.so"
+linux.release.x86_64 = "lib/lib${LibraryName}.so"
+linux.debug.arm64 = "lib/lib${LibraryName}.so"
+linux.release.arm64 = "lib/lib${LibraryName}.so"
+linux.debug.rv64 = "lib/lib${LibraryName}.so"
+linux.release.rv64 = "lib/lib${LibraryName}.so"
+web.debug.wasm32 = "lib/${LibraryName}.wasm"
+web.release.wasm32 = "lib/${LibraryName}.wasm"

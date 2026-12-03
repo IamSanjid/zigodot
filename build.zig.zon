@@ -1,0 +1,21 @@
+.{
+    .name = .zigodot,
+    .version = "0.0.1",
+    .dependencies = .{
+        .translate_c = .{
+            .url = "git+https://github.com/IamSanjid/translate-c#3e58b9484fda8f4d418e84a36aa35241907690ab",
+            .hash = "translate_c-0.1.0-dev-Q_BUWphkBwBaR4XLeFGM41S-YHMUEBdbIxEutyY0jrA2",
+        },
+        .casez = .{
+            .url = "git+https://github.com/IamSanjid/casez.git#3b12384330dfd56811b31caaf0561e395ae1ace2",
+            .hash = "casez-0.0.1-aTb4Gn-PAADH8-nneQBrK6WUyax6clznmmOzAW_A8VEW",
+        },
+        .zlob = .{
+            .url = "git+https://github.com/IamSanjid/zlob.git?ref=zig-master#6d807ecead98860362be706f6d617ce3fb73acee",
+            .hash = "zlob-1.8.3-zzE2lYN0DAD8C8OusnIWTuKHxfns70irKLhrFYdr2F_5",
+        },
+    },
+    .minimum_zig_version = "0.18.0-dev.861+1a0778dc2",
+    .paths = .{""},
+    .fingerprint = 0x480be33079f740d3,
+}
