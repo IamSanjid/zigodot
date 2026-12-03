@@ -23,7 +23,7 @@ export fn ${NameIdent}_init(
     // Editor-only classes are excluded here: `ClassOptions` applies to the
     // whole call, so they use the editor-only APIs below.
     godot.registry().addClasses(
-        .{ example.TestNode, example.test_node2 },
+        .{example_runtime},
         .{
             .auto_onready = true,
             // Editor class: no runtime placeholder in the editor.
@@ -40,7 +40,7 @@ export fn ${NameIdent}_init(
     // plugin add. The editor level is required for editor-only registration.
     // `TestEditorPlugin` creates these two and adds them to the editor.
     godot.registry().addEditorClasses(
-        .{ example.TestEditorOnly, example.TestEditorDock, example.TestInspectorPlugin },
+        .{ example_editor.TestEditorOnly, example_editor.TestEditorDock, example_editor.TestInspectorPlugin },
         .{},
         .{
             .instance_allocator = godot.engine_allocator,
@@ -54,7 +54,7 @@ export fn ${NameIdent}_init(
     // The runtime registers and adds this class only inside the editor, at the
     // level where its `EditorPlugin` parent class exists.
     godot.registry().addEditorPluginClasses(
-        .{example.TestEditorPlugin},
+        .{example_editor.TestEditorPlugin},
         .{},
         .{
             .instance_allocator = godot.engine_allocator,
@@ -73,4 +73,5 @@ const std = @import("std");
 const godot = @import("godot");
 const gdi = godot.bindings.interface;
 
-const example = @import("example.gen.zig");
+const example_runtime = @import("example.runtime.gen.zig");
+const example_editor = @import("example.editor.gen.zig");

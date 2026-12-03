@@ -11,7 +11,8 @@ decisions. Build wiring is in [build.md](build.md); naming rules in
 ```text
 src/entrypoint.zig        entry point; replace with your extension
 src/example/              example extension classes (scaffold)
-src/example.gen.zig       generated example class namespace (ignored)
+src/example.runtime.gen.zig  generated runtime class namespace (ignored)
+src/example.editor.gen.zig   generated editor class namespace (ignored)
 src/godot/
   godot.zig               public facade imported as `godot`
   runtime.zig             process-wide dispatcher/registry state and engine lifecycle
@@ -145,7 +146,7 @@ The repository is a clone-first template, so keep these categories explicit:
 | Category | Files | Copy behavior |
 |---|---|---|
 | durable support | `src/godot/` hand-written files, `build/` (helpers and template assets, including `build/templates/.gdextension`), `generator/`, `gd_interface/`, durable docs | Copied by `zig build template` (docs stay in the template repository). A generated copy renders its own descriptor from the copied `build/templates/.gdextension`; project generation writes no `.gdextension`. |
-| example scaffold | `src/entrypoint.zig`, `src/example/`, example scan wiring in `build.zig`, `src/example.gen.zig` | `src/entrypoint.zig` is rewritten; `-Dlevel=default` keeps the scaffold, `-Dlevel=minimal` omits `src/example/` and the example wiring. |
+| example scaffold | `src/entrypoint.zig`, `src/example/`, the example scan wiring in `build.zig`, `src/example.runtime.gen.zig`, `src/example.editor.gen.zig` | `src/entrypoint.zig` is rewritten; `-Dlevel=default` keeps the scaffold, `-Dlevel=minimal` omits `src/example/` and the example wiring. |
 | generated output | bindgen/codegen subtrees, `*.gen.zig` modules | Never edit; not copied, regenerate with `zig build gen` in the copy. |
 
 Template text substitutes `${Name}`, `${NameIdent}`, `${Fingerprint}`, and
@@ -164,9 +165,9 @@ policy.
 
 | File | May import | Responsibility |
 |---|---|---|
-| `build.zig` (root) | the `build/` helpers, `generator/` | Project build graph: options, step names/dependencies, the dynamic library, `addBundle`, the example scan, test steps, and the template step. Project code, not a reusable helper. |
+| `build.zig` (root) | the `build/` helpers, `generator/` | Project build graph: options, step names/dependencies, the dynamic library, `addBundle`, the example class-file scans, test steps, and the template step. Project code, not a reusable helper. |
 | `build/generator.zig` | `std`, `generator/model/api_options.zig` | Bindgen/codegen wiring: builds the host generator, runs bindgen/codegen, and runs the generator tests. |
-| `build/class_files.zig` | `std` | Optional class-file scan and generated class-namespace module. |
+| `build/class_files.zig` | `std` | Optional class-file scan: one generated class-namespace module per call, selected by `patterns` and `ignores` globs. |
 | `build/tests.zig` | `std`, `build/godot.zig` | Builds the test actions: runtime/godot tests, bindings tests, compile-error probes, and the live fixture installs/runs. |
 | `build/godot.zig` | `std` | Reusable GDExtension and Godot-process helpers: `addRun` (a Godot process step, `RunOrFail`) and `addBundle` (dynamic library install plus descriptor render/install). |
 | `build/template.zig` | `std`, `build/tools/template_gen.zig` | Template step wiring: embeds the template assets and `.gitignore`/`.gitattributes`, builds the host generator, and forwards outdir/name/level/extra ignores. |
@@ -236,10 +237,11 @@ argument is `f64`, not the ptrcall public `real_t`), and marker identity does no
 register them because registration only scans extension classes. Canonical
 contract: [signals.md#generated-engine-signals](signals.md#generated-engine-signals).
 
-`src/*.gen.zig` class-file namespace modules are produced by the `scan` build
-step, already included in `zig build gen`. They are ignored and must be
-regenerated, not edited. They import user class files, so scanner output may
+`src/*.gen.zig` class-file namespace modules come from the `scan` step inside
+`zig build gen`; the example runs one scan for runtime classes and one for
+editor helpers and plugins. Scanner output imports user class files, so it may
 reference annotations and registration even though generator output does not.
+Scan configuration: [README.md](../README.md#class-file-scanning).
 
 Codegen does not own registration, class-instance lifecycle, or property
 registration.
@@ -475,13 +477,12 @@ bindings-only path is documented in [bindings-only.md](bindings-only.md#caveats)
 
 ## Example scaffold
 
-`src/entrypoint.zig`, `src/example/`, and the generated `src/example.gen.zig`
-are a working example, not durable runtime API. `zig build template` treats
-them as scaffold source: `-Dlevel=default` rewrites the entry point and keeps
-`src/example/` with the scan wiring, while `-Dlevel=minimal` omits the example
-classes and scan wiring. Replace the remaining example registration and class
-scan paths when starting from the default level. `godot.zig` must not acquire
-example-only declarations; keep demo classes in `src/example/`.
+`src/entrypoint.zig`, `src/example/`, and the generated `src/*.gen.zig` modules
+are a working example, not durable runtime API. `zig build template` rewrites
+the entry point; `-Dlevel=default` keeps the scaffold and its scan wiring,
+`-Dlevel=minimal` omits them. Replace the example registration and scan paths
+when starting from the default level. `godot.zig` must not acquire example-only
+declarations; keep demo classes in `src/example/`.
 
 `USAGE_SKETCH.md` is a historical design sketch, not current API. Use
 [docs/build.md](build.md) and [docs/registration.md](registration.md) for the

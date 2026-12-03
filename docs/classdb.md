@@ -591,14 +591,14 @@ editor-only lists and three public entry points:
   ordinary classes only.
 
 `src/example/TestEditorPlugin.zig` is the minimal plugin
-(`example.TestEditorPlugin`, no explicit `GodotClassName`): it extends
+(`example_editor.TestEditorPlugin`, no explicit `GodotClassName`): it extends
 `EditorPlugin`, declares a `Base` marker and `_enter_tree`/`_exit_tree`
 overrides, and owns an `Owned(TestEditorDock)` dock plus a
 `Ref(TestInspectorPlugin)` helper. `_enter_tree` installs both
 (`addControlToDock`, `addInspectorPlugin`); `_exit_tree` removes and releases
 both. `src/entrypoint.zig` registers it with `addEditorPluginClasses` at the
 `.editor` level. Helper examples: `src/example/TestEditorOnly.zig`
-(`example.TestEditorOnly`, extends `Node`), `src/example/TestEditorDock.zig`
+(`example_editor.TestEditorOnly`, extends `Node`), `src/example/TestEditorDock.zig`
 (extends `Control`; `_enter_tree` adds a `Label` through the `take()` handoff),
 and
 `src/example/TestInspectorPlugin.zig` (extends `EditorInspectorPlugin`; only

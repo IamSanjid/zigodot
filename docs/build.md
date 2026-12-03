@@ -26,10 +26,10 @@ project-generation step.
 |---|---|---|
 | `zig build` | install prefix (`zig-out` by default) | Requires `zig build gen` on a fresh checkout. Installs the extension bundle through `godot_build.addBundle` (the root `build.zig` attaches the returned step): `<prefix>/<library>.gdextension` at the prefix root plus the dynamic library in `<prefix>/bin` on Windows (DLL and PDB) or `<prefix>/lib` otherwise (macOS, Linux, wasm32). Pass Zig's standard `--prefix` to choose the bundle root. |
 | `zig build template` | the `-Doutdir` tree | Generates a new project copy from this checkout: copies `build/`, `gd_interface/`, `generator/`, and `src/`, writes the root template files, writes no `.gdextension`, and never copies generated output. See [Project generation](#project-generation). |
-| `zig build gen` | bindgen + codegen output + example class namespace | The normal source-generation step. |
+| `zig build gen` | bindgen + codegen output + example class namespaces | The normal source-generation step. |
 | `zig build bindgen` | raw generated bindings | Uses `gdext_bindgen_output_dir`. |
 | `zig build codegen` | codegen output | Depends on bindgen; uses `gdext_codegen_output_dir`. |
-| `zig build scan` | example class namespace | Example scaffold; configured in `build.zig`. |
+| `zig build scan` | example class namespaces | Example scaffold; two scans configured in `build.zig`. |
 | `zig build test-generator` | generator test binary | Host-side generator tests. |
 | `zig build test-bindings` | bindings test binary | Hand-written bindings-layer tests: `src/godot/bindings/tests.zig` is the test root (imported by the hand-written `bindings.zig` hook) and covers the atomic lazy entry-point helpers in `lazy.zig`. It regenerates bindings/codegen first. Kept separate from `test-godot` because the bindings module is a separate Zig module. The action is built by `build/tests.zig`. |
 | `zig build test-godot` | test binary | Runtime/godot layer tests: regenerates first, then builds and runs `src/godot/tests.zig` (which imports `tests/all.zig`) and analyzes generated modules. The action is built by `build/tests.zig`. |
@@ -379,7 +379,8 @@ src/godot/constants.zig
 src/godot/enums.zig
 src/godot/native.zig
 src/godot/singletons.zig
-src/example.gen.zig          generated example namespace (example scaffold)
+src/example.runtime.gen.zig  generated runtime class namespace (example scaffold)
+src/example.editor.gen.zig   generated editor class namespace (example scaffold)
 ```
 
 The template generator uses the repository `.gitignore` as its copy filter, so
@@ -405,7 +406,7 @@ There are two layer roots, not two arbitrary output folders:
   module they test.
 
 The repository `.gitignore` knows only the default paths; if a project changes
-either layer root, update `.gitignore` (and the example scan ignores) to match.
+either layer root, update `.gitignore` and the example scan config to match.
 The example extension's Godot project lives outside this repository, and the
 committed `godot-test/` projects are test fixtures, not your game project. Both
 this checkout and a generated copy install through `addBundle`; descriptor
@@ -528,13 +529,12 @@ Behavior:
    name, minimum Zig version, and `<NameIdent>_init` entry symbol. The copy's
    `build.zig` renders the descriptor at install time through `addBundle`.
 3. `default` keeps the example scaffold (`src/entrypoint.zig` registers the
-   example classes and `zig build gen` scans `src/example/` into
-   `src/example.gen.zig`) and the template self-test wiring; `minimal` keeps
-   the bindgen/codegen/gen and template steps and the bundle install only. The
-   generic `build/template.zig` helper always skips only `src/entrypoint.zig`;
-   scaffold-specific minimal ignores come from this repository's `build.zig`
-   `extra_ignores`, so a generated copy's own template step passes only the
-   helper defaults.
+   runtime and editor groups, and the two class-file scans run) and the template
+   self-test wiring; `minimal` keeps the bindgen/codegen/gen and template steps
+   and the bundle install only. The generic `build/template.zig` helper always
+   skips only `src/entrypoint.zig`; scaffold-specific minimal ignores come from
+   this repository's `build.zig` `extra_ignores`, so a generated copy's own
+   template step passes only the helper defaults.
 4. The copy starts without generated output: run `zig build gen` and then
    `zig build --prefix <bundle-root>` in the `-Doutdir` copy. The copy keeps
    its own template step and build helpers, so it can generate another

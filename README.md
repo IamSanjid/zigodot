@@ -68,7 +68,7 @@ repository builds the same way: the default prefix produces
 If the generator cannot run, edit the checkout in place: rename `.name` in
 `build.zig.zon` with the fingerprint `zig build` suggests, and rename the entry
 symbol in `src/entrypoint.zig` and `.entry_symbol` in `build.zig`. Point the
-`example.gen.zig` scan wiring at your own module, then install with
+two scan configurations at your own modules, then install with
 `zig build --prefix <bundle-root>`.
 
 The tree separates generated ABI bindings, generated codegen, and the
@@ -102,7 +102,7 @@ zig build
 zig build test
 ```
 
-`zig build gen` runs bindgen, codegen, and the example class-file scan.
+`zig build gen` runs bindgen, codegen, and the two example class-file scans.
 `zig build` needs that step on a fresh checkout and installs the bundle.
 `zig build test` runs `test-godot` (runtime tests plus generated-module
 analysis) and `test-bindings`. Optional live tests need a 4.8 executable:
@@ -137,14 +137,22 @@ dispatcher and allocator caveats.
 
 ## Class-file scanning
 
-The example project uses the optional scanner: `zig build scan` finds files
-containing `pub const Extends =` and writes aliases named by file stem;
-`zig build gen` runs the same scan. A file-root class's engine name is that
-stem, so two files with the same stem collide unless one sets
-`pub const GodotClassName = "OtherName";`. `ClassOptions.depth` (default 2)
-controls how many nested namespace levels `Registry.addClasses` expands. The
-scan is example wiring in `build.zig`, not a required layer; it ignores
-`godot/**` because codegen classes also contain `pub const Extends =`.
+Two optional class-file scans run in `zig build gen`; `zig build scan` runs
+them alone. Both write file-stem aliases for `src` files containing
+`pub const Extends =`:
+
+- Runtime scan writes `src/example.runtime.gen.zig`: patterns `**/*.zig`;
+  ignores `godot/**`, `**/*.gen.zig`, `*Editor*.zig`, `*Plugin.zig`.
+- Editor scan writes `src/example.editor.gen.zig`: patterns
+  `example/*Editor*.zig` and `example/*Plugin.zig`; ignores `godot/**` and
+  `**/*.gen.zig`.
+
+`src/entrypoint.zig` registers them separately: `example_runtime` through
+`addClasses`, `example_editor` helper classes through `addEditorClasses`, and
+its editor plugin through `addEditorPluginClasses`. The `godot/**` ignore exists
+because codegen classes also declare `Extends`. The scans are example wiring in
+`build.zig`; class naming, `ClassOptions.depth`, and group registration are in
+[docs/registration.md](docs/registration.md#scanned-class-groups).
 
 ## Limits worth knowing
 

@@ -5,7 +5,7 @@
 
 const scanner_version: u32 = 0x000003;
 const class_pattern = "pub const Extends =";
-const glob_pattern = "**/*.zig";
+const default_glob_pattern = "**/*.zig";
 
 const max_source_bytes = 64 * 1024 * 1024;
 const manifest_name = "manifest.bin";
@@ -31,6 +31,67 @@ const Record = struct {
     entry: Entry,
 };
 
+const ScanArgs = struct {
+    patterns: []const []const u8 = &.{},
+    ignores: []const []const u8 = &.{},
+};
+
+fn parseScanArgs(arena: std.mem.Allocator, args: []const []const u8) !ScanArgs {
+    var patterns = std.ArrayList([]const u8).empty;
+    var ignores = std.ArrayList([]const u8).empty;
+
+    var expected_patterns = false;
+    var expected_ignores = false;
+
+    for (args) |arg| {
+        if (std.mem.eql(u8, arg, "-p")) {
+            expected_patterns = true;
+            expected_ignores = false;
+            continue;
+        }
+
+        if (std.mem.eql(u8, arg, "-i")) {
+            expected_patterns = false;
+            expected_ignores = true;
+            continue;
+        }
+
+        if (expected_patterns) {
+            try patterns.append(arena, arg);
+            continue;
+        }
+
+        if (expected_ignores) {
+            try ignores.append(arena, arg);
+            continue;
+        }
+    }
+
+    if (expected_patterns and patterns.items.len == 0) {
+        std.log.err("Provided `-p` but no patterns were provided", .{});
+        return error.NoPatterns;
+    }
+
+    if (expected_ignores and ignores.items.len == 0) {
+        std.log.err("Provided `-i` but no ignores were provided", .{});
+        return error.NoIgnores;
+    }
+
+    return .{
+        .patterns = patterns.items,
+        .ignores = ignores.items,
+    };
+}
+
+/// zlob's walker takes one glob, so multiple `-p` patterns become one brace
+/// alternative list (`{p1,p2,...}`).
+fn buildGlobPattern(arena: std.mem.Allocator, patterns: []const []const u8) ![]const u8 {
+    if (patterns.len == 0) return default_glob_pattern;
+    if (patterns.len == 1) return patterns[0];
+    const joined = try std.mem.join(arena, ",", patterns);
+    return std.fmt.allocPrint(arena, "{{{s}}}", .{joined});
+}
+
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const gpa = init.gpa;
@@ -39,7 +100,7 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(arena);
     if (args.len < 4) {
         std.log.err(
-            "usage: class_files_scan_and_gen <cache_root> <scan_dir> <output_module> [ignore...]",
+            "usage: class_files_scan_and_gen <cache_root> <scan_dir> <output_module> [-p pattern...] [-i ignore...]",
             .{},
         );
         return error.InsufficientArgs;
@@ -49,7 +110,9 @@ pub fn main(init: std.process.Init) !void {
     const scan_path = args[2];
     const output_module_path = args[3];
 
-    const extra_ignore = try std.mem.join(arena, "\n", if (args.len > 4) args[4..] else &.{});
+    const scan_args: ScanArgs = if (args.len > 4) try parseScanArgs(arena, args[4..]) else .{};
+    const glob_pattern = try buildGlobPattern(arena, scan_args.patterns);
+    const extra_ignore = try std.mem.join(arena, "\n", scan_args.ignores);
 
     // Everything that changes the answer goes into the config hash; if it
     // differs from the manifest's, the manifest is discarded.
@@ -102,6 +165,9 @@ pub fn main(init: std.process.Init) !void {
         .abort_on_error = true,
         .meta = .{ .size = true, .mtime = true, .inode = true },
         .pattern = glob_pattern,
+        // `.pattern` is a glob, not a gitignore document like `.extra_ignore`;
+        // keep brace alternatives and recursive `**` enabled.
+        .pattern_flags = .{ .brace = true, .doublestar_recursive = true },
         .extra_ignore = extra_ignore,
     });
     defer results.deinit();

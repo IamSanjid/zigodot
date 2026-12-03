@@ -7,10 +7,12 @@ pub const ScanOptions = struct {
     generated_module_path: []const u8,
     /// Optimization mode for the scanner executable.
     optimize: std.lang.OptimizeMode = .fast,
+    /// Root-relative glob patterns; matches are ORed.
+    patterns: []const []const u8 = &.{"**/*.zig"},
     /// Gitignore-style rules, relative to `sub_path`; replaces the default.
     /// Generated codegen classes also declare `Extends`, so exclude the
     /// runtime layer when scanning the whole `src` tree.
-    ignore: []const []const u8 = &.{"**/*.gen.zig"},
+    ignores: []const []const u8 = &.{"**/*.gen.zig"},
 };
 
 /// Adds a build step that scans `sub_path` and writes `generated_module_path`.
@@ -42,7 +44,14 @@ pub fn scanAndGenerate(b: *Build, sub_path: []const u8, options: ScanOptions) *B
     // The scanner writes this path; the absolute file arg keeps path
     // construction out of the tool.
     run.addFileArg2(b.path(options.generated_module_path), .{ .make_absolute = true });
-    run.addArgs(options.ignore);
+    if (options.patterns.len > 0) {
+        run.addArg("-p");
+        run.addArgs(options.patterns);
+    }
+    if (options.ignores.len > 0) {
+        run.addArg("-i");
+        run.addArgs(options.ignores);
+    }
 
     return run;
 }

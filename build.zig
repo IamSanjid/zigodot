@@ -232,12 +232,20 @@ pub fn build(b: *std.Build) !void {
     });
     b.getInstallStep().dependOn(bundle);
 
-    const scan = b.step("scan", "Generate the extension class namespace module.");
-    scan.dependOn(&class_files.scanAndGenerate(b, "src", .{
-        .generated_module_path = "src/example.gen.zig",
-        .ignore = &.{ "godot/**", "**/*.gen.zig" },
-    }).step);
-    // Example scaffold: remove this wiring with src/example/ and src/example.gen.zig.
+    const scan = b.step("scan", "Generate the extension class namespace modules.");
+    const runtime_classes_scan = class_files.scanAndGenerate(b, "src", .{
+        .generated_module_path = "src/example.runtime.gen.zig",
+        .ignores = &.{ "godot/**", "**/*.gen.zig", "*Editor*.zig", "*Plugin.zig" },
+    });
+    const editor_classes_scan = class_files.scanAndGenerate(b, "src", .{
+        .generated_module_path = "src/example.editor.gen.zig",
+        .patterns = &.{ "example/*Editor*.zig", "example/*Plugin.zig" },
+        .ignores = &.{ "godot/**", "**/*.gen.zig" },
+    });
+    scan.dependOn(&runtime_classes_scan.step);
+    scan.dependOn(&editor_classes_scan.step);
+    // Example scaffold: remove this wiring with src/example/ and both generated
+    // class namespace modules.
     // `zig build gen` writes generated sources; `test-godot` regenerates first.
     gen_step.dependOn(scan);
 

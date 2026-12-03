@@ -150,19 +150,23 @@ extension startup.
 
 ## Scanned class groups
 
-`build/class_files.zig` can generate a namespace module from files containing
+`build/class_files.zig` generates namespace modules from files containing
 `pub const Extends =`:
 
 ```zig
 try registry.addClasses(
-    .{ @import("example.gen.zig") },
+    .{ @import("example.runtime.gen.zig") },
     .{ .auto_onready = true, .is_runtime = false },
     .{ .instance_allocator = allocator },
 );
 ```
 
-Use separate generated modules when groups need different `ClassOptions`,
-allocators, or registration levels:
+The example runs two scans: `example_runtime` registers through `addClasses`,
+`example_editor` registers helpers through `addEditorClasses`, and the plugin
+through `addEditorPluginClasses` ([Editor-only classes](#editor-only-classes)).
+
+Separate generated modules let groups use different `ClassOptions`, allocators,
+or registration levels:
 
 ```zig
 try registry.addClasses(
@@ -172,11 +176,10 @@ try registry.addClasses(
 );
 ```
 
-The generated module is a namespace of file-root classes and namespaces;
-`addClasses` expands public types up to `ClassOptions.depth` (default 2). A file
-that is itself an extension class registers directly; a file namespace with a
-nested class, like `test_node2.zig`, is reached through that depth. The scanner
-is example build wiring, not a registration-layer dependency; see
+Each module is a namespace of file-root classes; `addClasses` expands public
+types up to `ClassOptions.depth` (default 2), reaching nested files such as
+`test_node2.zig`. The scanner is example wiring; patterns and ignores are in
+[README.md](../README.md#class-file-scanning) and the build step in
 [docs/build.md](build.md).
 
 ## Extension-class parents
@@ -267,7 +270,7 @@ helpers exist only in the editor but must not be added as plugins.
 
 ```zig
 try godot.registry().addEditorClasses(
-    .{ example.TestEditorOnly, example.TestEditorDock, example.TestInspectorPlugin },
+    .{ example_editor.TestEditorOnly, example_editor.TestEditorDock, example_editor.TestInspectorPlugin },
     .{},
     .{
         .instance_allocator = godot.engine_allocator,
@@ -290,11 +293,11 @@ try godot.registry().addEditorClasses(
   `editor_add_plugin`/`editor_remove_plugin` dispatch happens for it, and a
   game process never sees it.
 - The examples are `src/example/TestEditorOnly.zig`
-  (`example.TestEditorOnly`: `Extends = Node`, a `Base` marker),
-  `src/example/TestEditorDock.zig` (`example.TestEditorDock`:
+  (`example_editor.TestEditorOnly`: `Extends = Node`, a `Base` marker),
+  `src/example/TestEditorDock.zig` (`example_editor.TestEditorDock`:
   `Extends = Control`; `InitCallback` sets the control name, and `_enter_tree`
   constructs a `Label` and hands it to the dock with `.take()`), and
-  `src/example/TestInspectorPlugin.zig` (`example.TestInspectorPlugin`:
+  `src/example/TestInspectorPlugin.zig` (`example_editor.TestInspectorPlugin`:
   `Extends = EditorInspectorPlugin`; only `_canHandle` is declared, and it
   claims `TestNode`). `src/entrypoint.zig` registers all three in one group;
   `TestEditorPlugin` constructs and installs the dock and inspector helpers
@@ -322,7 +325,7 @@ level. `addEditorPluginClasses` groups them; the decision record is
 
 ```zig
 try godot.registry().addEditorPluginClasses(
-    .{example.TestEditorPlugin},
+    .{example_editor.TestEditorPlugin},
     .{},
     .{
         .instance_allocator = godot.engine_allocator,
@@ -366,7 +369,7 @@ try godot.registry().addEditorPluginClasses(
   helper wraps exactly that binding.
 
 `src/example/TestEditorPlugin.zig` is the minimal example
-(`example.TestEditorPlugin`: `Extends = EditorPlugin`, a `Base` marker,
+(`example_editor.TestEditorPlugin`: `Extends = EditorPlugin`, a `Base` marker,
 `_enter_tree`/`_exit_tree` overrides, and no explicit `GodotClassName`, so the
 class name falls back to the type name `TestEditorPlugin`) and
 `src/entrypoint.zig` keeps its registration in a separate group at the
