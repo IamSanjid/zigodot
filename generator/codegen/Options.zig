@@ -1,14 +1,13 @@
-//! Options for the automatic-dispatch codegen backend.
-
 api: api_options.ApiOptions,
 output_dir: []const u8,
-/// Module name of the raw bindings root.
+
 bindings_module: []const u8 = "bindings",
+
+cache_root: []const u8 = cache.default_root,
 
 pub const CodegenOptions = @This();
 
 pub const ApiOptions = api_options.ApiOptions;
-pub const BuiltinBuildConf = api_options.BuiltinBuildConf;
 pub const MemberInitialization = api_options.MemberInitialization;
 
 pub fn parseFromArgs(args: []const [:0]const u8) !CodegenOptions {
@@ -21,6 +20,12 @@ pub fn parseFromArgs(args: []const [:0]const u8) !CodegenOptions {
             &.{ "--bindings-module", "--bindings_module" },
             "bindings",
         ),
+        .cache_root = try cli.parseOptional(
+            []const u8,
+            args,
+            &.{ "--cache-root", "--cache_root" },
+            cache.default_root,
+        ),
     };
 }
 
@@ -28,6 +33,7 @@ pub fn format(self: CodegenOptions, writer: *Io.Writer) void {
     writer.print("Options:\n", .{}) catch {};
     writer.print("  --extension-api-json={s}\n", .{self.api.extension_api_json}) catch {};
     writer.print("  --output-dir={s}\n", .{self.output_dir}) catch {};
+    writer.print("  --cache-root={s}\n", .{self.cache_root}) catch {};
     writer.print("  --bindings-module={s}\n", .{self.bindings_module}) catch {};
     writer.print("  --builtin-build-conf={s}\n", .{@tagName(self.api.builtin_build_conf)}) catch {};
     writer.print("  --member-initialization={s}\n", .{@tagName(self.api.member_initialization)}) catch {};
@@ -39,9 +45,11 @@ test "codegen options parse the canonical invocation" {
         "--extension-api-json=extension_api.json",
         "--out-dir=auto",
         "--bindings-module=bindings",
+        "--cache-root=cache",
     });
     try std.testing.expectEqualStrings("auto", options.output_dir);
     try std.testing.expectEqualStrings("bindings", options.bindings_module);
+    try std.testing.expectEqualStrings("cache", options.cache_root);
 }
 
 test "codegen options default module names" {
@@ -50,10 +58,12 @@ test "codegen options default module names" {
         "--output-dir=auto",
     });
     try std.testing.expectEqualStrings("bindings", options.bindings_module);
+    try std.testing.expectEqualStrings(cache.default_root, options.cache_root);
 }
 
 const std = @import("std");
 const Io = std.Io;
 
-const api_options = @import("../model/api_options.zig");
-const cli = @import("../model/cli.zig");
+const api_options = @import("../cli/api_options.zig");
+const cache = @import("../cache.zig");
+const cli = @import("../cli/cli.zig");

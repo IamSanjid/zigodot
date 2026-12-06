@@ -1,0 +1,392 @@
+# Generator
+
+One host-side executable with two backends:
+
+```text
+generator bindgen ...   -> raw bindings
+generator codegen ...   -> automatic-dispatch layer
+```
+
+`main.zig` parses the subcommand and dispatches. Shared code lives in `input/`,
+`model/`, `overlay/`, `emit/`, and `cli/`; the bindgen and codegen renderers stay
+separate. Commands and build wiring are in
+[build.md](../../../docs/more/build.md); the short overview is
+[generator/README.md](../../README.md).
+
+## Source layout
+
+```text
+generator/
+  main.zig
+  tests.zig              # test aggregator; tests/ holds concern-level tests
+  artifact_set.zig       # planned artifact set and staged-set verification
+  cache.zig              # generator state root: lock and manifest layout
+  checks.zig             # zig build gen post-generation ownership check
+  benchmark.zig          # opt-in --benchmark phase table
+  diagnostics.zig        # structured diagnostics and bounded collector
+  faults.zig             # deterministic fault injection for lifecycle tests
+  manifest.zig           # persisted ownership manifest and stale deletion
+  staging.zig            # run lock, staging tree, transactional commit
+  input/                 # JSON schemas and the only file-reading loaders
+    ExtensionApiJson.zig
+    InterfaceJson.zig
+    load.zig
+  model/                 # shared semantics, lowering, and plan vocabulary
+    Api.zig              # header policy, catalog, resolver assembly
+    abi.zig              # canonical ptrcall slots and public scalar types
+    api_version.zig
+    build_configuration.zig
+    builtin_catalog.zig
+    builtin_member.zig
+    builtin_names.zig
+    decl.zig             # declaration categories and emission order
+    defaults.zig
+    lowered.zig          # shared lowered declaration form
+    lowered_verify.zig   # structural verification of the lowered form
+    names.zig
+    options.zig
+    plan_verify.zig      # shared plan invariant checks
+    semantic_types.zig   # per-run semantic type identity table
+    type_coverage.zig
+    type_pool.zig
+    type_ref.zig
+    type_resolver.zig
+    type_rules.zig
+    types.zig
+  overlay/               # custom-section and template grammar
+    custom.zig
+    templates.zig
+  emit/                  # shared text emitters and writer helpers
+    aggregator.zig       # aggregator module scaffolding
+    defaults.zig
+    docs.zig
+    imports.zig
+    member_type.zig
+    stream.zig           # generated-file streaming writer and flush handling
+    text.zig
+  cli/                   # option parsing and the input boundary
+    api_options.zig
+    cli.zig
+    load.zig
+  bindgen/
+    run.zig              # setup: options, interface/API inputs, catalog, Api
+    emit.zig             # output lifecycle: plans, staging, interface wrapper
+    dispatch.zig         # tag-driven renderer dispatch
+    plan.zig             # plan types and inherited exposure views
+    plan/                # projection and verification, split by purpose
+      imports.zig        # import accounting and generated-path helpers
+      build.zig          # build entry and non-class projection
+      build/class.zig    # class-shell projection
+      build/members.zig  # members, signatures, exposures
+      build/defaults.zig # type-use and default projection
+      verify.zig         # verify entry and structural pass
+      verify/facts.zig   # verifier failure facts and reporting
+      verify/schema.zig  # differential schema checks
+      verify/class.zig   # class shell and member checks
+      verify/exposure.zig # inherited exposure checks
+    interface_plan.zig   # interface.zig plan
+    ...                  # category renderers (class, builtin, enum, ...)
+    custom.zig           # loader for committed custom data
+    templates.zig        # loader for committed template data
+    custom/              # committed custom data
+  codegen/
+    run.zig              # setup and output lifecycle: options, API, plans
+    dispatch.zig         # tag-driven renderer dispatch
+    plan.zig             # plan types and inherited exposure views
+    plan/                # same purpose split as bindgen
+    ...                  # category renderers (class, builtin, artifacts, ...)
+    custom.zig
+    templates.zig
+    custom/              # committed custom data
+  tests/                 # concern-level integration tests
+    api_facade.zig
+    artifacts.zig
+    bindgen_plan_build.zig
+    bindgen_plan_verify.zig
+    codegen_plan_build.zig
+    codegen_plan_verify.zig
+    inherited_property_payload.zig
+    inherited_reference_lines.zig
+    layers.zig           # layer boundaries and source-scan assertions
+    lowered_cross_backend.zig
+    shared_naming.zig
+    version_policy.zig
+    fixtures/            # golden generated outputs
+```
+
+## Pipeline
+
+```text
+input JSON
+  -> model.Api          # validated header, builtin catalog, TypeResolver
+  -> model/lowered.zig  # one shared lowered declaration form per run
+  -> lowered_verify.zig # structural checks against the semantic table
+  -> backend plan       # projection resolves spellings/imports, then verifies
+  -> artifact set       # sealed output paths derived before rendering
+  -> tag dispatch       # dispatch.render walks Plan.declarations
+  -> renderer           # renders planned facts, never resolves
+  -> staged-set check   # every planned file exists, none extra or empty
+  -> commit             # transactional tree swap plus ownership manifest
+```
+
+`model.Api.init` validates the schema header, reports type coverage, and builds
+the shared `TypeResolver`. Each backend builds one plan per run, and
+`plan/build.zig` lowers the schema once: `lowered.lower` produces closed
+declaration facts and interns every resolved type in the run's
+`semantic_types.SemanticTypes` table.
+`lowered_verify.verify` checks that form against the semantic table; it takes no
+schema and imports neither schema nor resolver, so it cannot repeat the
+lowering's reading of the input. Each backend then projects its own presentation
+facts from the shared form. A plan `TypePool` interns resolved spellings and
+import facts, and each type use records the shared semantic id. A plan verifier
+re-resolves a spelling through the shared table before trusting it.
+
+The lowered form and the plans do not copy inherited declarations. Lowering
+keeps each class's own members plus an ordered exposure list, and a plan
+projects own entries plus compact exposure refs (owner index, member index,
+derived spelling). Renderers walk that list and flatten the output: a generated
+class file still carries every inherited wrapper and alias. Inherited doc text
+stays in the owning file and derived sites get one
+`/// Inherited from Owner.name.` reference line. Inherited wrappers borrow the
+owner's argument and return storage instead of projecting a second copy.
+
+`model/decl.zig` owns the declaration vocabulary: builtin, class, global
+constant, global enum, native structure, singleton, utility function, in
+emission order. Both plans tag every declaration with one of those kinds and keep
+one array per kind. `declaration.buildList` assembles the tagged list and
+`declaration.verifyList` checks coverage, tag order, and pointer identity. A
+backend dispatch switch covers every tag, so a new kind cannot be planned
+without a renderer arm.
+
+Plan coverage:
+
+- Bindgen: builtin layout, members, signatures, defaults, options flags,
+  result-init and imports; class shell docs, path, custom paths, ancestors,
+  constants, enums, properties, signals, virtuals, method wrappers and imports;
+  global constants and enums; native member spellings; singletons; utility
+  functions. The interface wrapper has a separate plan that resolves its
+  registry, type spellings, custom sections, and copyright.
+- Codegen: the same declaration categories with codegen spellings: class
+  binding paths and own+inherited enum re-exports, native re-exports, utility
+  and generated-builtin signatures.
+- Both plans classify argument defaults (`value`, `inline_default`) and
+  `has_options`; bindgen adds `needs_deinit`/`empty_constructor` and plans
+  binding-call result initializers (`TypeUse.result_init`). The default parser
+  in `model/defaults.zig` turns each literal into `ParsedDefault` facts once;
+  plans store the facts beside the raw spelling, and renderers emit from the
+  facts instead of re-reading the declaration text. Verifiers compare the facts
+  with the declared type and literal through `factsMatchDeclaration`. A default
+  on a vararg fixed argument or a virtual hook fails in
+  `model/lowered_verify.zig` (`UnsupportedVarargDefault`,
+  `UnsupportedVirtualDefault`) because neither wrapper path can render it.
+
+`model/plan_verify.zig` keeps the shared checks honest: type ids index the pool,
+enum and scalar facts match the resolved reference, primitive uses keep their
+ptrcall scalar on the surfaces that carry one, and each planned surface covers
+the schema exactly once. Each backend's `plan/verify.zig` adds surface checks
+such as layout, class aggregation, defaults, options and imports, and
+cross-checks the lowered facts against the schema. Plans, templates, and custom
+sections are verified before the output root exists, and the planned artifact
+set is sealed before the first file is written, so a bad plan or a render
+failure leaves the previous tree untouched. Unknown native member types
+(bindgen) and singleton types (both backends) fail planning; unknown types
+never fall back to a guessed spelling.
+
+Class facts are planned: `Class.docs`, `Class.path`, `Class.custom_path`,
+`Class.template_ancestry`, and the class import facts (bindgen also plans
+`Class.ancestor_custom_paths`). The raw `Class.info` pointer is gone and renderers
+do not traverse class schema entries. Codegen adds `Class.binding_path` and
+planned enum re-exports.
+
+## Custom data and templates
+
+The two customization trees are committed data consumed by the tool, not
+compiled source and never generated:
+
+```text
+generator/bindgen/custom/
+generator/codegen/custom/
+```
+
+All sections use the shared parser in `overlay/custom.zig`. Sections are
+placement-oriented: `file`, `artifact`, `extend`, and `replace`. `artifact` names
+are collision-checked; bindgen also supports targeted `extend` sections that
+append declarations inside a generated declaration or scope (including enum
+bodies). Templates use `overlay/templates.zig` with the same block grammar plus a
+file-level `@templates_for` target. Codegen templates support `replace` and
+`artifact`; bindgen templates support `artifact` additions only, and a class
+replacement stays a per-artifact `replace` section.
+
+Section code and template text are inserted verbatim, so comments written in
+`custom/` files or `.zig.tpl` files appear in the generated output. Generated
+source otherwise carries the file header, declaration docs, and one inherited
+reference line per inherited declaration.
+
+## Build integration
+
+`build/generator.zig` owns `buildGenerator`, `runBindgen`, `runCodegen`,
+`buildAndRunTests`, `buildAndRunGeneratedTreeCheck`, and `benchmarkGenerator`.
+The run helpers return their starting `*std.Build.Step.Run` and do not take or
+mutate top-level steps; `build.zig` wires the codegen run dependency onto
+bindgen and makes `gen` depend on codegen, the example class-namespace scan, and
+the generated-tree check.
+
+Generator run steps use inherited stdio so stderr diagnostics are not build
+failures; only a non-zero exit code fails the step.
+
+### Output ownership
+
+A run derives every path it will write from its verified plan and seals the set
+before rendering (`artifact_set.zig`). `staging.zig` takes the run lock, renders
+into a private staging tree beside the output root, verifies the staged tree
+against the planned set, and commits the owned subtrees and top-level files by
+rename. Commit is transactional: every staged unit must exist, each previous
+unit moves into `<staging>/previous/`, and a handled failure restores the
+previous tree. A journal records the owned units and the phase reached, because
+a process crash between renames needs manual recovery. `manifest.zig` reads the
+previous ownership manifest under the lock, deletes files the previous run owned
+that the new plan dropped after the commit, prunes emptied directories, and
+writes the new manifest atomically. Hand-written files are never planned,
+enumerated, or deleted.
+
+`checks.zig` is the `zig build gen` post-generation check: it rebuilds both
+plans with the build's exact options, derives the expected manifests, and
+compares them with the persisted manifests and the files on disk. A missing
+manifest on a generated tree, for example after the global cache was cleared,
+fails with an instruction to regenerate.
+
+### Generator state
+
+Generator cross-run state is keyed by the output root and anchored at the Zig
+**global** cache root, not a build's local cache directory. `cache.zig` owns
+that layout:
+`<global-cache>/generator/locks/<output-root-hash>.lock` and
+`<global-cache>/generator/manifests/<output-root-hash>.manifest`. The build
+passes the global cache root (`b.graph.path(.global_cache, ...)`) to both run
+steps and to the post-generation check, so builds with different
+`--cache-dir` values share one lock and one manifest for an output root. Only
+a custom global cache root (`--global-cache-dir`, `ZIG_GLOBAL_CACHE_DIR`)
+splits that state. Run-lock files are left in place for later runs to re-lock;
+they never appear in the project tree. A direct run passes
+`--cache-root=<global-cache>` to share this state and otherwise falls back to
+`.zig-cache`. Staging remains a sibling of the output root because the commit
+renames must stay on one filesystem.
+
+### Benchmark
+
+`benchmarkGenerator` builds `build/tools/generator_benchmark.zig` behind
+`zig build benchmark-generator`. The harness clears its cache-owned work root,
+runs bindgen and codegen for each iteration (3 by default) into
+`<cache-root>/generator/benchmark/run-N/`, reports per-run and median wall time
+plus deterministic file, byte, and newline budgets, and compares or writes
+`<cache-root>/generator/benchmark-baseline.txt`. The work tree is removed after
+every run, successful or not; `-- --keep` retains it, `-- --update-baseline`
+accepts a budget change, and `-- --iterations=N` changes the loop. Timing is
+advisory. The generator also takes an opt-in `--benchmark` flag that prints a
+per-phase table and the arena high-water mark; a normal run does neither.
+
+The executable and `translate-c` are built for the host; the translated header
+module is built for the requested target, and bindgen output imports that
+target-configured module instead of re-hosting the header. Cross-target installs
+do not request a Windows PDB on non-Windows targets.
+
+Root steps:
+
+```text
+zig build gen
+zig build bindgen
+zig build codegen
+zig build test-generator
+zig build benchmark-generator
+```
+
+`gen` runs bindgen, codegen, the example class-namespace scan, and the
+generated-tree check; `codegen` depends on bindgen, and both remain requestable
+on their own. `test-generator` runs the generator unit tests from
+`generator/tests.zig`. `benchmark-generator` runs the opt-in harness and is not
+a dependency of `gen` or `test`. Default outputs are `src/godot/bindings` for
+bindgen and `src/godot` for codegen.
+
+## Shared naming
+
+[src/godot/naming.zig](../../../src/godot/naming.zig) is the single naming policy
+for generator output and runtime reflection: `naming.zig` preserves generated
+bindgen/codegen spelling, and `naming.godot` covers engine-facing method,
+property, signal, constant and enum-variant names. Godot enum values are
+ALL_CAPS engine constants; generated Zig enum variants stay snake_case. Generated
+classes and builtins declare `GodotClassName`, which `StringName.fromType` uses
+exactly and falls back to the short Zig type name only when it is absent.
+`StringName.fromTypeName` is the explicit Pascal-case conversion helper.
+
+The same `naming` module serves the host generator and the target `src/godot`,
+inheriting target and optimize mode from each owning module. Use the convert
+helpers rather than importing `casez` directly:
+`naming.comptimeConvert(.godot, .method, name)`,
+`naming.allocConvert(.zig, .type, allocator, name)`, or
+`naming.writeConvert(writer, .zig, .type, name)`. Category-specific writers in
+`model/names.zig` (`writeMethod`, `writeConstant`, `writeTypeName`, etc.) let the
+naming policy evolve without touching every emitter.
+
+## Boundaries
+
+- Bindgen writes generated binding trees but never generates or overwrites the
+  hand-written `bindings.zig` module root, `lazy.zig` entry-point caches, or
+  `tests.zig` test root.
+- Codegen never overwrites `src/godot/bindings` or hand-written builtins.
+- Codegen never generates `builtins/builtins.zig` for now.
+- Generated dispatch code imports the hand-written `runtime.zig` as `runtime`
+  (for `dispatcher()`, `dispatch()`, and `reflect`), never the `godot.zig` facade.
+- Generated binding files resolve every engine entry point through the
+  hand-written `bindings/lazy.zig` and declare no mutable entry-point caches:
+  `lazy.MethodBind` for class methods, `lazy.BuiltinMethod`/`Constructor`/
+  `Destructor`/`Operator` for builtin members, `lazy.UtilityFunction`, and
+  `lazy.Singleton` aliases in `singletons.zig`. Imports are relative and
+  conditional, and codegen singleton accessors delegate to those aliases rather
+  than caching a second instance.
+- Generated class files import the hand-written `construct.zig` (layer root) for
+  the class-level `construct` alias, `ownership.zig` only for `constructLegacy`
+  and `Ref`-typed engine-method results, and `enums.zig` for engine enum types.
+  The `construct` and `ownership` cycles are deliberate: each helper imports the
+  generated `classes` tree for post-initialize notification and `RefCounted`
+  class types. Do not route them through the facade or `runtime.zig`, and do not
+  move construction, lifecycle, or ownership policy into codegen.
+- Generated class files import the hand-written `signal.zig` (relative to the
+  class file) for engine-signal descriptors:
+  `pub const <Signal> = signal.Signal("<engine_name>", .{ ... });` per engine
+  class signal, inherited signals included. Descriptor policy stays in
+  `signal.zig`; the generated side is data only, with no connect or emit policy
+  or signal wrappers. Marker identity does not register generated engine signals;
+  registration discovery only scans extension classes. The cycle is deliberate:
+  `signal.zig` imports the generated `classes` tree. Contract:
+  [signals.md#generated-engine-signals](../../../docs/more/signals.md#generated-engine-signals).
+- The generated `Callable` builtin is the one alias-only exception to
+  "generated output owns no policy": its custom file
+  (`codegen/custom/builtins/callable.zig`) emits only aliases to the hand-written
+  `callable.zig`: `fromClosure`/`fromClosureWithObject`/`fromMemberMethod`/
+  `fromMemberMethodWithObject`/`MemberContext`. `callable.zig` imports the
+  builtins aggregate, so the edge is a deliberate file-level cycle; keep the
+  generated side alias-only and add no other generated policy imports.
+- Generated builtins expose `from<GodotClassName>(value)` copy constructors for
+  every managed and packed builtin, used by the runtime to obtain another owned
+  handle; do not drop them from generated output.
+- No codegen-owned `auto.zig` and no codegen-owned registration layer.
+- Bindgen and codegen emitters do not merge.
+- Generated output is deterministic; no timestamps.
+- Vararg conversion from actual Zig values to Variants is a library/caller
+  concern: the library utility returns a tuple/array of codegen Variants,
+  generated codegen wrappers convert each with `toBinding` into the binding
+  Variant stack array, and bindgen assembles the final engine pointer array.
+- The raw Variant borrow helper stays in the bindgen layer:
+  `bindings.builtins.Variant.borrow(dispatcher, T, value)` takes pointers and
+  returns a raw binding `Variant`. Generated code never uses the public codegen
+  `Variant.Borrowed` view; the two `borrow` spellings name different layers.
+
+## Reference pages
+
+1. [generator-abi.md](generator-abi.md): primitive, pointer/value, result, enum,
+   and default rules.
+2. [generator-bindgen.md](generator-bindgen.md): raw binding generation.
+3. [generator-codegen.md](generator-codegen.md): classes, generated builtins,
+   utility, and overlays.
+4. [generator-status.md](generator-status.md): implemented state and remaining
+   gaps.

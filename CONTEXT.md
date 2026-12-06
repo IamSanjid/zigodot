@@ -24,14 +24,14 @@ Three kinds of files live here:
   Never edit by hand; regenerate with the matching build step.
 
 `zig build template` implements project generation. See
-[docs/build.md](docs/build.md#project-generation) for the copy contract and
+[docs/more/build.md](docs/more/build.md#project-generation) for the copy contract and
 [README.md](README.md) for the after-cloning checklist. The generator writes
 the root project files but no `.gdextension`: a copy's `build.zig`
 calls `addBundle` to render the descriptor and attaches the returned step to
 the install step; the bundle root is Zig's standard `--prefix`.
 
 Users can keep the full runtime, use the runtime without `Registry`, or use only
-the raw bindings layer ([docs/bindings-only.md](docs/bindings-only.md)).
+the raw bindings layer ([docs/more/bindings-only.md](docs/more/bindings-only.md)).
 
 ## Goals
 
@@ -47,8 +47,8 @@ the raw bindings layer ([docs/bindings-only.md](docs/bindings-only.md)).
 ## Layers
 
 Layer ownership and import direction are documented in
-[docs/architecture.md](docs/architecture.md) and
-[docs/build.md](docs/build.md). The invariant: generated code must not depend on
+[docs/more/architecture.md](docs/more/architecture.md) and
+[docs/more/build.md](docs/more/build.md). The invariant: generated code must not depend on
 annotations or registration policy; generated class files may import the
 hand-written `ownership.zig` for typed constructors and `Ref`-typed results (its
 `annotations/conversion.zig` marker import is the only path to annotations),
@@ -60,7 +60,7 @@ generated `Callable` may alias the internal hand-written `callable.zig`
 
 ## Ownership invariant
 
-The handle model is stated once in [docs/ownership.md](docs/ownership.md). The
+The handle model is stated once in [docs/more/ownership.md](docs/more/ownership.md). The
 runtime rules that shape this code:
 
 - `Ref(T)` is the shared `RefCounted` handle (`empty`, `init`, `clone`, `take`,
@@ -95,10 +95,10 @@ runtime rules that shape this code:
   `MethodResult(Ref(T))` `.take`, or return `.get()` of a stored handle. A
   `.borrow` result must reference storage the implementation releases; a
   temporary `.borrow` value leaks. Canonical:
-  [docs/virtuals.md#result-ownership](docs/virtuals.md#result-ownership).
+  [docs/more/virtuals.md#result-ownership](docs/more/virtuals.md#result-ownership).
 - Registered extension methods declare result ownership explicitly; the
   canonical policy is
-  [docs/classdb.md#result-ownership](docs/classdb.md#result-ownership). Method
+  [docs/more/classdb.md#result-ownership](docs/more/classdb.md#result-ownership). Method
   and callable-handler arguments are call-scoped borrowed, and the call adapters
   in `call.zig` enforce that rule: direct types are accepted, a converter needs
   `.from_borrowed` (a call-scoped view) or must be a value converter, and an
@@ -216,7 +216,7 @@ src/godot/                hand-written runtime plus generated subtrees
       live_virtual_take_effect.zig   LiveVirtualTakeEffect take-tag fixture class
 build/                    build helpers, example scan wiring, and template support
   godot.zig               reusable GDExtension bundle (addBundle) and Godot run (addRun) helper
-  generator.zig
+  generator.zig           bindgen/codegen wiring, generator tests, tree check, benchmark
   tests.zig               test actions: layer tests, compile probes, live Godot fixture
   class_files.zig
   template.zig            template step wiring; embeds the copied root files
@@ -225,8 +225,9 @@ build/                    build helpers, example scan wiring, and template suppo
                           .gdextension is embedded by build/godot.zig for descriptor rendering
   tools/class_files_scan_and_gen.zig
   tools/template_gen.zig  template generator executable
-generator/                host-side bindgen/codegen generator
-generator/docs/           generator-internal design docs
+generator/                host-side bindgen/codegen generator; backends add plan.zig plus plan/{build,verify}/
+  docs/more/              generator-internal design docs
+docs/more/                runtime, build, and style reference docs
 gd_interface/             GDExtension header and JSON inputs
 godot-test/               committed minimal Godot 4.8 projects for test-godot-live
   runtime/                standalone game-process project
@@ -326,8 +327,8 @@ and codegen-generated engine-class descriptors instantiate.
 `annotations/signal.zig` re-exports the descriptor and `Connection` and keeps
 discovery (`findSignals`). Generated engine signals are not registered by
 discovery (it only scans extension classes); Godot registers and emits its own.
-Canonical: [docs/signals.md#connect](docs/signals.md#connect) and
-[docs/signals.md#connection](docs/signals.md#connection).
+Canonical: [docs/more/signals.md#connect](docs/more/signals.md#connect) and
+[docs/more/signals.md#connection](docs/more/signals.md#connection).
 `ownership.zig` is the engine-object ownership module: the
 `godot.ownership.Ref(T)` shared reference-counted handle (`empty`, `init` retains,
 `clone` takes another reference, `take` moves the reference out, `get` borrows,
@@ -343,7 +344,7 @@ for unparented objects that nothing else owns. `Class.construct()`/`constructLeg
 return the typed handle; raw object pointers are borrowed. The module imports
 `reflect` and codegen `classes`, plus `annotations/conversion.zig` only for the
 `Ref` conversion marker; it has no `runtime.zig` or `registration` dependency.
-The contract is in [docs/ownership.md](docs/ownership.md).
+The contract is in [docs/more/ownership.md](docs/more/ownership.md).
 `construct.zig` is the typed construction entry point shared by generated
 classes and extension classes: `construct(T)` builds through
 `classdb_construct_object3`, sends `NOTIFICATION_POSTINITIALIZE` once, and
@@ -429,8 +430,8 @@ Two example scans write the modules that `src/entrypoint.zig` imports:
 editor helpers through `addEditorClasses`, and the editor plugin through
 `addEditorPluginClasses`. Both modules are gitignored build artifacts. Patterns,
 ignores, naming, and group registration are in
-[README.md](README.md#class-file-scanning) and
-[docs/registration.md](docs/registration.md#scanned-class-groups).
+[docs/more/README.md](docs/more/README.md#class-file-scanning) and
+[docs/more/registration.md](docs/more/registration.md#scanned-class-groups).
 
 ## Public surface
 
@@ -687,10 +688,10 @@ the engine container type-string format
 (`<Variant type>/<hint>:<text>` per side, `;` between dictionary sides) and are
 metadata only: the stored container keeps its own engine typing. The wrapper
 declarations supply the same element/side types the explicit options take.
-Contracts: [properties.md](docs/properties.md#property-groups),
-[properties.md](docs/properties.md#property-hints), and
-[collections.md](docs/collections.md#typing); signal metadata in
-[signals.md](docs/signals.md#registration).
+Contracts: [properties.md](docs/more/properties.md#property-groups),
+[properties.md](docs/more/properties.md#property-hints), and
+[collections.md](docs/more/collections.md#typing); signal metadata in
+[signals.md](docs/more/signals.md#registration).
 
 After the class itself, `Registry`'s per-class `post_registration_callback`
 registers the class's integer constants (`Constants` markers), `Signal`
@@ -698,7 +699,7 @@ declarations, `Method`/`Methods` entries, generated property accessors, and
 static property/group entries; it is null when the class declares none. That
 callback is invoked by `godot.initialize`, never passed to the engine.
 The order is fixed: constants, signals, methods, property accessors, groups and
-properties ([docs/classdb.md](docs/classdb.md#registration-pipeline)). Signal
+properties ([docs/more/classdb.md](docs/more/classdb.md#registration-pipeline)). Signal
 and method
 argument names stay engine names, while each argument's `PropertyInfo` type and
 class name come from the internal conversion layer (`Variant` registers as
@@ -710,7 +711,7 @@ because a validated call falls back to ptrcall.
 Property revert callbacks are the exception to that post-registration split:
 they are instance callbacks in the class creation info, installed only when the
 class declares a `.revert` field
-([docs/properties.md](docs/properties.md#revert-values)).
+([docs/more/properties.md](docs/more/properties.md#revert-values)).
 
 Extension instance creation builds the base with `Base.construct()`, which
 returns the base's typed handle (`Ref(Base)` for a `RefCounted` base,
@@ -733,7 +734,7 @@ tracking. After creation the engine owns the base and `free_instance` is its
 destructor hook. Hot reload is supported for every class registered through
 `Registry` via `recreate_instance_func`; it requires `reloadable = true` in the
 descriptor (`addBundle`'s default) and is editor-only. See
-[docs/registration.md](docs/registration.md#hot-reload).
+[docs/more/registration.md](docs/more/registration.md#hot-reload).
 
 `Property` options also include read-only dispatch (`.read_only`), explicit
 ownership modes (`.set` and `.deinit` accept `.best_effort` or a function; a
@@ -762,14 +763,14 @@ through both call paths; their arguments are call-scoped borrowed (a converter
 needs `.from_borrowed` or must be a value converter; owning converters without a
 view are rejected), and their results declare ownership explicitly with
 the canonical policy in
-[docs/classdb.md#result-ownership](docs/classdb.md#result-ownership). Virtual
+[docs/more/classdb.md#result-ownership](docs/more/classdb.md#result-ownership). Virtual
 overrides may state the same take/borrow choice with `MethodResult(T)`
-([docs/virtuals.md#result-ownership](docs/virtuals.md#result-ownership)).
+([docs/more/virtuals.md#result-ownership](docs/more/virtuals.md#result-ownership)).
 `is_abstract` is implemented as the no-instance class mode: the class installs
 no instance callbacks, ClassDB reports it non-instantiable, and only static
 methods, signals, and integer constants are registered (instance annotations and
 non-static methods are compile errors). Class modes are in
-[docs/classdb.md](docs/classdb.md). Property lifetime is
+[docs/more/classdb.md](docs/more/classdb.md). Property lifetime is
 explicit per field:
 `.set` and `.deinit` accept `.best_effort` or a function; a custom `.deinit`
 hook is `fn (*Owner, *T) void`, and non-trivial value types
@@ -780,7 +781,7 @@ storage), and `.best_effort` releases through the conversion marker's
 opt-in through `ClassOptions.auto_property_cleanup` or a manual
 `annotations.deinitPropertyFields` call; a custom hook receives the owner and
 `&field.value`. Rules:
-[docs/properties.md](docs/properties.md#ownership-modes).
+[docs/more/properties.md](docs/more/properties.md#ownership-modes).
 
 ## Boundaries
 
@@ -870,7 +871,7 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   inspector plugin with the dock parented into the editor, removing and
   releasing both, then `editor_remove_plugin` before unregister). Canonical
   inventory:
-  [docs/build.md#live-godot-tests](docs/build.md#live-godot-tests). They do not
+  [docs/more/build.md#live-godot-tests](docs/more/build.md#live-godot-tests). They do not
   cover inspector property rendering, hot reload, or editor UI behavior.
 - Annotations are optional. Missing annotations do not prevent registration.
 - Every annotation family uses the same `marker.Kind` identity: field wrappers
@@ -892,7 +893,7 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   codegen `classes`, plus `annotations/conversion.zig` only for the `Ref`
   conversion marker (a deliberate one-way dependency); no `runtime.zig` or
   `registration` import. The codegen <-> ownership cycle is intentional; see
-  [docs/architecture.md](docs/architecture.md#dependency-direction).
+  [docs/more/architecture.md](docs/more/architecture.md#dependency-direction).
 - `conversion.zig` is the conversion layer for properties, signals, virtuals,
   methods, callable handlers/member methods, and typed container element conversion:
   declared-type support, engine/Variant type and class name, the capability hooks
@@ -923,7 +924,7 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   `Dictionary.setTyped`/`Dictionary.setTypedAs`) and cannot change afterwards. A decoded
   wrapper owns one reference and the consumer must release it; a method argument
   is the call-scoped view and must not be stored or deinitialized.
-  [docs/collections.md](docs/collections.md) owns the contract.
+  [docs/more/collections.md](docs/more/collections.md) owns the contract.
 - Annotation implementation and introspection helpers live in the
   `annotations/property.zig` and `annotations/constants.zig` submodules; the flat
   `annotations` exports stay the declaration and lifecycle API user classes call.
@@ -942,11 +943,11 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   creation reference and the slot adds another, so it leaks one reference. Hand a
   fresh object over with `MethodResult(Ref(T))` `.take`; a `.borrow` result must
   stay alive in the implementation (a temporary `.borrow` value leaks).
-  [docs/virtuals.md#result-ownership](docs/virtuals.md#result-ownership).
+  [docs/more/virtuals.md#result-ownership](docs/more/virtuals.md#result-ownership).
 - `is_virtual` is a tooling flag (editor/creation dialogs) with no callback
   behavior; `is_abstract` is the no-instance class mode, with no instance
   callbacks and a static-only surface. Both are implemented.
-  [docs/classdb.md](docs/classdb.md#d6-is_virtual-is-a-tooling-flag-only-is_abstract-removes-instances)
+  [docs/more/classdb.md](docs/more/classdb.md#d6-is_virtual-is-a-tooling-flag-only-is_abstract-removes-instances)
   owns the distinction and the ordering.
 - Editor-only classes are implemented with two registry lists and two entry
   points: `addEditorClasses`/`EditorClassOptions` records helpers in
@@ -962,7 +963,7 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   entries while deinitializing. The uncached `Engine.is_editor_hint` check keeps
   both lists untouched in a game run even when a tools-enabled binary raised the
   `.editor` level.
-  [docs/classdb.md](docs/classdb.md#d8-editor-only-classes-use-two-editor-only-registry-lists)
+  [docs/more/classdb.md](docs/more/classdb.md#d8-editor-only-classes-use-two-editor-only-registry-lists)
   owns the contract.
 - Callables are implemented: the generated
   `godot.builtins.Callable.fromClosure`/`fromClosureWithObject` (thin aliases of
@@ -988,15 +989,15 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   hand-written `Signal` markers and generated engine-class signals: the opaque
   borrowed `connect` and owning `connectOwned` forms, the compile-checked
   `connectClosure`/`connectMemberFunction`/`connectMemberFunctionWithObject`
-  forms (allocator positional, link [docs/signals.md#connect](docs/signals.md#connect)
+  forms (allocator positional, link [docs/more/signals.md#connect](docs/more/signals.md#connect)
   for the closure options struct and member object path), and the erased
   `Connection` handle. Connect and emit use the generated static `StringName` cache, and the
   shared `openConnection` owns the `persist` hint warning policy. Codegen emits
   the same unified `signal.Signal` descriptors and imports the hand-written
   core, so generated descriptors carry marker identity and typed emit while
   generated output stays policy-free and discovery does not register them.
-  Canonical: [docs/signals.md#connect](docs/signals.md#connect),
-  [docs/signals.md#connection](docs/signals.md#connection). Methods are
+  Canonical: [docs/more/signals.md#connect](docs/more/signals.md#connect),
+  [docs/more/signals.md#connection](docs/more/signals.md#connection). Methods are
   implemented end to end:
   declarations, discovery, signature
   validation, explicit result ownership, ClassDB registration, and both call
@@ -1005,13 +1006,13 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   `.from_borrowed` (a view, e.g. a typed container argument) or must be a value
   converter, and owning converters without a view (such as `Ref(T)`) are
   compile errors. The adapters release nothing they decode; results follow the
-  canonical policy in [docs/classdb.md#result-ownership](docs/classdb.md#result-ownership).
+  canonical policy in [docs/more/classdb.md#result-ownership](docs/more/classdb.md#result-ownership).
   Virtual overrides use engine-defined signatures: a plain value return is the
   implicit transfer, a plain raw object return is borrowed only (the slot takes
   its own reference), and a fresh object transfers with `MethodResult(Ref(T))`
   `.take`; a non-void result may be `MethodResult(T)` when the wrapper's engine
   type matches the generated return and supports ptrcall
-  ([docs/virtuals.md#result-ownership](docs/virtuals.md#result-ownership));
+  ([docs/more/virtuals.md#result-ownership](docs/more/virtuals.md#result-ownership));
   virtual parameters stay exact engine types, so a converter appears only as a
   matching `MethodResult` return payload.
 - Each class-file scan writes only its configured `*.gen.zig` module; both
@@ -1023,26 +1024,26 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   `.gdextension`: the copy's `build.zig` calls `addBundle` to render the
   descriptor and attaches the returned step to the install step, and the bundle
   root is chosen with Zig's `--prefix`. The contract is
-  [docs/build.md](docs/build.md#project-generation); do not treat example
+  [docs/more/build.md](docs/more/build.md#project-generation); do not treat example
   wiring as durable API.
 
 ## Start here
 
-1. [docs/build.md](docs/build.md) - build steps, options, the split live Godot tests,
+1. [docs/more/build.md](docs/more/build.md) - build steps, options, the split live Godot tests,
    generated output, and the `zig build template` step.
-2. [docs/bindings-only.md](docs/bindings-only.md) - raw bindings without the runtime layer.
-3. [docs/architecture.md](docs/architecture.md) - layer boundaries and file ownership.
-4. [docs/reflect.md](docs/reflect.md) - reflection helpers and field defaults.
-5. [docs/registration.md](docs/registration.md) - class registration, options, lifecycle.
-6. [docs/annotations.md](docs/annotations.md) - opt-in marker behavior.
-7. [docs/virtuals.md](docs/virtuals.md) - virtual metadata, ABI callbacks, and
+2. [docs/more/bindings-only.md](docs/more/bindings-only.md) - raw bindings without the runtime layer.
+3. [docs/more/architecture.md](docs/more/architecture.md) - layer boundaries and file ownership.
+4. [docs/more/reflect.md](docs/more/reflect.md) - reflection helpers and field defaults.
+5. [docs/more/registration.md](docs/more/registration.md) - class registration, options, lifecycle.
+6. [docs/more/annotations.md](docs/more/annotations.md) - opt-in marker behavior.
+7. [docs/more/virtuals.md](docs/more/virtuals.md) - virtual metadata, ABI callbacks, and
    result ownership (`MethodResult` tags).
-8. [docs/ownership.md](docs/ownership.md) - the `Ref`/`Owned`/borrowed ownership model, typed construction and create-instance handoff, and the retain/release primitives.
-9. [docs/variants.md](docs/variants.md) - `Variant` ownership, `borrow`/`init`/`as`, transfer constructors, packed arrays, and type mapping.
-10. [docs/conversion.md](docs/conversion.md) - the declared-type conversion model: direct support, `Conversion` capability hooks (`.to_engine`, `.take_to_engine`, `.from_engine`, `.from_borrowed`, `.cleanup`), borrowed engine forms, decode intents, copy vs transfer encoding, Variant vs ptrcall consequences, containers, and the read-only `godot.conversion` queries.
-11. [docs/collections.md](docs/collections.md) - typed `Array(T)`/`Dictionary(K, V)` builtin handles, their declared conversion type, view vs owning intents, engine typing metadata, and ownership.
-12. [docs/properties.md](docs/properties.md) - `Property` fields backed by static ClassDB registration, generated accessors, indexed properties, `PropertyGroups` sections with prefixes/depths, labeled enum/bitfield and type-derived/container hints, inspector revert values, usage flags, explicit ownership modes, and lifetime cleanup.
-13. [docs/signals.md](docs/signals.md) - signal declarations, registration, typed emit, argument conversion, typed connect for hand-written markers and generated engine signals, and the erased `Connection` handle.
-14. [docs/callables.md](docs/callables.md) - generated `Callable` constructors for heap closures and member-method targets, handler/result/identity/ownership rules, object targets, validity, options, and hot reload.
-15. [docs/classdb.md](docs/classdb.md) - class-level ClassDB surfaces, static property backend decision and registration pipeline, canonical method result-ownership policy, constants/labels/property-group/revert decisions, and class modes.
-16. [docs/style.md](docs/style.md) - naming, bottom imports, formatting, test placement, and established exceptions.
+8. [docs/more/ownership.md](docs/more/ownership.md) - the `Ref`/`Owned`/borrowed ownership model, typed construction and create-instance handoff, and the retain/release primitives.
+9. [docs/more/variants.md](docs/more/variants.md) - `Variant` ownership, `borrow`/`init`/`as`, transfer constructors, packed arrays, and type mapping.
+10. [docs/more/conversion.md](docs/more/conversion.md) - the declared-type conversion model: direct support, `Conversion` capability hooks (`.to_engine`, `.take_to_engine`, `.from_engine`, `.from_borrowed`, `.cleanup`), borrowed engine forms, decode intents, copy vs transfer encoding, Variant vs ptrcall consequences, containers, and the read-only `godot.conversion` queries.
+11. [docs/more/collections.md](docs/more/collections.md) - typed `Array(T)`/`Dictionary(K, V)` builtin handles, their declared conversion type, view vs owning intents, engine typing metadata, and ownership.
+12. [docs/more/properties.md](docs/more/properties.md) - `Property` fields backed by static ClassDB registration, generated accessors, indexed properties, `PropertyGroups` sections with prefixes/depths, labeled enum/bitfield and type-derived/container hints, inspector revert values, usage flags, explicit ownership modes, and lifetime cleanup.
+13. [docs/more/signals.md](docs/more/signals.md) - signal declarations, registration, typed emit, argument conversion, typed connect for hand-written markers and generated engine signals, and the erased `Connection` handle.
+14. [docs/more/callables.md](docs/more/callables.md) - generated `Callable` constructors for heap closures and member-method targets, handler/result/identity/ownership rules, object targets, validity, options, and hot reload.
+15. [docs/more/classdb.md](docs/more/classdb.md) - class-level ClassDB surfaces, static property backend decision and registration pipeline, canonical method result-ownership policy, constants/labels/property-group/revert decisions, and class modes.
+16. [docs/more/style.md](docs/more/style.md) - naming, bottom imports, formatting, test placement, and established exceptions.

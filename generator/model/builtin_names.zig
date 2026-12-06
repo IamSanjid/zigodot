@@ -1,6 +1,4 @@
-//! Naming rules shared by the bindgen and codegen builtin emitters.
-
-pub fn constructorName(arena: Allocator, constructor: ExtensionApiJson.Constructor) ![]const u8 {
+pub fn constructorName(arena: Allocator, constructor: anytype) ![]const u8 {
     var buf: [160]u8 = undefined;
     var fixed: Io.Writer = .fixed(&buf);
 
@@ -29,57 +27,60 @@ pub fn constructorName(arena: Allocator, constructor: ExtensionApiJson.Construct
     return arena.dupe(u8, fixed.buffered());
 }
 
-pub fn operatorName(arena: Allocator, operator: ExtensionApiJson.Operator) ![]const u8 {
+pub fn operatorName(arena: Allocator, operator: anytype) ![]const u8 {
     var buf: [160]u8 = undefined;
     var fixed: Io.Writer = .fixed(&buf);
-    if (operator.right_type == null) {
-        const base = if (std.mem.eql(u8, operator.name, "-") or std.mem.eql(u8, operator.name, "unary-")) "negate" else if (std.mem.eql(u8, operator.name, "+") or std.mem.eql(u8, operator.name, "unary+")) "positive" else if (std.mem.eql(u8, operator.name, "~")) "bitNegate" else if (std.mem.eql(u8, operator.name, "not")) "not" else "op";
-        try fixed.writeAll("op");
-        try fixed.writeByte(std.ascii.toUpper(base[0]));
-        try fixed.writeAll(base[1..]);
-        return arena.dupe(u8, fixed.buffered());
-    }
-
-    const base = if (std.mem.eql(u8, operator.name, "==")) "eql" else if (std.mem.eql(u8, operator.name, "!=")) "notEql" else if (std.mem.eql(u8, operator.name, "<")) "lt" else if (std.mem.eql(u8, operator.name, "<=")) "lte" else if (std.mem.eql(u8, operator.name, ">")) "gt" else if (std.mem.eql(u8, operator.name, ">=")) "gte" else if (std.mem.eql(u8, operator.name, "+")) "add" else if (std.mem.eql(u8, operator.name, "-")) "sub" else if (std.mem.eql(u8, operator.name, "*")) "mul" else if (std.mem.eql(u8, operator.name, "/")) "div" else if (std.mem.eql(u8, operator.name, "%")) "mod" else if (std.mem.eql(u8, operator.name, "**")) "pow" else if (std.mem.eql(u8, operator.name, "<<")) "shl" else if (std.mem.eql(u8, operator.name, ">>")) "shr" else if (std.mem.eql(u8, operator.name, "&")) "bitAnd" else if (std.mem.eql(u8, operator.name, "|")) "bitOr" else if (std.mem.eql(u8, operator.name, "^")) "bitXor" else if (std.mem.eql(u8, operator.name, "and")) "and" else if (std.mem.eql(u8, operator.name, "or")) "or" else if (std.mem.eql(u8, operator.name, "xor")) "xor" else if (std.mem.eql(u8, operator.name, "not")) "not" else if (std.mem.eql(u8, operator.name, "in")) "in" else "op";
+    const row = operator_rows.get(operator.name) orelse OperatorRow{};
+    const base = if (operator.right_type == null) row.unary else row.binary;
     try fixed.writeAll("op");
     try fixed.writeByte(std.ascii.toUpper(base[0]));
     try fixed.writeAll(base[1..]);
-    try fixed.writeAll(operator.right_type.?);
+    if (operator.right_type) |right_type| try fixed.writeAll(right_type);
     return arena.dupe(u8, fixed.buffered());
 }
 
-pub fn operatorTag(operator: ExtensionApiJson.Operator) []const u8 {
+pub fn operatorTag(operator: anytype) []const u8 {
+    const row = operator_rows.get(operator.name) orelse OperatorRow{};
     if (operator.right_type == null) {
-        if (std.mem.eql(u8, operator.name, "-") or std.mem.eql(u8, operator.name, "unary-")) return "negate";
-        if (std.mem.eql(u8, operator.name, "+") or std.mem.eql(u8, operator.name, "unary+")) return "positive";
-        if (std.mem.eql(u8, operator.name, "~")) return "bit_negate";
+        if (row.unary_tag) |tag| return tag;
     }
-    const name = operator.name;
-    if (std.mem.eql(u8, name, "==")) return "equal";
-    if (std.mem.eql(u8, name, "!=")) return "not_equal";
-    if (std.mem.eql(u8, name, "<")) return "less";
-    if (std.mem.eql(u8, name, "<=")) return "less_equal";
-    if (std.mem.eql(u8, name, ">")) return "greater";
-    if (std.mem.eql(u8, name, ">=")) return "greater_equal";
-    if (std.mem.eql(u8, name, "+")) return "add";
-    if (std.mem.eql(u8, name, "-")) return "subtract";
-    if (std.mem.eql(u8, name, "*")) return "multiply";
-    if (std.mem.eql(u8, name, "/")) return "divide";
-    if (std.mem.eql(u8, name, "%")) return "module";
-    if (std.mem.eql(u8, name, "**")) return "power";
-    if (std.mem.eql(u8, name, "<<")) return "shift_left";
-    if (std.mem.eql(u8, name, ">>")) return "shift_right";
-    if (std.mem.eql(u8, name, "&")) return "bit_and";
-    if (std.mem.eql(u8, name, "|")) return "bit_or";
-    if (std.mem.eql(u8, name, "^")) return "bit_xor";
-    if (std.mem.eql(u8, name, "~")) return "bit_negate";
-    if (std.mem.eql(u8, name, "and")) return "and";
-    if (std.mem.eql(u8, name, "or")) return "or";
-    if (std.mem.eql(u8, name, "xor")) return "xor";
-    if (std.mem.eql(u8, name, "not")) return "not";
-    if (std.mem.eql(u8, name, "in")) return "in";
-    return "max";
+    return row.tag;
 }
+
+const OperatorRow = struct {
+    unary: []const u8 = "op",
+    binary: []const u8 = "op",
+    tag: []const u8 = "max",
+    unary_tag: ?[]const u8 = null,
+};
+
+const operator_rows = std.StaticStringMap(OperatorRow).initComptime(.{
+    .{ "==", OperatorRow{ .binary = "eql", .tag = "equal" } },
+    .{ "!=", OperatorRow{ .binary = "notEql", .tag = "not_equal" } },
+    .{ "<", OperatorRow{ .binary = "lt", .tag = "less" } },
+    .{ "<=", OperatorRow{ .binary = "lte", .tag = "less_equal" } },
+    .{ ">", OperatorRow{ .binary = "gt", .tag = "greater" } },
+    .{ ">=", OperatorRow{ .binary = "gte", .tag = "greater_equal" } },
+    .{ "+", OperatorRow{ .unary = "positive", .binary = "add", .tag = "add", .unary_tag = "positive" } },
+    .{ "unary+", OperatorRow{ .unary = "positive", .unary_tag = "positive" } },
+    .{ "-", OperatorRow{ .unary = "negate", .binary = "sub", .tag = "subtract", .unary_tag = "negate" } },
+    .{ "unary-", OperatorRow{ .unary = "negate", .unary_tag = "negate" } },
+    .{ "*", OperatorRow{ .binary = "mul", .tag = "multiply" } },
+    .{ "/", OperatorRow{ .binary = "div", .tag = "divide" } },
+    .{ "%", OperatorRow{ .binary = "mod", .tag = "module" } },
+    .{ "**", OperatorRow{ .binary = "pow", .tag = "power" } },
+    .{ "<<", OperatorRow{ .binary = "shl", .tag = "shift_left" } },
+    .{ ">>", OperatorRow{ .binary = "shr", .tag = "shift_right" } },
+    .{ "&", OperatorRow{ .binary = "bitAnd", .tag = "bit_and" } },
+    .{ "|", OperatorRow{ .binary = "bitOr", .tag = "bit_or" } },
+    .{ "^", OperatorRow{ .binary = "bitXor", .tag = "bit_xor" } },
+    .{ "~", OperatorRow{ .unary = "bitNegate", .tag = "bit_negate", .unary_tag = "bit_negate" } },
+    .{ "and", OperatorRow{ .binary = "and", .tag = "and" } },
+    .{ "or", OperatorRow{ .binary = "or", .tag = "or" } },
+    .{ "xor", OperatorRow{ .binary = "xor", .tag = "xor" } },
+    .{ "not", OperatorRow{ .unary = "not", .binary = "not", .tag = "not" } },
+    .{ "in", OperatorRow{ .binary = "in", .tag = "in" } },
+});
 
 pub fn variantTypeName(arena: Allocator, raw: []const u8) ![]const u8 {
     if (std.mem.eql(u8, raw, "Variant")) return arena.dupe(u8, "variant_max");
@@ -92,5 +93,5 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const naming = @import("naming");
+
 const names = @import("names.zig");
-const ExtensionApiJson = @import("ExtensionApiJson.zig");

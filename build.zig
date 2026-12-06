@@ -29,12 +29,12 @@ pub fn build(b: *std.Build) !void {
         "gdext_extension_api_json",
         "Path to the Godot extension_api.json file.",
     ) orelse "gd_interface/extension_api.json";
-    const default_builtin_build_conf: generator.BuiltinBuildConf = if (target.result.ptrBitWidth() == 32)
+    const default_builtin_build_conf: generator.BuildConfiguration = if (target.result.ptrBitWidth() == 32)
         .float_32
     else
         .float_64;
     const gdext_builtin_build_conf = b.option(
-        generator.BuiltinBuildConf,
+        generator.BuildConfiguration,
         "gdext_builtin_build_conf",
         "Builtin class layout build configuration; defaults from the target pointer width.",
     ) orelse default_builtin_build_conf;
@@ -124,12 +124,37 @@ pub fn build(b: *std.Build) !void {
     const codegen_step = b.step("codegen", "Generate the automatic-dispatch codegen layer");
     codegen_step.dependOn(&run_codegen.step);
 
-    const gen_step = b.step("gen", "Generate bindings, codegen, and the scanned class namespace");
-    gen_step.dependOn(&run_codegen.step);
-
     const test_run = generator.buildAndRunTests(b, .{ .naming = naming });
     const test_generator_step = b.step("test-generator", "Run all generator unit tests");
     test_generator_step.dependOn(&test_run.step);
+
+    // The generated trees are gitignored build output, so drift from the plan
+    // is checked right after generation: the filtered test is skipped on a tree
+    // that was never generated, but fails as soon as generated files exist.
+    const generated_tree_check = generator.buildAndRunGeneratedTreeCheck(b, .{
+        .naming = naming,
+        .builtin_build_conf = gdext_builtin_build_conf,
+        .member_initialization = gdext_member_init,
+        .strip_deprecation = gdext_strip_deprecation,
+    });
+    generated_tree_check.step.dependOn(&run_codegen.step);
+
+    const gen_step = b.step("gen", "Generate bindings, codegen, and the scanned class namespace");
+    gen_step.dependOn(&run_codegen.step);
+    gen_step.dependOn(&generated_tree_check.step);
+
+    // Benchmark harness: runs generation into cache-owned output roots,
+    // reports medians and deterministic output budgets, then deletes the
+    // generated trees (only the baseline file survives; `-- --keep` retains
+    // them for inspection). Deliberately not reachable from `gen` or `test`.
+    const benchmark_generator = generator.benchmarkGenerator(b, .{
+        .api = api_opts,
+        .generator = generator_executable,
+        .interface_json = gdext_interface_json,
+        .cache_root = b.graph.path(.local_cache, ""),
+    });
+    const benchmark_step = b.step("benchmark-generator", "Run the generation benchmark harness");
+    benchmark_step.dependOn(&benchmark_generator.step);
 
     const build_options = b.addOptions();
     build_options.addOption(InitializationLevel, "minimum_initialization_level", minimum_initialization_level);

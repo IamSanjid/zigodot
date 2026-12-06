@@ -1,82 +1,74 @@
-//! Codegen backend entry point.
-//!
-//! The renderers are intentionally independent: each consumes the shared API
-//! model and resolver and owns only its part of the output tree.
-
 pub fn run(arena: Allocator, io: Io, args: []const [:0]const u8) !void {
     const options = try Options.parseFromArgs(args);
     std.debug.print("Parsed options: {f}\n", .{options});
 
-    const api = try readExtensionApi(arena, io, options.api.extension_api_json);
+    const cache_root = try cache_mod.resolveRoot(arena, io, options.cache_root);
+
+    benchmark.mark("input load");
+    const schema = try load.loadExtensionApi(arena, io, options.api.extension_api_json);
+    benchmark.mark("catalog/Api");
     std.debug.print("Parsed extension API JSON: builtin classes: {}, classes: {}, singletons: {}, native: {}, global constants: {}, global enums: {}\n", .{
-        api.builtin_classes.len,
-        api.classes.len,
-        api.singletons.len,
-        api.native_structures.len,
-        api.global_constants.len,
-        api.global_enums.len,
+        schema.builtin_classes.len,
+        schema.classes.len,
+        schema.singletons.len,
+        schema.native_structures.len,
+        schema.global_constants.len,
+        schema.global_enums.len,
     });
 
-    Io.Dir.cwd().createDirPath(io, options.output_dir) catch |err| {
-        std.log.err("Failed to create codegen output directory `{s}`: {}", .{ options.output_dir, err });
-        return err;
-    };
+    const catalog = try builtin_catalog.collect(arena, schema, options.api.builtin_build_conf);
+    const api = try Api.init(arena, schema, options.api.builtin_build_conf, catalog);
+
+    const templates = try template_mod.load(arena, io);
+    try templates.validate(api.schema);
+
+    const planned = try plan_build.build(arena, api, options);
+    benchmark.mark("plan verify");
+    try codegen_plan_verify.verify(&planned, &api);
+
+    try validate.validate(arena, io, &planned, &templates);
 
     try custom_code.warnUnsupportedArtifacts(arena, io);
 
-    const builtin_names = try collectBuiltinNames(arena, api);
-    const real_name = types.realTypeName(options.api.builtin_build_conf);
-    const resolver = try ClassResolver.init(arena, api, real_name, builtin_names);
-    const templates = try template_mod.load(arena, io);
-    try templates.validate(api);
+    const artifacts = try output.plannedArtifacts(arena, &planned);
+    const planned_manifest = try output.plannedManifest(arena, &artifacts, options);
 
-    try artifacts.generateGlobals(arena, io, api, options);
-    try artifacts.generateNative(arena, io, api, options);
-    try artifacts.generateSingletons(arena, io, api, options, &resolver);
+    var staging = try staging_mod.Staging.begin(arena, io, cache_root, options.output_dir);
+    defer staging.deinit();
 
-    try class_gen.generate(arena, io, api, options, &resolver, &templates);
-    try builtin.generate(arena, io, api, options, &resolver, &templates);
-    try utility.generate(arena, io, api, options, &resolver);
-}
+    const previous_manifest = try manifest_mod.loadPrevious(arena, io, cache_root, options.output_dir);
+    const previous: ?*const manifest_mod.Manifest = if (previous_manifest) |*prev| prev else null;
 
-fn readExtensionApi(arena: Allocator, io: Io, path: []const u8) !ExtensionApiJson {
-    const bytes = Io.Dir.cwd().readFileAlloc(io, path, arena, .unlimited) catch |err| {
-        std.log.err("Failed to read extension API JSON `{s}`: {}", .{ path, err });
-        return err;
-    };
-    const json_bytes = if (std.mem.startsWith(u8, bytes, "\xEF\xBB\xBF")) bytes[3..] else bytes;
-    return (try ExtensionApiJson.parse(arena, json_bytes)).value;
-}
+    var staged_options = options;
+    staged_options.output_dir = staging.root;
+    benchmark.mark("render/stage");
 
-fn collectBuiltinNames(arena: Allocator, api: ExtensionApiJson) ![]const []const u8 {
-    const result = try arena.alloc([]const u8, api.builtin_classes.len);
-    var count: usize = 0;
-    for (api.builtin_classes) |class| {
-        if (isPrimitive(class.name)) continue;
-        result[count] = class.name;
-        count += 1;
-    }
-    return result[0..count];
-}
+    try dispatch.render(arena, io, &planned, staged_options, &templates);
 
-fn isPrimitive(name: []const u8) bool {
-    return std.mem.eql(u8, name, "Nil") or
-        std.mem.eql(u8, name, "bool") or
-        std.mem.eql(u8, name, "int") or
-        std.mem.eql(u8, name, "float");
+    try artifact_set.verifyStaged(arena, io, staging.root, &artifacts);
+    benchmark.mark("commit");
+    try staging.commit(&output.owned_subtrees, &output.owned_files);
+
+    try manifest_mod.reconcile(arena, io, cache_root, options.output_dir, previous, &planned_manifest);
 }
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const artifacts = @import("artifacts.zig");
-const builtin = @import("builtin.zig");
-const class_gen = @import("class.zig");
-const custom_code = @import("custom.zig");
-const template_mod = @import("templates.zig");
-const utility = @import("utility.zig");
-const types = @import("../model/types.zig");
-const ExtensionApiJson = @import("../model/ExtensionApiJson.zig");
-const ClassResolver = @import("../model/resolver.zig").ClassResolver;
+const artifact_set = @import("../artifact_set.zig");
+const benchmark = @import("../benchmark.zig");
+const cache_mod = @import("../cache.zig");
+const load = @import("../cli/load.zig");
+const Api = @import("../model/Api.zig").Api;
+const builtin_catalog = @import("../model/builtin_catalog.zig");
+const manifest_mod = @import("../manifest.zig");
+const staging_mod = @import("../staging.zig");
 const Options = @import("Options.zig");
+const custom_code = @import("custom.zig");
+const codegen_plan_verify = @import("plan/verify.zig");
+const dispatch = @import("dispatch.zig");
+const output = @import("output.zig");
+const plan_build = @import("plan/build.zig");
+const template_mod = @import("templates.zig");
+const validate = @import("validate.zig");

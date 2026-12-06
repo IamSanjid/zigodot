@@ -1,15 +1,3 @@
-//! Type-name analysis for the generated wrapper.
-//!
-//! The GDExtension headers use a `GDExtension` prefix for almost every public
-//! type. The wrapper exposes those types without the prefix so the generated
-//! file reads like regular Zig code. This module computes that mapping once,
-//! up front, so individual emitters never have to allocate or guess.
-//!
-//! Allocation strategy: the whole table is built from exactly two allocations
-//! (the entry array and one scratch buffer holding every mangled name). Search
-//! is a linear scan; the interface JSON only contains ~150 types, so this is
-//! cheaper than maintaining a hash map and its per-key allocations.
-
 const Registry = @This();
 
 entries: []const Entry,
@@ -23,9 +11,8 @@ pub const Kind = enum {
 };
 
 pub const Entry = struct {
-    /// Type name as written in the interface JSON and the C header.
     raw: []const u8,
-    /// Name exposed by the generated wrapper.
+
     zig: []const u8,
     kind: Kind,
 };
@@ -50,9 +37,6 @@ pub fn init(
 
     const entries = try arena.alloc(Entry, active_count);
 
-    // Every mangled name is a subsequence of the raw name, so one buffer of
-    // `sum(raw.len)` bytes is always large enough. Using the raw size for each
-    // slot keeps the slices stable while the in-place passes shrink the text.
     const names = try arena.alloc(u8, raw_bytes);
 
     var offset: usize = 0;
@@ -73,17 +57,26 @@ pub fn init(
         entry_index += 1;
     }
 
-    // Duplicate C names would make lookups ambiguous; duplicate wrapper names
-    // would produce an invalid Zig file. Report both instead of generating
-    // silently broken output.
     for (entries, 0..) |entry, i| {
         for (entries[0..i]) |previous| {
             if (std.mem.eql(u8, entry.raw, previous.raw)) {
-                std.log.err("Duplicate type `{s}` in interface JSON", .{entry.raw});
+                diagnostics.reportWith(
+                    .duplicate_interface_type,
+                    .{ .input = .gdextension_interface_json, .spelling = entry.raw },
+                    .err,
+                    "Duplicate type `{s}` in interface JSON",
+                    .{entry.raw},
+                );
                 return error.DuplicateTypeName;
             }
             if (std.mem.eql(u8, entry.zig, previous.zig)) {
-                std.log.err("Types `{s}` and `{s}` both map to wrapper name `{s}`", .{ previous.raw, entry.raw, entry.zig });
+                diagnostics.reportWith(
+                    .duplicate_interface_type,
+                    .{ .input = .gdextension_interface_json, .spelling = entry.raw },
+                    .err,
+                    "Types `{s}` and `{s}` both map to wrapper name `{s}`",
+                    .{ previous.raw, entry.raw, entry.zig },
+                );
                 return error.DuplicateWrapperName;
             }
         }
@@ -113,9 +106,6 @@ pub fn kindOf(data: InterfaceJson.TypeDecl.Data) Kind {
     };
 }
 
-/// Prefixes removed from a type name. Enum names keep any `GD` part to match
-/// the established wrapper names; every other kind also strips `GD`, which
-/// turns `GDObjectInstanceID` into `ObjectInstanceID`.
 pub fn removalsFor(kind: Kind) []const []const u8 {
     return switch (kind) {
         .@"enum" => &.{"GDExtension"},
@@ -123,9 +113,6 @@ pub fn removalsFor(kind: Kind) []const []const u8 {
     };
 }
 
-/// Applies every removal to `buf` in place and returns the new length.
-/// Each pass only moves bytes towards the front, so the buffer may alias the
-/// source while shrinking.
 pub fn mangleInPlace(buf: []u8, removals: []const []const u8) usize {
     var len = buf.len;
     for (removals) |needle| {
@@ -154,8 +141,6 @@ fn removeAll(buf: []u8, needle: []const u8) usize {
     return dst;
 }
 
-/// Mangles a name that may not be part of the registry (for example a
-/// deprecation replacement target) into a caller-provided buffer.
 pub fn mangleToBuf(name: []const u8, buf: []u8) error{NameTooLong}![]const u8 {
     if (buf.len < name.len) return error.NameTooLong;
     @memcpy(buf[0..name.len], name);
@@ -175,7 +160,6 @@ test "mangling drops the C prefix" {
 test "mangling applies removals sequentially" {
     var buf: [64]u8 = undefined;
 
-    // Removing `GDExtension` leaves `GD...`, which the second pass removes.
     try std.testing.expectEqualStrings("Bar", try mangleToBuf("GDExtensionGDGDGDExtensionBar", &buf));
     try std.testing.expectEqualStrings("", try mangleToBuf("GD", &buf));
 }
@@ -220,4 +204,5 @@ test "strip_deprecation omits deprecated types" {
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-const InterfaceJson = @import("../model/InterfaceJson.zig");
+const diagnostics = @import("../diagnostics.zig");
+const InterfaceJson = @import("../input/InterfaceJson.zig");

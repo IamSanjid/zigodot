@@ -1,75 +1,56 @@
-//! Builtin-class binding emission for `extension_api.json`.
-//!
-//! One file per builtin class, laid out as `output_dir/builtins/<snake>.zig`.
-//! Each file contains:
-//!   * the `extern struct` with the members of the selected build configuration,
-//!   * a comptime layout check,
-//!   * namespace functions that dispatch through the GDExtension interface,
-//!   * constructor and operator wrappers,
-//!   * optional hand-written code from `generator/bindgen/custom/builtins/<snake>.zig`.
-
-pub fn generate(
-    arena: Allocator,
-    io: Io,
-    api: ExtensionApiJson,
-    options: Options,
-    catalog: *const builtin_catalog.BuiltinCatalog,
-    resolver: *const class_resolver.ClassResolver,
-    templates: *const template_mod.Set,
-) !void {
-    const real_name = types.realTypeName(options.api.builtin_build_conf);
-    const offsets = api.offsetsFor(options.api.builtin_build_conf) orelse {
-        std.log.err("No builtin_class_member_offsets entry for {s}", .{@tagName(options.api.builtin_build_conf)});
-        return error.MissingBuildConfiguration;
-    };
-
+pub fn prepare(arena: Allocator, io: Io, options: Options) ![]const u8 {
     const builtins_dir = try std.fs.path.join(arena, &.{ options.output_dir, "builtins" });
     Io.Dir.cwd().createDirPath(io, builtins_dir) catch |err| {
         std.log.err("Failed to create builtins directory `{s}`: {}", .{ builtins_dir, err });
         return err;
     };
+    return builtins_dir;
+}
 
-    for (catalog.entries) |entry| {
-        const class = if (entry.class != null)
-            (resolver.builtinClass(entry.name) orelse {
-                std.log.err("Missing builtin class metadata for {s}", .{entry.name});
-                return error.MissingBuiltinClass;
-            }).*
-        else
-            ExtensionApiJson.BuiltinClass{ .name = entry.name };
-        const field_offsets = if (entry.class != null) findOffsets(offsets, entry.name) else null;
-        const alignment = types.builtinAlignment(options.api.builtin_build_conf, entry.name);
-        try generateClass(arena, io, api, class, entry.size, field_offsets, real_name, alignment, catalog, resolver, templates, builtins_dir);
+pub fn render(
+    arena: Allocator,
+    io: Io,
+    options: Options,
+    builtin: *const plan.Builtin,
+    planned: *const plan.Plan,
+    templates: *const template_mod.Set,
+    builtins_dir: []const u8,
+) !void {
+    try generateClass(arena, io, options, builtin, &planned.types, planned.builtins, templates, builtins_dir);
+}
+
+pub fn finish(
+    arena: Allocator,
+    io: Io,
+    planned: *const plan.Plan,
+    options: Options,
+    builtins_dir: []const u8,
+) !void {
+    const trait_entries = try arena.alloc(builtin_traits.Entry, planned.builtins.len);
+    for (planned.builtins, 0..) |builtin, index| {
+        trait_entries[index] = .{
+            .name = builtin.name,
+            .has_destructor = builtin.has_destructor,
+            .size = builtin.size,
+            .declared = builtin.declared,
+        };
     }
-
-    try builtin_traits.generate(arena, io, api, builtins_dir, options.api.builtin_build_conf);
-    try writeAggregator(arena, io, catalog, builtins_dir);
+    try builtin_traits.generate(arena, io, trait_entries, builtins_dir);
+    try writeAggregator(arena, io, options, planned.builtins, builtins_dir);
 }
 
 fn writeAggregator(
     arena: Allocator,
     io: Io,
-    catalog: *const builtin_catalog.BuiltinCatalog,
+    options: Options,
+    builtins: []const plan.Builtin,
     builtins_dir: []const u8,
 ) !void {
-    const AggregatorEntry = struct {
-        file_name: []const u8,
-        type_name: []const u8,
-    };
-    var entries: [256]AggregatorEntry = undefined;
-    var count: usize = 0;
-    for (catalog.entries) |entry| {
-        entries[count] = .{
-            .file_name = try names.snake(arena, entry.name),
-            .type_name = entry.name,
-        };
-        count += 1;
+    var entries: std.ArrayList(aggregator.Entry) = .empty;
+    for (builtins) |builtin| {
+        try aggregator.addEntry(arena, &entries, builtin.name);
     }
-    std.mem.sort(AggregatorEntry, entries[0..count], {}, struct {
-        fn lessThan(_: void, a: AggregatorEntry, b: AggregatorEntry) bool {
-            return std.mem.order(u8, a.file_name, b.file_name) == .lt;
-        }
-    }.lessThan);
+    aggregator.sortEntries(entries.items);
 
     const path = try std.fs.path.join(arena, &.{ builtins_dir, "builtins.zig" });
     const file = Io.Dir.cwd().createFile(io, path, .{}) catch |err| {
@@ -78,37 +59,29 @@ fn writeAggregator(
     };
     defer file.close(io);
 
-    var buffer: [4096]u8 = undefined;
-    var streaming = file.writerStreaming(io, &buffer);
-    defer streaming.flush() catch |err| {
-        std.log.err("Failed to flush builtins aggregator `{s}`: {}", .{ path, err });
-    };
+    var stream: stream_mod.Stream = .{};
+    stream.init(io, file);
+    defer stream.flushAndLog(path, "builtins aggregator");
 
-    try streaming.interface.writeAll("// Generated by bindgen. Do not edit.\n\n");
-    try streaming.interface.writeAll("pub const traits = @import(\"traits.zig\");\n");
-    for (entries[0..count]) |entry| {
-        try streaming.interface.print("pub const {s} = @import(\"{s}.zig\");\n", .{ entry.file_name, entry.file_name });
-        try streaming.interface.print("pub const {s} = {s}.{s};\n", .{ entry.type_name, entry.file_name, entry.type_name });
-    }
-    const sections = (try custom_code.readForOutput(arena, io, "builtins/builtins.zig")) orelse custom_code.Sections{};
-    try custom_code.writeRaw(&streaming.interface, sections.imports);
+    const writer = stream.writer();
+    try writer.writeAll("// Generated by bindgen. Do not edit.\n\n");
+    try writer.writeAll("pub const traits = @import(\"traits.zig\");\n");
+    try aggregator.writeEntryAliases(writer, entries.items);
+    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, "builtins/builtins.zig")) orelse custom_code.Sections{};
+    try custom_code.writeRaw(writer, sections.imports);
 }
 
 fn generateClass(
     arena: Allocator,
     io: Io,
-    api: ExtensionApiJson,
-    class: ExtensionApiJson.BuiltinClass,
-    expected_size: usize,
-    field_offsets: ?[]const ExtensionApiJson.MemberOffset,
-    real_name: []const u8,
-    alignment: usize,
-    catalog: *const builtin_catalog.BuiltinCatalog,
-    resolver: *const class_resolver.ClassResolver,
+    options: Options,
+    builtin: *const plan.Builtin,
+    types: *const type_pool.TypePool,
+    builtins: []const plan.Builtin,
     templates: *const template_mod.Set,
     builtins_dir: []const u8,
 ) !void {
-    const bare_name = try names.snake(arena, class.name);
+    const bare_name = try names.snake(arena, builtin.name);
     const file_name = try std.mem.concat(arena, u8, &.{ bare_name, ".zig" });
     const path = try std.fs.path.join(arena, &.{ builtins_dir, file_name });
     const file = Io.Dir.cwd().createFile(io, path, .{}) catch |err| {
@@ -117,145 +90,95 @@ fn generateClass(
     };
     defer file.close(io);
 
-    var buffer: [4096]u8 = undefined;
-    var streaming = file.writerStreaming(io, &buffer);
-    defer streaming.flush() catch |err| {
-        std.log.err("Failed to flush builtin file `{s}`: {}", .{ path, err });
-    };
+    var stream: stream_mod.Stream = .{};
+    stream.init(io, file);
+    defer stream.flushAndLog(path, "builtin file");
 
-    try emitFile(&streaming.interface, arena, io, api, class, expected_size, field_offsets, real_name, alignment, catalog, resolver, templates);
+    try emitFile(stream.writer(), arena, io, options, builtin, types, builtins, templates);
 }
 
 fn emitFile(
     writer: *Io.Writer,
     arena: Allocator,
     io: Io,
-    api: ExtensionApiJson,
-    class: ExtensionApiJson.BuiltinClass,
-    expected_size: usize,
-    field_offsets: ?[]const ExtensionApiJson.MemberOffset,
-    real_name: []const u8,
-    alignment: usize,
-    catalog: *const builtin_catalog.BuiltinCatalog,
-    resolver: *const class_resolver.ClassResolver,
+    options: Options,
+    builtin: *const plan.Builtin,
+    types: *const type_pool.TypePool,
+    builtins: []const plan.Builtin,
     templates: *const template_mod.Set,
 ) !void {
     try writer.writeAll("// Generated by bindgen. Do not edit.\n\n");
-    try docs.write(writer, arena, class.brief_description, 0, "//!");
-    try docs.write(writer, arena, class.description, 0, "//!");
-    if (class.brief_description != null or class.description != null) try writer.writeAll("\n");
+    try docs.write(writer, arena, builtin.docs.brief, 0, "//!");
+    try docs.write(writer, arena, builtin.docs.description, 0, "//!");
+    if (builtin.docs.brief != null or builtin.docs.description != null) try writer.writeAll("\n");
 
-    // Loaded before struct emission: builtin enums accept extension sections
-    // from this file, targeted by generated Zig enum name.
-    const relative_path = try std.fmt.allocPrint(arena, "builtins/{s}.zig", .{try names.snake(arena, class.name)});
-    const sections = (try custom_code.readForOutput(arena, io, relative_path)) orelse custom_code.Sections{};
+    const relative_path = try std.fmt.allocPrint(arena, "builtins/{s}.zig", .{try names.snake(arena, builtin.name)});
+    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, relative_path)) orelse custom_code.Sections{};
 
-    try writeLayoutCheck(writer, class, expected_size, field_offsets, alignment);
+    try writeLayoutCheck(writer, builtin);
     try writer.writeAll("\n");
 
-    try writeStruct(writer, arena, api, class, field_offsets, expected_size, real_name, alignment, sections);
+    try writeStruct(writer, arena, builtin, types, sections);
 
     var body_aw: Io.Writer.Allocating = .init(arena);
     const body = &body_aw.writer;
     try body.writeAll("\n");
-    for (class.methods) |method| {
+    for (builtin.methods) |method| {
         if (method.is_vararg) {
-            try writeVarargMethod(body, arena, class, method, real_name, resolver);
+            try writeVarargMethod(body, arena, builtin, method, types);
             continue;
         }
-        try writeMethod(body, arena, api, class, method, real_name, resolver);
+        try writeMethod(body, arena, builtin, method, types);
     }
-    for (class.constructors) |constructor| {
-        try writeConstructor(body, arena, api, class, constructor, real_name, resolver);
+    for (builtin.constructors) |constructor| {
+        try writeConstructor(body, arena, builtin, constructor, types);
     }
-    for (class.operators) |operator| {
-        try writeOperator(body, arena, api, class, operator, real_name, resolver);
+    for (builtin.operators) |operator| {
+        try writeOperator(body, arena, builtin, operator, types);
     }
-    if (class.has_destructor) {
-        try writeDestructor(body, arena, class);
+    if (builtin.has_destructor) {
+        try writeDestructor(body, arena, builtin.name);
     }
 
     try writeIndented(writer, body_aw.writer.buffered(), 4);
 
-    const active_templates = try templates.*.filtered(arena, .builtin, class.name, &.{});
-    var template_names: [64][]const u8 = undefined;
-    var template_count: usize = 0;
+    const active_templates = try templates.*.filtered(arena, .builtin, builtin.name, &.{});
     for (active_templates.list(.builtin)) |tmpl| {
-        if (tmpl.kind != .artifact) {
-            std.log.err("Bindgen template `{s}` is not an artifact addition in {s}", .{ tmpl.method, class.name });
-            return error.UnsupportedTemplateKind;
-        }
-        if (try customMethodCollides(arena, class, tmpl.method)) {
-            std.log.err("Duplicate template builtin method `{s}` in {s}", .{ tmpl.method, class.name });
-            return error.DuplicateTemplateMethod;
-        }
+        if (tmpl.kind != .artifact) continue;
         const rendered = try template_mod.render(arena, tmpl, .{
             .artifact = .builtin,
             .method = tmpl.method,
-            .builtin_name = class.name,
+            .builtin_name = builtin.name,
             .dispatcher = "dispatcher",
         });
         try custom_code.writeIndented(writer, rendered, 4);
-        template_names[template_count] = tmpl.method;
-        template_count += 1;
     }
 
-    try custom_code.writeIndented(writer, sections.extensionCode(class.name), 4);
+    try custom_code.writeIndented(writer, sections.extensionCode(builtin.name), 4);
     for (sections.methods) |section| {
-        if (try customMethodCollides(arena, class, section.name) or
-            hasMethodName(template_names[0..template_count], section.name))
-        {
-            std.log.err("Duplicate custom builtin method `{s}` in {s}", .{ section.name, class.name });
-            return error.DuplicateCustomMethod;
-        }
         try custom_code.writeIndented(writer, section.code, 4);
     }
-    try writer.print("}};\n\ncomptime {{\n    checkTypeLayout({s});\n}}\n", .{class.name});
+    try writer.print("}};\n\ncomptime {{\n    checkTypeLayout({s});\n}}\n", .{builtin.name});
 
     if (sections.imports.len != 0) {
         try writer.writeAll("\n");
         try custom_code.writeRaw(writer, sections.imports);
     }
 
-    try writeImports(writer, arena, api, class, catalog, resolver);
+    try writeImports(writer, arena, builtin, builtins);
 }
 
-fn hasMethodName(names_list: []const []const u8, name: []const u8) bool {
-    for (names_list) |existing| {
-        if (std.mem.eql(u8, existing, name)) return true;
-    }
-    return false;
-}
-
-fn customMethodCollides(
-    arena: Allocator,
-    class: ExtensionApiJson.BuiltinClass,
-    name: []const u8,
-) !bool {
-    for (class.methods) |method| {
-        const code_name = try names.camel(arena, method.name);
-        if (std.mem.eql(u8, code_name, name)) return true;
-    }
-    return false;
-}
-
-fn writeLayoutCheck(
-    writer: *Io.Writer,
-    class: ExtensionApiJson.BuiltinClass,
-    expected_size: usize,
-    field_offsets: ?[]const ExtensionApiJson.MemberOffset,
-    alignment: usize,
-) !void {
+fn writeLayoutCheck(writer: *Io.Writer, builtin: *const plan.Builtin) !void {
     try writer.writeAll("pub fn checkTypeLayout(comptime T: type) void {\n");
-    try writer.print("    if (@sizeOf(T) != {d}) @compileError(std.fmt.comptimePrint(\"{s}: expected size {d}, found {{d}}\", .{{@sizeOf(T)}}));\n", .{ expected_size, class.name, expected_size });
-    if (field_offsets == null) {
-        try writer.print("    if (@alignOf(T) != {d}) @compileError(std.fmt.comptimePrint(\"{s}: expected alignment {d}, found {{d}}\", .{{@alignOf(T)}}));\n", .{ alignment, class.name, alignment });
+    try writer.print("    if (@sizeOf(T) != {d}) @compileError(std.fmt.comptimePrint(\"{s}: expected size {d}, found {{d}}\", .{{@sizeOf(T)}}));\n", .{ builtin.size, builtin.name, builtin.size });
+    if (builtin.layout == null) {
+        try writer.print("    if (@alignOf(T) != {d}) @compileError(std.fmt.comptimePrint(\"{s}: expected alignment {d}, found {{d}}\", .{{@alignOf(T)}}));\n", .{ builtin.alignment, builtin.name, builtin.alignment });
     } else {
-        try writer.print("    if (@alignOf(T) != @alignOf({s})) @compileError(std.fmt.comptimePrint(\"{s}: expected alignment {{d}}, found {{d}}\", .{{@alignOf({s}), @alignOf(T)}}));\n", .{ class.name, class.name, class.name });
+        try writer.print("    if (@alignOf(T) != @alignOf({s})) @compileError(std.fmt.comptimePrint(\"{s}: expected alignment {{d}}, found {{d}}\", .{{@alignOf({s}), @alignOf(T)}}));\n", .{ builtin.name, builtin.name, builtin.name });
     }
-    if (field_offsets) |members| {
+    if (builtin.layout) |members| {
         for (members) |member| {
-            try writer.print("    if (@offsetOf(T, \"{s}\") != {d}) @compileError(std.fmt.comptimePrint(\"{s}.{s}: expected offset {d}, found {{d}}\", .{{@offsetOf(T, \"{s}\")}}));\n", .{ member.member, member.offset, class.name, member.member, member.offset, member.member });
+            try writer.print("    if (@offsetOf(T, \"{s}\") != {d}) @compileError(std.fmt.comptimePrint(\"{s}.{s}: expected offset {d}, found {{d}}\", .{{@offsetOf(T, \"{s}\")}}));\n", .{ member.name, member.offset, builtin.name, member.name, member.offset, member.name });
         }
     }
     try writer.writeAll("}\n");
@@ -268,7 +191,7 @@ fn writeIndented(writer: *Io.Writer, text: []const u8, indent: usize) !void {
             try writer.writeByte('\n');
             continue;
         }
-        for (0..indent) |_| try writer.writeByte(' ');
+        try writer.splatByteAll(' ', indent);
         try writer.writeAll(line);
         try writer.writeByte('\n');
     }
@@ -277,102 +200,47 @@ fn writeIndented(writer: *Io.Writer, text: []const u8, indent: usize) !void {
 fn writeStruct(
     writer: *Io.Writer,
     arena: Allocator,
-    api: ExtensionApiJson,
-    class: ExtensionApiJson.BuiltinClass,
-    field_offsets: ?[]const ExtensionApiJson.MemberOffset,
-    expected_size: usize,
-    real_name: []const u8,
-    alignment: usize,
+    builtin: *const plan.Builtin,
+    types: *const type_pool.TypePool,
     sections: custom_code.Sections,
 ) !void {
-    _ = api;
-    _ = real_name;
-    try writer.print("pub const {s} = extern struct {{\n", .{class.name});
-    try names.writeGodotClassName(writer, class.name);
+    try writer.print("pub const {s} = extern struct {{\n", .{builtin.name});
+    try names.writeGodotClassName(writer, builtin.name);
 
-    if (field_offsets) |members| {
+    if (builtin.layout) |members| {
         for (members) |member| {
-            if (findMember(class, member.member)) |member_info| {
-                try docs.write(writer, arena, member_info.description, 4, "///");
+            if (member.doc) |doc| {
+                try docs.write(writer, arena, doc, 4, "///");
             }
             try writer.writeAll("    ");
-            try names.writeRawIdent(writer, member.member);
+            try names.writeRawIdent(writer, member.name);
             try writer.writeAll(": ");
-            try types.writeMetaType(writer, member.meta);
+            try writer.writeAll(member.zigType(types));
             try writer.writeAll(",\n");
         }
     } else {
-        try writer.print("    _opaque: [{d}]u8 align({d}),\n", .{ expected_size, alignment });
+        try writer.print("    _opaque: [{d}]u8 align({d}),\n", .{ builtin.size, builtin.alignment });
     }
 
-    for (class.enums) |class_enum| {
+    for (builtin.enums) |class_enum| {
         try writer.writeAll("\n");
         const target = try enum_emit.zigTypeName(arena, class_enum);
         try enum_emit.writeWithExtra(writer, arena, class_enum, 4, sections.extensionCode(target));
     }
 }
 
-fn writeBuiltinDefault(
-    writer: *Io.Writer,
-    raw_type: []const u8,
-    default_value: []const u8,
-    real_name: []const u8,
-    resolver: *const class_resolver.ClassResolver,
-) !bool {
-    if (try defaults.writeMathLiteral(writer, "", raw_type, default_value)) return true;
-    if (try defaults.writeStringLiteral(writer, "", raw_type, default_value, "dispatcher")) return true;
-    if (std.mem.eql(u8, raw_type, "Variant")) {
-        if (try defaults.writeVariantLiteral(writer, "", default_value, "dispatcher")) return true;
-    }
-    if (try defaults.writeEmptyContainer(writer, "", raw_type, default_value, "dispatcher")) return true;
-    if (std.mem.startsWith(u8, raw_type, "typedarray::") and std.mem.indexOf(u8, default_value, "[]") != null) {
-        try writer.writeAll("Array.init(dispatcher)");
-        return true;
-    }
-    const resolved = try resolver.resolveFor(raw_type, .argument, .builtin_file);
-    if (resolved.kind == .@"enum") {
-        if (resolved.is_bitfield) {
-            try writer.writeAll("@as(");
-            try writer.writeAll(resolved.zig);
-            try writer.print(", @bitCast(@as(u{d}, ", .{resolved.bitfield_bits});
-            try writer.writeAll(default_value);
-            try writer.writeAll(")))");
-        } else {
-            try writer.writeAll("@as(");
-            try writer.writeAll(resolved.zig);
-            try writer.writeAll(", @fromBackingInt(@intCast(");
-            try writer.writeAll(default_value);
-            try writer.writeAll(")))");
-        }
-        return true;
-    }
-    if (std.mem.eql(u8, raw_type, "bool") or
-        std.mem.eql(u8, raw_type, "int") or
-        std.mem.eql(u8, raw_type, "float"))
-    {
-        try writer.writeAll(default_value);
-        return true;
-    }
-    try writeBuiltinType(writer, resolver, raw_type, .argument, real_name, null);
-    try writer.writeAll(".init(dispatcher)");
-    return defaults.isEmptyConstructor(raw_type, default_value);
+fn writePublicType(writer: *Io.Writer, types: *const type_pool.TypePool, type_use: plan.TypeUse) !void {
+    if (type_use.scalar) |scalar_value| return writer.writeAll(scalar_value.public_type);
+    try writer.writeAll(types.resolved(type_use.type_id).zig);
 }
 
 fn writeVarargMethod(
     writer: *Io.Writer,
     arena: Allocator,
-    class: ExtensionApiJson.BuiltinClass,
-    method: ExtensionApiJson.Method,
-    real_name: []const u8,
-    resolver: *const class_resolver.ClassResolver,
+    builtin: *const plan.Builtin,
+    method: plan.Method,
+    types: *const type_pool.TypePool,
 ) !void {
-    for (method.arguments) |argument| {
-        const resolved = try resolver.resolve(argument.type, .argument);
-        if (!variant_support.supportsFixedArgument(resolved)) {
-            std.log.err("Unsupported raw Variant fixed argument type `{s}` in {s}.{s}", .{ argument.type, class.name, method.name });
-            return error.UnsupportedVarargFixedArgument;
-        }
-    }
     const fixed_count = method.arguments.len;
 
     try docs.write(writer, arena, method.description, 0, "///");
@@ -382,7 +250,7 @@ fn writeVarargMethod(
     if (!method.is_static) {
         try writer.writeAll("self: ");
         try writer.writeAll(if (method.is_const) "*const " else "*");
-        try writer.writeAll(class.name);
+        try writer.writeAll(builtin.name);
         try writer.writeAll(", dispatcher: anytype");
     } else {
         try writer.writeAll("dispatcher: anytype");
@@ -391,15 +259,15 @@ fn writeVarargMethod(
         try writer.writeAll(", ");
         try names.writeArgName(writer, argument.name, 0);
         try writer.writeAll(": ");
-        try writeBuiltinType(writer, resolver, argument.type, .argument, real_name, argument.meta);
+        try writePublicType(writer, types, argument.type_use);
     }
     try writer.writeAll(", vargs: anytype) ");
-    try writeBuiltinType(writer, resolver, method.return_type, .return_value, real_name, null);
+    try writePublicType(writer, types, method.returns);
     try writer.writeAll(" {\n");
 
     if (!method.is_static) {
         try writer.writeAll("    var self_variant = Variant.borrow(dispatcher, ");
-        try writer.writeAll(class.name);
+        try writer.writeAll(builtin.name);
         try writer.writeAll(", ");
         try writer.writeAll("self");
         try writer.writeAll(");\n");
@@ -427,8 +295,7 @@ fn writeVarargMethod(
     try writer.print("        args[{d} + i] = @constCast(&vargs[i]);\n", .{fixed_count});
     try writer.writeAll("    }\n");
 
-    const returns_void = std.mem.eql(u8, method.return_type, "void") or std.mem.eql(u8, method.return_type, "Nil");
-    if (!returns_void) {
+    if (method.vararg_return.? != .void) {
         try writer.writeAll("    var result: Variant = Variant.nil;\n");
     }
     try writer.writeAll("    var err: interface.CallError = undefined;\n");
@@ -444,7 +311,7 @@ fn writeVarargMethod(
     try writer.writeAll("        @ptrCast(&method_name),\n");
     try writer.writeAll("        @ptrCast(&args),\n");
     try writer.writeAll("        @intCast(args.len),\n");
-    if (returns_void) {
+    if (method.vararg_return.? == .void) {
         try writer.writeAll("        null,\n");
     } else {
         try writer.writeAll("        @ptrCast(&result),\n");
@@ -452,15 +319,10 @@ fn writeVarargMethod(
     try writer.writeAll("        &err,\n");
     try writer.writeAll("    });\n");
 
-    if (!returns_void) {
-        if (std.mem.eql(u8, method.return_type, "Variant")) {
-            try writer.writeAll("    return result;\n");
-        } else if (std.mem.eql(u8, method.return_type, "Callable")) {
-            try writer.writeAll("    return result.asCallable();\n");
-        } else {
-            std.log.err("Unsupported vararg return type `{s}` for builtin {s}.{s}", .{ method.return_type, class.name, method.name });
-            return error.UnsupportedVarargReturn;
-        }
+    switch (method.vararg_return.?) {
+        .void => {},
+        .variant => try writer.writeAll("    return result;\n"),
+        .callable => try writer.writeAll("    return result.asCallable();\n"),
     }
     try writer.writeAll("}\n\n");
 }
@@ -468,34 +330,28 @@ fn writeVarargMethod(
 fn writeMethod(
     writer: *Io.Writer,
     arena: Allocator,
-    api: ExtensionApiJson,
-    class: ExtensionApiJson.BuiltinClass,
-    method: ExtensionApiJson.Method,
-    real_name: []const u8,
-    resolver: *const class_resolver.ClassResolver,
+    builtin: *const plan.Builtin,
+    method: plan.Method,
+    types: *const type_pool.TypePool,
 ) !void {
-    _ = api;
     const method_pascal = try names.pascal(arena, method.name);
 
-    const has_options = option_fields.hasOptions(method.arguments);
+    const has_options = method.has_options;
     if (has_options) {
         try writer.writeAll("pub const ");
         try writer.writeAll(method_pascal);
         try writer.writeAll("Options = struct {\n");
-        for (try option_fields.collect(arena, method.arguments)) |field| {
-            const argument = field.argument;
-            const default_value = field.default_value;
-            const inline_default = field.inline_default;
+        for (method.arguments) |argument| {
+            const default = argument.default orelse continue;
             try writer.writeAll("    ");
             try common.writeArgument(writer, argument.name);
             try writer.writeAll(": ");
-            if (!inline_default) try writer.writeAll("?");
-            try writeBuiltinType(writer, resolver, argument.type, .argument, real_name, argument.meta);
-            if (inline_default) {
+            if (!default.inline_default) try writer.writeAll("?");
+            try writePublicType(writer, types, argument.type_use);
+            if (default.inline_default) {
                 try writer.writeAll(" = ");
-                if (!try writeBuiltinDefault(writer, argument.type, default_value, real_name, resolver)) {
-                    return error.UnsupportedInlineDefault;
-                }
+
+                try writer.writeAll(default.inline_zig.?);
             } else {
                 try writer.writeAll(" = null");
             }
@@ -511,17 +367,17 @@ fn writeMethod(
     if (!method.is_static) {
         try writer.writeAll("self: ");
         try writer.writeAll(if (method.is_const) "*const " else "*");
-        try writer.writeAll(class.name);
+        try writer.writeAll(builtin.name);
         try writer.writeAll(", dispatcher: anytype");
     } else {
         try writer.writeAll("dispatcher: anytype");
     }
     for (method.arguments, 0..) |argument, index| {
-        if (argument.default_value != null) continue;
+        if (argument.default != null) continue;
         try writer.writeAll(", ");
         try names.writeArgName(writer, argument.name, index);
         try writer.writeAll(": ");
-        try writeBuiltinType(writer, resolver, argument.type, .argument, real_name, argument.meta);
+        try writePublicType(writer, types, argument.type_use);
     }
     if (has_options) {
         try writer.writeAll(", opt: ");
@@ -529,103 +385,102 @@ fn writeMethod(
         try writer.writeAll("Options");
     }
     try writer.writeAll(") ");
-    try writeBuiltinType(writer, resolver, method.return_type, .return_value, real_name, null);
-    const return_scalar = abi.scalar(method.return_type, null, real_name);
-    const resolved_return = try resolver.resolveFor(method.return_type, .return_value, .builtin_file);
+    try writePublicType(writer, types, method.returns);
     try writer.writeAll(" {\n");
 
     for (method.arguments) |argument| {
-        if (argument.default_value) |default_value| {
-            if (defaults.canInlineDefault(argument.type, default_value)) continue;
-            const needs_deinit = defaults.needsDeinit(argument.type, default_value);
-            try writer.writeAll(if (needs_deinit) "    var " else "    const ");
-            try names.writePrefixedIdent(writer, "actual_", argument.name);
-            try writer.writeAll(" = opt.");
+        const default = argument.default orelse continue;
+        if (default.inline_default) continue;
+        try writer.writeAll(if (default.needs_deinit) "    var " else "    const ");
+        try names.writePrefixedIdent(writer, "actual_", argument.name);
+        try writer.writeAll(" = opt.");
+        try names.writeMemberIdent(writer, argument.name);
+        try writer.writeAll(" orelse ");
+        const parsed_default = try default_emit.writeBuiltinDefault(writer, types, default, argument.type_use);
+        try writer.writeAll(";\n");
+        if (!parsed_default) {
+            diagnostics.warn(
+                .default_not_reconstructed,
+                .of(.builtin, builtin.name),
+                "builtin {s}.{s}({s}): could not reconstruct default value `{s}` of type `{s}`; the generated default is omitted",
+                .{ builtin.name, method.name, argument.name, default.value, argument.type },
+            );
+        }
+        if (default.needs_deinit) {
+            try writer.writeAll("    defer if (opt.");
             try names.writeMemberIdent(writer, argument.name);
-            try writer.writeAll(" orelse ");
-            const parsed_default = try writeBuiltinDefault(writer, argument.type, default_value, real_name, resolver);
-            try writer.writeAll(";\n");
-            if (!parsed_default) {
-                std.log.warn("Could not reconstruct default for {s}.{s}({s}): value `{s}` of type `{s}`", .{
-                    class.name, method.name, argument.name, default_value, argument.type,
-                });
-            }
-            if (needs_deinit) {
-                try writer.writeAll("    defer if (opt.");
-                try names.writeMemberIdent(writer, argument.name);
-                try writer.writeAll(" == null) ");
-                try names.writePrefixedIdent(writer, "actual_", argument.name);
-                try writer.writeAll(".deinit(dispatcher);\n");
-            }
+            try writer.writeAll(" == null) ");
+            try names.writePrefixedIdent(writer, "actual_", argument.name);
+            try writer.writeAll(".deinit(dispatcher);\n");
         }
     }
 
     try writer.print("    var args: [{d}]interface.ConstTypePtr = undefined;\n", .{method.arguments.len});
     for (method.arguments, 0..) |argument, index| {
-        const has_default = argument.default_value != null;
-        const inline_default = if (argument.default_value) |default_value|
-            defaults.canInlineDefault(argument.type, default_value)
-        else
-            false;
-        const source = try argSource(arena, argument, has_default, inline_default, index);
-        const resolved_argument = try resolver.resolveFor(argument.type, .argument, .builtin_file);
-        if (resolved_argument.kind == .@"enum") {
-            if (resolved_argument.is_bitfield) {
-                try abi.writeBitfieldArgSlot(writer, resolved_argument.bitfield_bits, index, "    ", source);
+        const source = try argSource(arena, argument.name, argument.default, index);
+        if (argument.type_use.is_enum) {
+            if (argument.type_use.is_bitfield) {
+                try abi_emit.writeBitfieldArgSlot(writer, argument.type_use.bitfield_bits, index, "    ", source);
             } else {
                 try writer.print("    const arg{d}_slot: i64 = @backingInt({s});\n", .{ index, source });
             }
             try writer.print("    args[{d}] = @ptrCast(&arg{d}_slot);\n", .{ index, index });
-        } else if (abi.scalar(argument.type, argument.meta, real_name)) |scalar_value| {
-            try abi.writeArgSlot(writer, scalar_value, index, "    ", source);
+        } else if (argument.type_use.scalar) |scalar_value| {
+            try abi_emit.writeArgSlot(writer, scalar_value, index, "    ", source);
         } else {
             try writer.print("    args[{d}] = @ptrCast(&{s});\n", .{ index, source });
         }
     }
 
-    const returns_void = std.mem.eql(u8, method.return_type, "void") or std.mem.eql(u8, method.return_type, "Nil");
-    if (!returns_void) {
-        if (return_scalar) |scalar_value| {
-            try abi.writeResultSlot(writer, scalar_value, "    ");
-        } else if (resolved_return.kind == .@"enum") {
-            if (resolved_return.is_bitfield) {
-                try abi.writeBitfieldResultSlot(writer, resolved_return.bitfield_bits, "    ");
+    const resolved_return = types.resolved(method.returns.type_id);
+    if (!resolved_return.ref.isVoid()) {
+        if (method.returns.scalar) |scalar_value| {
+            try abi_emit.writeResultSlot(writer, scalar_value, "    ");
+        } else if (method.returns.is_enum) {
+            if (method.returns.is_bitfield) {
+                try abi_emit.writeBitfieldResultSlot(writer, method.returns.bitfield_bits, "    ");
             } else {
                 try writer.writeAll("    var result: i64 = undefined;\n");
             }
         } else {
             try writer.writeAll("    var result: ");
-            try writeBuiltinType(writer, resolver, method.return_type, .return_value, real_name, null);
+            try writePublicType(writer, types, method.returns);
             try writer.writeAll(" = ");
-            try result_init.writeResultInitializer(writer, method.return_type, method.return_type, "dispatcher");
+            try result_init.writeResultInitializer(writer, method.returns.result_init, resolved_return.zig, "dispatcher");
             try writer.writeAll(";\n");
         }
     }
 
-    const ptr_name = try names.pointer(arena, method.name);
-    try writer.print("    const {s} = ", .{ptr_name});
-    try writeLazyBuiltinMethod(writer, arena, class.name, method);
+    try writer.print("    const {s}_binding = ", .{method.name});
+    try writeLazyBuiltinMethod(
+        writer,
+        arena,
+        builtin.name,
+        method.name,
+        method.hash,
+        method.hash_compatibility,
+    );
     try writer.writeAll(";\n");
 
-    try writer.print("    {s}(", .{ptr_name});
+    try writer.print("    {s}_binding(", .{method.name});
     if (method.is_static) {
         try writer.writeAll("null");
     } else {
         try writer.writeAll(if (method.is_const) "@as(interface.TypePtr, @ptrCast(@constCast(self)))" else "@as(interface.TypePtr, @ptrCast(self))");
     }
     try writer.writeAll(", @as([*c]const interface.ConstTypePtr, @ptrCast(&args)), ");
-    if (returns_void) {
+    if (resolved_return.ref.isVoid()) {
         try writer.writeAll("null");
     } else {
         try writer.writeAll("@as(interface.TypePtr, @ptrCast(&result))");
     }
     try writer.writeAll(", args.len);\n");
-    if (!returns_void) {
-        if (return_scalar) |scalar_value| {
-            try abi.writeReturnSlot(writer, scalar_value, "    ");
-        } else if (resolved_return.kind == .@"enum") {
-            if (resolved_return.is_bitfield) {
-                try abi.writeBitfieldReturnSlot(writer, resolved_return.bitfield_bits, "    ");
+    if (!resolved_return.ref.isVoid()) {
+        if (method.returns.scalar) |scalar_value| {
+            try abi_emit.writeReturnSlot(writer, scalar_value, "    ");
+        } else if (method.returns.is_enum) {
+            if (method.returns.is_bitfield) {
+                try abi_emit.writeBitfieldReturnSlot(writer, method.returns.bitfield_bits, "    ");
             } else {
                 try writer.writeAll("    return @fromBackingInt(@intCast(result));\n");
             }
@@ -636,24 +491,24 @@ fn writeMethod(
     try writer.writeAll("}\n");
 }
 
-/// Writes the lazy lookup that resolves one generated builtin method wrapper.
 fn writeLazyBuiltinMethod(
     writer: *Io.Writer,
     arena: Allocator,
     builtin: []const u8,
-    method: ExtensionApiJson.Method,
+    method_name: []const u8,
+    method_hash: u32,
+    hash_compatibility: []const u32,
 ) !void {
     try writer.writeAll("lazy.BuiltinMethod(.");
     try writer.writeAll(try builtin_names.variantTypeName(arena, builtin));
     try writer.writeAll(", \"");
-    try names.writeEscaped(writer, method.name);
-    try writer.print("\", {d}", .{method.hash});
+    try names.writeEscaped(writer, method_name);
+    try writer.print("\", {d}", .{method_hash});
     try writer.writeAll(", ");
-    try writeCompatHashes(writer, method.hash_compatibility);
+    try writeCompatHashes(writer, hash_compatibility);
     try writer.writeAll(").get(dispatcher)");
 }
 
-/// Writes the compatibility-hash slice passed to a lazy lookup.
 fn writeCompatHashes(writer: *Io.Writer, hashes: []const u32) !void {
     try writer.writeAll("&.{");
     for (hashes, 0..) |hash, index| {
@@ -663,37 +518,38 @@ fn writeCompatHashes(writer: *Io.Writer, hashes: []const u32) !void {
     try writer.writeAll("}");
 }
 
-/// Writes the lazy lookup that resolves one generated builtin constructor.
 fn writeLazyConstructor(
     writer: *Io.Writer,
     arena: Allocator,
     builtin: []const u8,
-    constructor: ExtensionApiJson.Constructor,
+    index: usize,
 ) !void {
     try writer.writeAll("lazy.Constructor(.");
     try writer.writeAll(try builtin_names.variantTypeName(arena, builtin));
-    try writer.print(", {d}).get(dispatcher)", .{constructor.index});
+    try writer.print(", {d}).get(dispatcher)", .{index});
 }
 
-/// Writes the lazy lookup that resolves one generated builtin operator.
 fn writeLazyOperator(
     writer: *Io.Writer,
     arena: Allocator,
     builtin: []const u8,
-    operator: ExtensionApiJson.Operator,
+    operator_name: []const u8,
+    right_type: ?[]const u8,
 ) !void {
     try writer.writeAll("lazy.Operator(.");
     try writer.writeAll(try builtin_names.variantTypeName(arena, builtin));
-    try writer.print(", .{s}, .", .{builtin_names.operatorTag(operator)});
-    if (operator.right_type) |right_type| {
-        try writer.writeAll(try builtin_names.variantTypeName(arena, right_type));
+    try writer.print(", .{s}, .", .{builtin_names.operatorTag(.{
+        .name = operator_name,
+        .right_type = right_type,
+    })});
+    if (right_type) |raw_right| {
+        try writer.writeAll(try builtin_names.variantTypeName(arena, raw_right));
     } else {
         try writer.writeAll("nil");
     }
     try writer.writeAll(").get(dispatcher)");
 }
 
-/// Writes the lazy lookup that resolves one generated builtin destructor.
 fn writeLazyDestructor(writer: *Io.Writer, arena: Allocator, builtin: []const u8) !void {
     try writer.writeAll("lazy.Destructor(.");
     try writer.writeAll(try builtin_names.variantTypeName(arena, builtin));
@@ -703,13 +559,10 @@ fn writeLazyDestructor(writer: *Io.Writer, arena: Allocator, builtin: []const u8
 fn writeConstructor(
     writer: *Io.Writer,
     arena: Allocator,
-    api: ExtensionApiJson,
-    class: ExtensionApiJson.BuiltinClass,
-    constructor: ExtensionApiJson.Constructor,
-    real_name: []const u8,
-    resolver: *const class_resolver.ClassResolver,
+    builtin: *const plan.Builtin,
+    constructor: plan.Constructor,
+    types: *const type_pool.TypePool,
 ) !void {
-    _ = api;
     const name = try builtin_names.constructorName(arena, constructor);
     try docs.write(writer, arena, constructor.description, 0, "///");
     try writer.writeAll("pub fn ");
@@ -719,29 +572,28 @@ fn writeConstructor(
         try writer.writeAll(", ");
         try names.writeArgName(writer, argument.name, index);
         try writer.writeAll(": ");
-        try writeBuiltinType(writer, resolver, argument.type, .argument, real_name, argument.meta);
+        try writePublicType(writer, types, argument.type_use);
     }
-    try writer.print(") {s} {{\n", .{class.name});
+    try writer.print(") {s} {{\n", .{builtin.name});
     try writer.print("    var args: [{d}]interface.ConstTypePtr = undefined;\n", .{constructor.arguments.len});
     for (constructor.arguments, 0..) |argument, index| {
-        const source = try argSource(arena, argument, false, false, index);
-        const resolved = try resolver.resolveFor(argument.type, .argument, .builtin_file);
-        if (resolved.kind == .@"enum") {
-            if (resolved.is_bitfield) {
-                try abi.writeBitfieldArgSlot(writer, resolved.bitfield_bits, index, "    ", source);
+        const source = try argSource(arena, argument.name, null, index);
+        if (argument.type_use.is_enum) {
+            if (argument.type_use.is_bitfield) {
+                try abi_emit.writeBitfieldArgSlot(writer, argument.type_use.bitfield_bits, index, "    ", source);
             } else {
                 try writer.print("    const arg{d}_slot: i64 = @backingInt({s});\n", .{ index, source });
             }
             try writer.print("    args[{d}] = @ptrCast(&arg{d}_slot);\n", .{ index, index });
-        } else if (abi.scalar(argument.type, argument.meta, real_name)) |scalar_value| {
-            try abi.writeArgSlot(writer, scalar_value, index, "    ", source);
+        } else if (argument.type_use.scalar) |scalar_value| {
+            try abi_emit.writeArgSlot(writer, scalar_value, index, "    ", source);
         } else {
             try writer.print("    args[{d}] = @ptrCast(&{s});\n", .{ index, source });
         }
     }
-    try writer.print("    var result: {s} = undefined;\n", .{class.name});
+    try writer.print("    var result: {s} = undefined;\n", .{builtin.name});
     try writer.print("    const {s}_ptr = ", .{name});
-    try writeLazyConstructor(writer, arena, class.name, constructor);
+    try writeLazyConstructor(writer, arena, builtin.name, constructor.index);
     try writer.writeAll(";\n");
     try writer.print("    {s}_ptr(@as(interface.UninitializedTypePtr, @ptrCast(&result)), @as([*c]const interface.ConstTypePtr, @ptrCast(&args)));\n", .{name});
     try writer.writeAll("    return result;\n}\n");
@@ -750,47 +602,48 @@ fn writeConstructor(
 fn writeOperator(
     writer: *Io.Writer,
     arena: Allocator,
-    api: ExtensionApiJson,
-    class: ExtensionApiJson.BuiltinClass,
-    operator: ExtensionApiJson.Operator,
-    real_name: []const u8,
-    resolver: *const class_resolver.ClassResolver,
+    builtin: *const plan.Builtin,
+    operator: plan.Operator,
+    types: *const type_pool.TypePool,
 ) !void {
-    _ = api;
     const name = try builtin_names.operatorName(arena, operator);
     try docs.write(writer, arena, operator.description, 0, "///");
     try writer.writeAll("pub fn ");
     try writer.writeAll(name);
     try writer.writeAll("(self: *const ");
-    try writer.writeAll(class.name);
+    try writer.writeAll(builtin.name);
     try writer.writeAll(", dispatcher: anytype");
-    const right_scalar = if (operator.right_type) |right_type| abi.scalar(right_type, null, real_name) else null;
-    if (operator.right_type) |right_type| {
+    const right_scalar = if (operator.right) |right| right.scalar else null;
+    if (operator.right) |right| {
         try writer.writeAll(", rhs: *const ");
-        try writeBuiltinType(writer, resolver, right_type, .argument, real_name, null);
+        try writePublicType(writer, types, right);
     }
     try writer.writeAll(") ");
-    try writeBuiltinType(writer, resolver, operator.return_type, .return_value, real_name, null);
-    const return_scalar = abi.scalar(operator.return_type, null, real_name);
+    try writePublicType(writer, types, operator.returns);
     try writer.writeAll(" {\n");
     var has_rhs_slot = false;
     if (right_scalar) |scalar_value| {
-        has_rhs_slot = try abi.writeConvertedSlot(writer, scalar_value, "rhs_slot", "    ", "rhs.*");
+        has_rhs_slot = try abi_emit.writeConvertedSlot(writer, scalar_value, "rhs_slot", "    ", "rhs.*");
     }
-    if (return_scalar) |scalar_value| {
-        try abi.writeResultSlot(writer, scalar_value, "    ");
+    if (operator.returns.scalar) |scalar_value| {
+        try abi_emit.writeResultSlot(writer, scalar_value, "    ");
     } else {
         try writer.writeAll("    var result: ");
-        try writeBuiltinType(writer, resolver, operator.return_type, .return_value, real_name, null);
+        try writePublicType(writer, types, operator.returns);
         try writer.writeAll(" = ");
-        try result_init.writeResultInitializer(writer, operator.return_type, operator.return_type, "dispatcher");
+        try result_init.writeResultInitializer(
+            writer,
+            operator.returns.result_init,
+            types.resolved(operator.returns.type_id).zig,
+            "dispatcher",
+        );
         try writer.writeAll(";\n");
     }
     try writer.print("    const {s}_ptr = ", .{name});
-    try writeLazyOperator(writer, arena, class.name, operator);
+    try writeLazyOperator(writer, arena, builtin.name, operator.name, operator.right_type);
     try writer.writeAll(";\n");
     try writer.print("    {s}_ptr(@as(interface.ConstTypePtr, @ptrCast(self)), ", .{name});
-    if (operator.right_type != null) {
+    if (operator.right != null) {
         if (has_rhs_slot) {
             try writer.writeAll("@as(interface.ConstTypePtr, @ptrCast(&rhs_slot))");
         } else {
@@ -800,173 +653,72 @@ fn writeOperator(
         try writer.writeAll("null");
     }
     try writer.writeAll(", @as(interface.TypePtr, @ptrCast(&result)));\n");
-    if (return_scalar) |scalar_value| {
-        try abi.writeReturnSlot(writer, scalar_value, "    ");
+    if (operator.returns.scalar) |scalar_value| {
+        try abi_emit.writeReturnSlot(writer, scalar_value, "    ");
     } else {
         try writer.writeAll("    return result;\n");
     }
     try writer.writeAll("}\n");
 }
 
-/// Renders the Zig expression that names the public value of one builtin
-/// argument, including reconstructed defaults (`actual_*`) and options fields.
 fn argSource(
     arena: Allocator,
-    argument: ExtensionApiJson.Argument,
-    has_default: bool,
-    inline_default: bool,
+    argument: []const u8,
+    default: ?plan.Default,
     index: usize,
 ) ![]const u8 {
     var buf: [200]u8 = undefined;
     var fixed: Io.Writer = .fixed(&buf);
-    if (has_default) {
-        if (inline_default) {
+    if (default) |decision| {
+        if (decision.inline_default) {
             try fixed.writeAll("opt.");
-            try names.writeMemberIdent(&fixed, argument.name);
+            try names.writeMemberIdent(&fixed, argument);
         } else {
-            try names.writePrefixedIdent(&fixed, "actual_", argument.name);
+            try names.writePrefixedIdent(&fixed, "actual_", argument);
         }
     } else {
-        try names.writeArgName(&fixed, argument.name, index);
+        try names.writeArgName(&fixed, argument, index);
     }
     return arena.dupe(u8, fixed.buffered());
 }
 
-fn writeDestructor(writer: *Io.Writer, arena: Allocator, class: ExtensionApiJson.BuiltinClass) !void {
+fn writeDestructor(writer: *Io.Writer, arena: Allocator, class_name: []const u8) !void {
     try writer.writeAll("pub fn deinit(self: *");
-    try writer.writeAll(class.name);
+    try writer.writeAll(class_name);
     try writer.writeAll(", dispatcher: anytype) void {\n");
     try writer.writeAll("    const deinit_ptr = ");
-    try writeLazyDestructor(writer, arena, class.name);
+    try writeLazyDestructor(writer, arena, class_name);
     try writer.writeAll(";\n");
     try writer.writeAll("    deinit_ptr(@as(interface.TypePtr, @ptrCast(self)));\n");
     try writer.writeAll("}\n");
 }
 
-const BuiltinTypePosition = enum {
-    argument,
-    return_value,
-};
-
-fn writeBuiltinType(
-    writer: *Io.Writer,
-    resolver: *const class_resolver.ClassResolver,
-    raw: []const u8,
-    context: BuiltinTypePosition,
-    real_name: []const u8,
-    meta: ?[]const u8,
-) !void {
-    if (abi.scalar(raw, meta, real_name)) |scalar_value| {
-        return writer.writeAll(scalar_value.public_type);
-    }
-    const type_context: class_resolver.TypePosition = if (context == .return_value) .return_value else .argument;
-    const resolved = try resolver.resolveFor(raw, type_context, .builtin_file);
-    try writer.writeAll(resolved.zig);
-}
-
-const Usage = struct {
-    classes: bool = false,
-    enums: bool = false,
-    native: bool = false,
-};
-
-fn classUsage(resolver: *const class_resolver.ClassResolver, class: ExtensionApiJson.BuiltinClass) !Usage {
-    var usage = Usage{};
-    for (class.methods) |method| {
-        for (method.arguments) |argument| {
-            try accountType(resolver, argument.type, &usage);
-        }
-        try accountType(resolver, method.return_type, &usage);
-    }
-    for (class.constructors) |constructor| {
-        for (constructor.arguments) |argument| {
-            try accountType(resolver, argument.type, &usage);
-        }
-    }
-    for (class.operators) |operator| {
-        try accountType(resolver, operator.return_type, &usage);
-        if (operator.right_type) |right_type| try accountType(resolver, right_type, &usage);
-    }
-    return usage;
-}
-
-fn accountType(resolver: *const class_resolver.ClassResolver, raw: []const u8, usage: *Usage) !void {
-    if (raw.len == 0) return;
-    const resolved = try resolver.resolveFor(raw, .argument, .builtin_file);
-    usage.classes = usage.classes or resolved.use_classes;
-    usage.enums = usage.enums or resolved.import_enums;
-    usage.native = usage.native or resolved.import_native;
-}
-
 fn writeImports(
     writer: *Io.Writer,
     arena: Allocator,
-    api: ExtensionApiJson,
-    class: ExtensionApiJson.BuiltinClass,
-    catalog: *const builtin_catalog.BuiltinCatalog,
-    resolver: *const class_resolver.ClassResolver,
+    builtin: *const plan.Builtin,
+    builtins: []const plan.Builtin,
 ) !void {
     try writer.writeAll("const std = @import(\"std\");\n");
     try writer.writeAll("const interface = @import(\"../interface.zig\");\n");
-    if (usesLazy(class)) try writer.writeAll("const lazy = @import(\"../lazy.zig\");\n");
-    const usage = try classUsage(resolver, class);
-    if (usage.classes) try writer.writeAll("const classes = @import(\"../classes/classes.zig\");\n");
-    if (usage.enums) try writer.writeAll("const enums = @import(\"../enums.zig\");\n");
-    if (usage.native) try writer.writeAll("const native = @import(\"../native.zig\");\n");
-    _ = api;
-    for (catalog.entries) |entry| {
-        if (std.mem.eql(u8, entry.name, class.name)) continue;
-        const other_file = try names.snake(arena, entry.name);
-        try writer.print("const {s} = @import(\"{s}.zig\").{s};\n", .{ entry.name, other_file, entry.name });
+    if (usesLazy(builtin)) try writer.writeAll("const lazy = @import(\"../lazy.zig\");\n");
+    if (builtin.imports.classes) try writer.writeAll("const classes = @import(\"../classes/classes.zig\");\n");
+    if (builtin.imports.enums) try writer.writeAll("const enums = @import(\"../enums.zig\");\n");
+    if (builtin.imports.native) try writer.writeAll("const native = @import(\"../native.zig\");\n");
+    for (builtins) |other| {
+        if (std.mem.eql(u8, other.name, builtin.name)) continue;
+        const other_file = try names.snake(arena, other.name);
+        try writer.print("const {s} = @import(\"{s}.zig\").{s};\n", .{ other.name, other_file, other.name });
     }
 }
 
-/// Whether the generated wrappers resolve any engine entry point through the
-/// hand-written `lazy` cache module.
-fn usesLazy(class: ExtensionApiJson.BuiltinClass) bool {
-    if (class.has_destructor or class.constructors.len != 0 or class.operators.len != 0) return true;
-    for (class.methods) |method| {
+fn usesLazy(builtin: *const plan.Builtin) bool {
+    if (builtin.has_destructor or builtin.constructors.len != 0 or builtin.operators.len != 0) return true;
+    for (builtin.methods) |method| {
         if (!method.is_vararg) return true;
     }
     return false;
 }
-
-fn findOffsets(offsets: []const ExtensionApiJson.ClassOffsets, name: []const u8) ?[]const ExtensionApiJson.MemberOffset {
-    for (offsets) |entry| {
-        if (std.mem.eql(u8, entry.name, name)) return entry.members;
-    }
-    return null;
-}
-
-fn findMember(class: ExtensionApiJson.BuiltinClass, name: []const u8) ?ExtensionApiJson.Member {
-    for (class.members) |member| {
-        if (std.mem.eql(u8, member.name, name)) return member;
-    }
-    return null;
-}
-
-const std = @import("std");
-const Io = std.Io;
-const Allocator = std.mem.Allocator;
-
-const common = @import("common.zig");
-const builtin_names = @import("../model/builtin_names.zig");
-const abi = @import("../model/abi.zig");
-const names = @import("../model/names.zig");
-const types = @import("../model/types.zig");
-const result_init = @import("../model/result_init.zig");
-const template_mod = @import("templates.zig");
-const docs = @import("../model/docs.zig");
-const custom_code = @import("custom.zig");
-const defaults = @import("../model/defaults.zig");
-const enum_emit = @import("../model/enum_emit.zig");
-const ExtensionApiJson = @import("../model/ExtensionApiJson.zig");
-const Options = @import("Options.zig");
-const class_resolver = @import("../model/resolver.zig");
-const variant_support = @import("../model/variant_support.zig");
-const builtin_catalog = @import("builtin_catalog.zig");
-const builtin_traits = @import("traits.zig");
-const option_fields = @import("../model/options.zig");
 
 test "lazy builtin lookups keep probe arguments and compatibility hashes" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
@@ -975,11 +727,7 @@ test "lazy builtin lookups keep probe arguments and compatibility hashes" {
 
     var method_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer method_aw.deinit();
-    try writeLazyBuiltinMethod(&method_aw.writer, arena, "AABB", .{
-        .name = "abs",
-        .hash = 1576868580,
-        .hash_compatibility = &.{ 3380005890, 41 },
-    });
+    try writeLazyBuiltinMethod(&method_aw.writer, arena, "AABB", "abs", 1576868580, &.{ 3380005890, 41 });
     try std.testing.expectEqualStrings(
         "lazy.BuiltinMethod(.aabb, \"abs\", 1576868580, &.{3380005890, 41}).get(dispatcher)",
         method_aw.writer.buffered(),
@@ -987,10 +735,7 @@ test "lazy builtin lookups keep probe arguments and compatibility hashes" {
 
     var plain_method_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer plain_method_aw.deinit();
-    try writeLazyBuiltinMethod(&plain_method_aw.writer, arena, "AABB", .{
-        .name = "get_center",
-        .hash = 7,
-    });
+    try writeLazyBuiltinMethod(&plain_method_aw.writer, arena, "AABB", "get_center", 7, &.{});
     try std.testing.expectEqualStrings(
         "lazy.BuiltinMethod(.aabb, \"get_center\", 7, &.{}).get(dispatcher)",
         plain_method_aw.writer.buffered(),
@@ -998,33 +743,22 @@ test "lazy builtin lookups keep probe arguments and compatibility hashes" {
 
     var constructor_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer constructor_aw.deinit();
-    try writeLazyConstructor(&constructor_aw.writer, arena, "AABB", .{ .index = 2 });
+    try writeLazyConstructor(&constructor_aw.writer, arena, "AABB", 2);
     try std.testing.expectEqualStrings("lazy.Constructor(.aabb, 2).get(dispatcher)", constructor_aw.writer.buffered());
 
     var operator_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer operator_aw.deinit();
-    try writeLazyOperator(&operator_aw.writer, arena, "AABB", .{
-        .name = "==",
-        .right_type = "AABB",
-        .return_type = "bool",
-    });
+    try writeLazyOperator(&operator_aw.writer, arena, "AABB", "==", "AABB");
     try std.testing.expectEqualStrings("lazy.Operator(.aabb, .equal, .aabb).get(dispatcher)", operator_aw.writer.buffered());
 
     var unary_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer unary_aw.deinit();
-    try writeLazyOperator(&unary_aw.writer, arena, "AABB", .{
-        .name = "not",
-        .return_type = "bool",
-    });
+    try writeLazyOperator(&unary_aw.writer, arena, "AABB", "not", null);
     try std.testing.expectEqualStrings("lazy.Operator(.aabb, .not, .nil).get(dispatcher)", unary_aw.writer.buffered());
 
     var variant_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer variant_aw.deinit();
-    try writeLazyOperator(&variant_aw.writer, arena, "AABB", .{
-        .name = "==",
-        .right_type = "Variant",
-        .return_type = "bool",
-    });
+    try writeLazyOperator(&variant_aw.writer, arena, "AABB", "==", "Variant");
     try std.testing.expectEqualStrings("lazy.Operator(.aabb, .equal, .variant_max).get(dispatcher)", variant_aw.writer.buffered());
 
     var destructor_aw: Io.Writer.Allocating = .init(std.testing.allocator);
@@ -1034,36 +768,43 @@ test "lazy builtin lookups keep probe arguments and compatibility hashes" {
 }
 
 test "lazy import is emitted only for builtins that probe" {
-    const no_probes: ExtensionApiJson.BuiltinClass = .{ .name = "Variant" };
-    try std.testing.expect(!usesLazy(no_probes));
+    const no_probes = testBuiltin("Variant");
+    try std.testing.expect(!usesLazy(&no_probes));
 
-    const vararg_only: ExtensionApiJson.BuiltinClass = .{
-        .name = "Callable",
-        .methods = &.{.{ .name = "call", .is_vararg = true }},
-    };
-    try std.testing.expect(!usesLazy(vararg_only));
+    var vararg_only = testBuiltin("Callable");
+    vararg_only.methods = &.{testMethod(.{ .name = "call", .is_vararg = true })};
+    try std.testing.expect(!usesLazy(&vararg_only));
 
-    const with_method: ExtensionApiJson.BuiltinClass = .{
-        .name = "AABB",
-        .methods = &.{.{ .name = "abs" }},
-    };
-    try std.testing.expect(usesLazy(with_method));
-    try std.testing.expect(usesLazy(.{ .name = "Array", .has_destructor = true }));
-    try std.testing.expect(usesLazy(.{ .name = "Vector2", .constructors = &.{.{ .index = 0 }} }));
-    try std.testing.expect(usesLazy(.{
-        .name = "String",
-        .operators = &.{.{ .name = "==", .right_type = "String", .return_type = "bool" }},
-    }));
+    var with_method = testBuiltin("AABB");
+    with_method.methods = &.{testMethod(.{ .name = "abs" })};
+    try std.testing.expect(usesLazy(&with_method));
+
+    var managed = testBuiltin("Array");
+    managed.has_destructor = true;
+    try std.testing.expect(usesLazy(&managed));
+
+    var with_constructor = testBuiltin("Vector2");
+    with_constructor.constructors = &.{.{ .index = 0, .arguments = &.{} }};
+    try std.testing.expect(usesLazy(&with_constructor));
+
+    var with_operator = testBuiltin("String");
+    with_operator.operators = &.{.{
+        .name = "==",
+        .right_type = "String",
+        .returns = .{ .type_id = @fromBackingInt(0) },
+    }};
+    try std.testing.expect(usesLazy(&with_operator));
 
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const catalog: builtin_catalog.BuiltinCatalog = .{ .entries = &.{} };
-    const resolver = try class_resolver.ClassResolver.init(arena, .{}, "f32", &.{});
+    const no_siblings: []const plan.Builtin = &.{};
 
     var with_lazy_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer with_lazy_aw.deinit();
-    try writeImports(&with_lazy_aw.writer, arena, .{}, with_method, &catalog, &resolver);
+    var with_lazy = testBuiltin("AABB");
+    with_lazy.methods = with_method.methods;
+    try writeImports(&with_lazy_aw.writer, arena, &with_lazy, no_siblings);
     try std.testing.expect(std.mem.indexOf(
         u8,
         with_lazy_aw.writer.buffered(),
@@ -1072,6 +813,104 @@ test "lazy import is emitted only for builtins that probe" {
 
     var no_lazy_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer no_lazy_aw.deinit();
-    try writeImports(&no_lazy_aw.writer, arena, .{}, no_probes, &catalog, &resolver);
+    const no_lazy = testBuiltin("Variant");
+    try writeImports(&no_lazy_aw.writer, arena, &no_lazy, no_siblings);
     try std.testing.expect(std.mem.indexOf(u8, no_lazy_aw.writer.buffered(), "const lazy =") == null);
 }
+
+test "planned import facts select the generated imports" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var builtin = testBuiltin("AABB");
+    builtin.imports = .{ .classes = true, .enums = true, .native = true };
+
+    var aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer aw.deinit();
+    try writeImports(&aw.writer, arena, &builtin, &.{});
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        aw.writer.buffered(),
+        "const classes = @import(\"../classes/classes.zig\");\n",
+    ) != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        aw.writer.buffered(),
+        "const enums = @import(\"../enums.zig\");\n",
+    ) != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        aw.writer.buffered(),
+        "const native = @import(\"../native.zig\");\n",
+    ) != null);
+}
+
+test "sibling imports skip the file's own type" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const self = testBuiltin("AABB");
+    const siblings = [_]plan.Builtin{
+        testBuiltin("AABB"),
+        testBuiltin("Vector3"),
+    };
+
+    var aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer aw.deinit();
+    try writeImports(&aw.writer, arena, &self, &siblings);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        aw.writer.buffered(),
+        "const Vector3 = @import(\"vector3.zig\").Vector3;\n",
+    ) != null);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        aw.writer.buffered(),
+        "const AABB = @import(\"aabb.zig\").AABB;\n",
+    ) == null);
+}
+
+fn testBuiltin(name: []const u8) plan.Builtin {
+    return .{
+        .name = name,
+        .size = 0,
+        .alignment = 0,
+    };
+}
+
+fn testMethod(fields: struct {
+    name: []const u8,
+    is_vararg: bool = false,
+}) plan.Method {
+    return .{
+        .name = fields.name,
+        .is_vararg = fields.is_vararg,
+        .arguments = &.{},
+        .returns = .{ .type_id = @fromBackingInt(0) },
+        .has_options = false,
+    };
+}
+
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
+
+const diagnostics = @import("../diagnostics.zig");
+const aggregator = @import("../emit/aggregator.zig");
+const docs = @import("../emit/docs.zig");
+const stream_mod = @import("../emit/stream.zig");
+const builtin_names = @import("../model/builtin_names.zig");
+const names = @import("../model/names.zig");
+const type_pool = @import("../model/type_pool.zig");
+const Options = @import("Options.zig");
+const abi_emit = @import("abi_emit.zig");
+const common = @import("common.zig");
+const custom_code = @import("custom.zig");
+const default_emit = @import("default_emit.zig");
+const enum_emit = @import("enum_emit.zig");
+const plan = @import("plan.zig");
+const result_init = @import("result_init.zig");
+const template_mod = @import("templates.zig");
+const builtin_traits = @import("traits.zig");

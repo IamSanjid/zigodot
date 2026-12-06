@@ -1,6 +1,3 @@
-//! Bindgen template entry points. Bindgen supports template additions;
-//! method replacement is a per-artifact `replace` section, not a template.
-
 pub const Artifact = shared.Artifact;
 pub const Kind = shared.Kind;
 pub const TargetModifier = shared.TargetModifier;
@@ -11,8 +8,10 @@ pub const RenderInputs = shared.RenderInputs;
 pub const Set = shared.Set;
 pub const render = shared.render;
 
-pub fn load(arena: Allocator, io: Io) !Set {
-    const set = try shared.Set.load(arena, io, "generator/bindgen/custom/templates");
+pub fn load(arena: Allocator, io: Io, custom_root: []const u8) !Set {
+    const templates_root = try std.fs.path.join(arena, &.{ custom_root, "templates" });
+    const set = try shared.Set.load(arena, io, templates_root);
+
     for (set.classes) |template| {
         if (template.kind != .artifact) return error.UnsupportedTemplateKind;
     }
@@ -22,8 +21,8 @@ pub fn load(arena: Allocator, io: Io) !Set {
     return set;
 }
 
+const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
-const std = @import("std");
 
-const shared = @import("../model/templates.zig");
+const shared = @import("../overlay/templates.zig");

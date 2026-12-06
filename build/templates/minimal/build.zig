@@ -25,7 +25,7 @@ pub fn build(b: *std.Build) !void {
         "gdext_extension_api_json",
         "Path to the Godot extension_api.json file.",
     ) orelse "gd_interface/extension_api.json";
-    const default_builtin_build_conf: generator.BuiltinBuildConf = if (target.result.ptrBitWidth() == 32)
+    const default_builtin_build_conf: generator.BuildConfiguration = if (target.result.ptrBitWidth() == 32)
         .float_32
     else
         .float_64;

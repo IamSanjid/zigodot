@@ -74,6 +74,18 @@ pub inline fn writeConvert(
     try casez.writeConvert(writer, @field(CaseConfig(case), @tagName(@"for")), input);
 }
 
+pub inline fn camel(writer: *std.Io.Writer, input: []const u8) !void {
+    return casez.writeConvert(writer, .camel, input);
+}
+
+pub inline fn pascal(writer: *std.Io.Writer, input: []const u8) !void {
+    return casez.writeConvert(writer, .pascal, input);
+}
+
+pub inline fn snake(writer: *std.Io.Writer, input: []const u8) !void {
+    return casez.writeConvert(writer, .snake, input);
+}
+
 fn CaseConfig(comptime case: Case) type {
     return switch (case) {
         .godot => godot,

@@ -1,27 +1,10 @@
-//! GDExtension interface tag/type emission.
-//!
-//! `InterfaceJson.interface` describes the functions resolved through
-//! `GDExtensionInterfaceGetProcAddress`. The generated file exposes:
-//!
-//! * `ProcsTag`: an enum of raw interface names, for table indexing.
-//! * `ProcsTypes`: one `pub const <raw_name> = *const fn (...) ...` alias per
-//!   interface function.
-//!
-//! Raw C names are kept verbatim; no case conversion is applied.
-//! Documentation, argument documentation, `Since`, and deprecation notes are
-//! attached to both the enum tags and the type aliases.
-
 pub fn emit(
     writer: *Io.Writer,
-    registry: Registry,
-    functions: []const InterfaceJson.InterfaceFunction,
-    strip_deprecation: bool,
+    functions: []const interface_plan.Proc,
 ) !void {
     try writer.writeAll("pub const ProcsTag = enum {\n");
     for (functions) |function| {
-        if (isStripped(function, strip_deprecation)) continue;
-
-        try writeComment(writer, registry, function);
+        try writeComment(writer, function);
         try writer.writeAll("    ");
         try writeRawIdent(writer, function.name);
         try writer.writeAll(",\n");
@@ -30,9 +13,7 @@ pub fn emit(
 
     try writer.writeAll("pub const ProcsTypes = struct {\n");
     for (functions) |function| {
-        if (isStripped(function, strip_deprecation)) continue;
-
-        try writeComment(writer, registry, function);
+        try writeComment(writer, function);
         try writer.writeAll("    pub const ");
         try writeRawIdent(writer, function.name);
         try writer.writeAll(" = *const fn (");
@@ -41,12 +22,12 @@ pub fn emit(
                 try writeRawIdent(writer, name);
                 try writer.writeAll(": ");
             }
-            try common.writeType(writer, registry, argument.type);
+            try writer.writeAll(argument.zig);
             if (index + 1 < function.arguments.len) try writer.writeAll(", ");
         }
         try writer.print(") callconv(.{s}) ", .{@tagName(.c)});
         if (function.return_value) |return_value| {
-            try common.writeType(writer, registry, return_value.type);
+            try writer.writeAll(return_value.zig);
         } else {
             try writer.writeAll("void");
         }
@@ -63,7 +44,7 @@ fn writeRawIdent(writer: *Io.Writer, name: []const u8) !void {
     }
 }
 
-fn writeComment(writer: *Io.Writer, registry: Registry, function: InterfaceJson.InterfaceFunction) !void {
+fn writeComment(writer: *Io.Writer, function: interface_plan.Proc) !void {
     var wrote_content = false;
 
     if (function.description.len != 0) {
@@ -113,7 +94,7 @@ fn writeComment(writer: *Io.Writer, registry: Registry, function: InterfaceJson.
     if (wrote_content) try writer.writeAll("    ///\n");
 
     try writer.print("    /// Since: {s}\n", .{function.since});
-    try common.writeDeprecated(writer, registry, function.deprecated, 4, 3);
+    try common.writeDeprecated(writer, function.deprecated, 4, 3);
     if (function.see) |see| {
         for (see) |link| try writer.print("    /// See: {s}\n", .{link});
     }
@@ -122,53 +103,42 @@ fn writeComment(writer: *Io.Writer, registry: Registry, function: InterfaceJson.
     }
 }
 
-fn isStripped(function: InterfaceJson.InterfaceFunction, strip_deprecation: bool) bool {
-    return strip_deprecation and function.deprecated != null;
-}
-
-test "interface tags and type aliases" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-
-    const types = [_]InterfaceJson.TypeDecl{
-        .{ .name = "GDExtensionInterfaceGetProcAddress", .data = .{ .function = .{ .arguments = &.{} } } },
-    };
-    const registry = try Registry.init(arena_state.allocator(), &types, false);
-
-    const functions = [_]InterfaceJson.InterfaceFunction{
+test "interface tags, type aliases, and deprecation notes" {
+    const functions = [_]interface_plan.Proc{
         .{
             .name = "mem_alloc2",
-            .return_value = .{
-                .type = "void*",
-                .description = &.{"A pointer to the allocated memory."},
-            },
+            .description = &.{"Allocates memory."},
+            .since = "4.6",
             .arguments = &.{
                 .{
                     .name = "p_bytes",
-                    .type = "size_t",
                     .description = &.{"The amount of memory to allocate in bytes."},
+                    .zig = "usize",
                 },
                 .{
                     .name = "p_padding",
-                    .type = "GDExtensionBool",
                     .description = &.{"Whether to request padding."},
+                    .zig = "bool",
                 },
             },
-            .description = &.{"Allocates memory."},
-            .since = "4.6",
+            .return_value = .{
+                .description = &.{"A pointer to the allocated memory."},
+                .zig = "?*anyopaque",
+            },
         },
         .{
             .name = "old_function",
-            .arguments = &.{},
             .description = &.{},
             .since = "4.1",
             .deprecated = .{ .since = "4.4", .replace_with = "new_function" },
+            .arguments = &.{},
+            .return_value = null,
         },
     };
 
     var aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer aw.deinit();
-    try emit(&aw.writer, registry, &functions, false);
+    try emit(&aw.writer, &functions);
 
     const output = aw.writer.buffered();
     try std.testing.expect(std.mem.indexOf(u8, output, "pub const ProcsTag = enum {") != null);
@@ -180,23 +150,17 @@ test "interface tags and type aliases" {
     try std.testing.expect(std.mem.indexOf(u8, output, "/// Returns:") != null);
     try std.testing.expect(std.mem.indexOf(u8, output, "/// Since: 4.6") != null);
 
-    // No camel-case conversion and no generated loader.
+    try std.testing.expect(std.mem.indexOf(u8, output, "old_function") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output, "/// Deprecated since 4.4, in favor of new_function.") != null);
+
     try std.testing.expect(std.mem.indexOf(u8, output, "memAlloc2") == null);
     try std.testing.expect(std.mem.indexOf(u8, output, "pub const Procs = struct") == null);
     try std.testing.expect(std.mem.indexOf(u8, output, "Diagnostics") == null);
     try std.testing.expect(std.mem.indexOf(u8, output, "pub fn init") == null);
-
-    // Deprecation filtering omits both the tag and the type alias.
-    var stripped: Io.Writer.Allocating = .init(std.testing.allocator);
-    defer stripped.deinit();
-    try emit(&stripped.writer, registry, &functions, true);
-    try std.testing.expect(std.mem.indexOf(u8, stripped.writer.buffered(), "old_function") == null);
-    try std.testing.expect(std.mem.indexOf(u8, stripped.writer.buffered(), "mem_alloc2") != null);
 }
 
 const std = @import("std");
 const Io = std.Io;
 
-const InterfaceJson = @import("../model/InterfaceJson.zig");
-const Registry = @import("Registry.zig");
 const common = @import("common.zig");
+const interface_plan = @import("interface_plan.zig");

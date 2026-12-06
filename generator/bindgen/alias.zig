@@ -1,41 +1,64 @@
-//! Type aliases. The target is resolved with the same rules as any other type
-//! reference, so aliases to wrapper structs/handles/pointers refer to the
-//! wrapper declaration instead of leaking a `gdi.` name into the file.
-
-pub fn emit(writer: *Io.Writer, registry: Registry, t: InterfaceJson.TypeDecl) !void {
-    std.debug.assert(t.data == .alias);
-    const alias = t.data.alias;
-    const zig_name = registry.get(t.name).?.zig;
-
-    try common.writeDeprecated(writer, registry, t.deprecated, 0, 3);
-    try common.writeDesc(writer, t.description, 0, 3);
-    try writer.print("pub const {s} = ", .{zig_name});
-    try common.writeType(writer, registry, alias.type);
-    try writer.writeAll(";\n");
+pub fn emit(writer: *Io.Writer, alias: interface_plan.Alias) !void {
+    try common.writeDeprecated(writer, alias.header.deprecated, 0, 3);
+    try common.writeDesc(writer, alias.header.description, 0, 3);
+    try writer.print("pub const {s} = {s};\n", .{ alias.zig_name, alias.target });
 }
 
-test "aliases resolve through wrapper declarations and primitives" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-
-    const types = [_]InterfaceJson.TypeDecl{
-        .{ .name = "GDExtensionClassCreationInfo4", .data = .{ .@"struct" = .{ .members = &.{} } } },
-        .{ .name = "GDExtensionClassCreationInfo5", .data = .{ .alias = .{ .type = "GDExtensionClassCreationInfo4" } } },
-        .{ .name = "GDExtensionBool", .data = .{ .alias = .{ .type = "uint8_t" } } },
-        .{ .name = "GDExtensionCStr", .data = .{ .alias = .{ .type = "const char*" } } },
-    };
-    const registry = try Registry.init(arena_state.allocator(), &types, false);
-
-    const cases = [_]struct { index: usize, expected: []const u8 }{
-        .{ .index = 1, .expected = "pub const ClassCreationInfo5 = ClassCreationInfo4;\n" },
-        .{ .index = 2, .expected = "pub const Bool = u8;\n" },
-        .{ .index = 3, .expected = "pub const CStr = [*c]const u8;\n" },
+test "aliases write the planned target and keep their metadata" {
+    const cases = [_]struct { alias: interface_plan.Alias, expected: []const u8 }{
+        .{
+            .alias = .{
+                .header = .{
+                    .name = "GDExtensionClassCreationInfo5",
+                },
+                .zig_name = "ClassCreationInfo5",
+                .target = "ClassCreationInfo4",
+            },
+            .expected = "pub const ClassCreationInfo5 = ClassCreationInfo4;\n",
+        },
+        .{
+            .alias = .{
+                .header = .{
+                    .name = "GDExtensionBool",
+                },
+                .zig_name = "Bool",
+                .target = "u8",
+            },
+            .expected = "pub const Bool = u8;\n",
+        },
+        .{
+            .alias = .{
+                .header = .{
+                    .name = "GDExtensionCStr",
+                },
+                .zig_name = "CStr",
+                .target = "[*c]const u8",
+            },
+            .expected = "pub const CStr = [*c]const u8;\n",
+        },
+        .{
+            .alias = .{
+                .header = .{
+                    .name = "GDExtensionOldAlias",
+                    .description = &.{"Use the new alias."},
+                    .deprecated = .{ .since = "4.2", .replace_with = "NewAlias" },
+                },
+                .zig_name = "OldAlias",
+                .target = "NewAlias",
+            },
+            .expected =
+            \\/// Deprecated since 4.2, in favor of NewAlias.
+            \\/// Use the new alias.
+            \\pub const OldAlias = NewAlias;
+            \\
+            ,
+        },
     };
 
     for (cases) |case| {
         var aw: Io.Writer.Allocating = .init(std.testing.allocator);
         defer aw.deinit();
-        try emit(&aw.writer, registry, types[case.index]);
+        try emit(&aw.writer, case.alias);
         try std.testing.expectEqualStrings(case.expected, aw.writer.buffered());
     }
 }
@@ -43,6 +66,5 @@ test "aliases resolve through wrapper declarations and primitives" {
 const std = @import("std");
 const Io = std.Io;
 
-const InterfaceJson = @import("../model/InterfaceJson.zig");
-const Registry = @import("Registry.zig");
 const common = @import("common.zig");
+const interface_plan = @import("interface_plan.zig");

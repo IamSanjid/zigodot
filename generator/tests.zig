@@ -1,30 +1,60 @@
-//! Test aggregator for the generator. `zig build test-bindgen` uses this file
-//! as the test root so tests in the shared model and both backends compile.
-
 test {
-    _ = @import("model/api_options.zig");
-    _ = @import("model/cli.zig");
-    _ = @import("model/ExtensionApiJson.zig");
-    _ = @import("model/InterfaceJson.zig");
-    _ = @import("model/docs.zig");
+    _ = @import("diagnostics.zig");
+    _ = @import("artifact_set.zig");
+    _ = @import("benchmark.zig");
+    _ = @import("cache.zig");
+    _ = @import("manifest.zig");
+    _ = @import("staging.zig");
+    _ = @import("faults.zig");
+
+    _ = @import("input/ExtensionApiJson.zig");
+    _ = @import("input/InterfaceJson.zig");
+    _ = @import("input/load.zig");
+
+    _ = @import("emit/aggregator.zig");
+    _ = @import("emit/defaults.zig");
+    _ = @import("emit/docs.zig");
+    _ = @import("emit/imports.zig");
+    _ = @import("emit/stream.zig");
+    _ = @import("emit/text.zig");
+    _ = @import("emit/member_type.zig");
+
+    _ = @import("overlay/custom.zig");
+    _ = @import("overlay/templates.zig");
+
+    _ = @import("cli/api_options.zig");
+    _ = @import("cli/cli.zig");
+    _ = @import("cli/load.zig");
+
+    _ = @import("model/Api.zig");
+    _ = @import("model/build_configuration.zig");
+    _ = @import("model/api_version.zig");
+    _ = @import("model/decl.zig");
     _ = @import("model/defaults.zig");
+    _ = @import("model/lowered.zig");
     _ = @import("model/options.zig");
-    _ = @import("model/custom.zig");
-    _ = @import("model/templates.zig");
-    _ = @import("model/virtuals.zig");
     _ = @import("model/names.zig");
     _ = @import("model/types.zig");
-    _ = @import("model/result_init.zig");
-    _ = @import("model/enum_utils.zig");
-    _ = @import("model/enum_emit.zig");
+    _ = @import("model/type_rules.zig");
+    _ = @import("model/type_ref.zig");
+    _ = @import("model/semantic_types.zig");
     _ = @import("model/builtin_names.zig");
-    _ = @import("model/resolver.zig");
-    _ = @import("model/variant_support.zig");
+    _ = @import("model/builtin_catalog.zig");
+    _ = @import("model/builtin_member.zig");
+    _ = @import("model/type_resolver.zig");
+    _ = @import("model/type_pool.zig");
+    _ = @import("model/type_coverage.zig");
+    _ = @import("model/plan_verify.zig");
+    _ = @import("model/lowered_verify.zig");
 
+    _ = @import("bindgen/enum_utils.zig");
+    _ = @import("bindgen/abi_emit.zig");
     _ = @import("bindgen/Options.zig");
     _ = @import("bindgen/Registry.zig");
     _ = @import("bindgen/common.zig");
+    _ = @import("bindgen/type_spelling.zig");
     _ = @import("bindgen/custom.zig");
+    _ = @import("bindgen/enum_emit.zig");
     _ = @import("bindgen/class_templates.zig");
     _ = @import("bindgen/enum.zig");
     _ = @import("bindgen/handle.zig");
@@ -32,14 +62,31 @@ test {
     _ = @import("bindgen/structure.zig");
     _ = @import("bindgen/function.zig");
     _ = @import("bindgen/interface.zig");
+    _ = @import("bindgen/interface_plan.zig");
     _ = @import("bindgen/builtin.zig");
     _ = @import("bindgen/global.zig");
     _ = @import("bindgen/class.zig");
     _ = @import("bindgen/singleton.zig");
     _ = @import("bindgen/native.zig");
+    _ = @import("bindgen/plan.zig");
+    _ = @import("bindgen/plan/imports.zig");
+    _ = @import("bindgen/plan/build.zig");
+    _ = @import("bindgen/plan/build/class.zig");
+    _ = @import("bindgen/plan/build/members.zig");
+    _ = @import("bindgen/plan/build/defaults.zig");
+    _ = @import("bindgen/plan/verify.zig");
+    _ = @import("bindgen/plan/verify/facts.zig");
+    _ = @import("bindgen/plan/verify/schema.zig");
+    _ = @import("bindgen/plan/verify/class.zig");
+    _ = @import("bindgen/plan/verify/exposure.zig");
+    _ = @import("bindgen/dispatch.zig");
+    _ = @import("bindgen/output.zig");
+    _ = @import("bindgen/result_init.zig");
     _ = @import("bindgen/utility.zig");
+    _ = @import("bindgen/variant_support.zig");
     _ = @import("bindgen/builtin_catalog.zig");
     _ = @import("bindgen/traits.zig");
+    _ = @import("bindgen/validate.zig");
 
     _ = @import("codegen/Options.zig");
     _ = @import("codegen/type_mapping.zig");
@@ -47,29 +94,34 @@ test {
     _ = @import("codegen/templates.zig");
     _ = @import("codegen/overrides.zig");
     _ = @import("codegen/class.zig");
+    _ = @import("codegen/plan.zig");
+    _ = @import("codegen/plan/imports.zig");
+    _ = @import("codegen/plan/build.zig");
+    _ = @import("codegen/plan/build/class.zig");
+    _ = @import("codegen/plan/build/members.zig");
+    _ = @import("codegen/plan/build/defaults.zig");
+    _ = @import("codegen/plan/verify.zig");
+    _ = @import("codegen/plan/verify/facts.zig");
+    _ = @import("codegen/plan/verify/schema.zig");
+    _ = @import("codegen/plan/verify/class.zig");
+    _ = @import("codegen/plan/verify/exposure.zig");
+    _ = @import("codegen/dispatch.zig");
     _ = @import("codegen/builtin.zig");
     _ = @import("codegen/artifacts.zig");
     _ = @import("codegen/utility.zig");
-}
+    _ = @import("codegen/output.zig");
+    _ = @import("codegen/validate.zig");
 
-test "shared naming policy" {
-    const std = @import("std");
-    try std.testing.expectEqualStrings(
-        "get_node",
-        comptime naming.comptimeConvert(.godot, .method, "getNode"),
-    );
-    try std.testing.expectEqualStrings(
-        "getNode",
-        comptime naming.comptimeConvert(.zig, .method, "get_node"),
-    );
-    try std.testing.expectEqualStrings(
-        "CONNECT_DEFERRED",
-        comptime naming.comptimeConvert(.godot, .enum_variant, "connect_deferred"),
-    );
-    try std.testing.expectEqualStrings(
-        "connect_deferred",
-        comptime naming.comptimeConvert(.zig, .enum_variant, "connect_deferred"),
-    );
+    _ = @import("tests/artifacts.zig");
+    _ = @import("tests/bindgen_plan_build.zig");
+    _ = @import("tests/bindgen_plan_verify.zig");
+    _ = @import("tests/codegen_plan_build.zig");
+    _ = @import("tests/codegen_plan_verify.zig");
+    _ = @import("tests/layers.zig");
+    _ = @import("tests/api_facade.zig");
+    _ = @import("tests/version_policy.zig");
+    _ = @import("tests/shared_naming.zig");
+    _ = @import("tests/lowered_cross_backend.zig");
+    _ = @import("tests/inherited_reference_lines.zig");
+    _ = @import("tests/inherited_property_payload.zig");
 }
-
-const naming = @import("naming");
