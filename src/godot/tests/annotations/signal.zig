@@ -169,8 +169,8 @@ fn checkEmitPath() void {
     var fixture: EmitFixture = .{};
     _ = EmitFixture.HealthChanged.emit(&fixture, .{ 10, &fixture });
     _ = EmitFixture.HealthChanged.emit(&fixture, .{ 10, null });
-    _ = EmitFixture.Pinged.emit(@as(*const EmitFixture, &fixture), .{});
-    _ = EmitFixture.Anything.emit(@as(*const EmitFixture, &fixture), .{godot.builtins.Variant.nil});
+    _ = EmitFixture.Pinged.emit(&fixture, .{});
+    _ = EmitFixture.Anything.emit(&fixture, .{godot.builtins.Variant.nil});
 }
 
 /// Compile-only coverage of the declared-Zig-type conversion contract.
@@ -393,10 +393,9 @@ fn checkConnectPath() void {
     }, .{ .flags = .{ .deferred = true } }) catch unreachable;
     deferred.deinit();
 
-    // A const owner follows the same rule as emit; only the engine object is
-    // mutated through the Base chain.
-    var const_owner = ConnectFixture.Pinged.connectClosure(
-        @as(*const ConnectFixture, &fixture),
+    // The instance-bound handle resolves the mutable engine base once; flat and
+    // bound forms share the same mutable-owner rule.
+    var bound = godot.signal(&fixture, .Pinged).connectClosure(
         allocator,
         .{
             .context = ConnectContext{},
@@ -404,7 +403,7 @@ fn checkConnectPath() void {
         },
         .{},
     ) catch unreachable;
-    const_owner.deinit();
+    bound.deinit();
 
     // Typed flags are comptime and all accepted; the handle stays erased. Only
     // `append_source_object` changes handler arity, and `persist` may warn.
@@ -736,6 +735,26 @@ fn checkGeneratedEngineSignals() void {
         @compileError("a generated float engine signal argument must be the Variant f64 type");
     if (comptime godot.classes.core.OpenXRInterface.RefreshRateChanged.args[0][1] != f64)
         @compileError("a generated float engine signal argument must be the Variant f64 type");
+
+    // A class with only inherited descriptors still owns the instance-bound
+    // `signal` method, and its descriptors alias the declaring ancestor.
+    const ScriptLanguage = godot.classes.core.ScriptLanguage;
+    const Object = godot.classes.core.Object;
+    if (comptime !@hasDecl(ScriptLanguage, "signal"))
+        @compileError("a class with only inherited signals must expose the shared signal method");
+    if (comptime @TypeOf(ScriptLanguage.signal) != @TypeOf(signal_core.signal))
+        @compileError("the generated signal method must be the shared signal core function");
+    if (comptime ScriptLanguage.ScriptChanged != Object.ScriptChanged)
+        @compileError("an inherited engine signal must alias the ancestor descriptor");
+    if (comptime ScriptLanguage.PropertyListChanged != Object.PropertyListChanged)
+        @compileError("an inherited engine signal must alias the ancestor descriptor");
+}
+
+/// Inherited-only signals bind through the shared `signal` method resolved on
+/// the ancestor descriptor. Analyzed only.
+fn checkInheritedSignalAlias(owner: *godot.classes.core.ScriptLanguage) void {
+    _ = owner.signal(.ScriptChanged);
+    _ = owner.signal(.PropertyListChanged);
 }
 
 /// Generated descriptors connect through the same core: zero-argument closure
@@ -833,6 +852,7 @@ comptime {
     _ = &checkSharedSignalConnectPath;
     _ = &checkSharedSignalEngineOwner;
     checkGeneratedEngineSignals();
+    _ = &checkInheritedSignalAlias;
     _ = &checkGeneratedEngineSignalConnectPath;
 }
 

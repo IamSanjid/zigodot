@@ -49,7 +49,7 @@ These are engine properties the design has to respect, as of Godot 4.8.
   `initialize` callback: never defer metadata to a later initialization level.
 - The engine copies `MethodInfo`/`PropertyInfo` payloads. Argument arrays,
   names, and hint strings only have to be alive for the duration of the call,
-  so this runtime builds them as stack temporaries per signal, constant, or
+  so registration builds them as stack temporaries per signal, constant, or
   method. The exceptions are `method_userdata` and `class_userdata`: both are
   stored verbatim and must outlive the registration.
 - A property registered through `classdb_register_extension_class_property` or
@@ -84,7 +84,7 @@ These are engine properties the design has to respect, as of Godot 4.8.
   falls through to `ptrcall_func` unconditionally: there is no
   ptrcall-to-call fallback in 4.7, so a method registered with only `call_func`
   crashes from a validated call site. `validated_call_func` is never needed;
-  this runtime leaves it null.
+  registration leaves it null.
 - `is_virtual` is stored but never consulted during instantiation;
   `ClassDB::is_virtual()` returns `can_instantiate(class) && class->is_virtual`.
   See [D6](#d6-is_virtual-is-a-tooling-flag-only-is_abstract-removes-instances).
@@ -535,8 +535,8 @@ Codegen emits metadata for *engine* classes: `Virtual.{Required,Optional,Meta}`,
 `MemberFunctions`, `StaticFunctions`, enum/constant aliases, and engine-signal
 descriptors. None of it describes a user extension class, and the extension API
 does not need it. Method, signal, constant, and property-group metadata is
-authored in the user class and read at comptime by the runtime, exactly like
-`Property` descriptors. Bindgen and codegen stay untouched for user metadata;
+authored in the user class and read at comptime by the registration layer,
+exactly like `Property` descriptors. Bindgen and codegen stay untouched for user metadata;
 codegen only emits engine-class descriptors from the engine API. See
 [architecture.md](architecture.md).
 
@@ -562,7 +562,7 @@ editor-only lists and three public entry points:
   exists. Fields: `auto_onready`, `auto_property_cleanup`, `is_exposed`,
   `icon_path`, `is_virtual`, `depth`, with the same defaults as `ClassOptions`;
   there is no `ClassOptions.editor_plugin` field.
-- Both groups need `register_at_level = .editor`: the runtime handles them only
+- Both groups need `register_at_level = .editor`: the lifecycle handles them only
   at that level, and a plugin's `EditorPlugin` parent exists only there.
   `addEditorClasses` returns
   `error.InvalidEditorClassRegistrationLevel` and `addEditorPluginClasses`
@@ -671,7 +671,7 @@ never changes the field. Before it checks whether any family exists,
 `registration/member_names.zig`; conflicts fail the build before any engine
 registration call.
 
-`godot.initialize` calls it directly after `classdb_register_extension_class6`,
+`godot.lifecycle.initialize` calls it directly after `classdb_register_extension_class6`,
 for the same class, in the same initialization level:
 
 ```zig

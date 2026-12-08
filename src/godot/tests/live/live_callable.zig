@@ -84,6 +84,8 @@ pub const LiveCallable = struct {
         godot.annotations.Method(.runOwnerDeathConnect, .{ .result = .take }),
     });
 
+    pub const signal = godot.signal;
+
     pub fn makeValueCallable(self: *@This(), factor: i32) godot.builtins.Callable {
         return godot.builtins.Callable.fromClosure(
             godot.engine_allocator,
@@ -215,7 +217,7 @@ pub const LiveCallable = struct {
         _ = self;
         const found = godot.dispatch(.callable_custom_get_userdata, .{
             @as(godot.bindings.interface.ConstTypePtr, @ptrCast(&callback)),
-            godot.library(),
+            godot.dispatcher.default().library,
         });
         const wrong = godot.dispatch(.callable_custom_get_userdata, .{
             @as(godot.bindings.interface.ConstTypePtr, @ptrCast(&callback)),
@@ -335,16 +337,16 @@ pub const LiveCallable = struct {
     /// is no caller-owned callable to release.
     pub fn runConnectClosure(self: *@This()) i32 {
         self.closure_signal_calls = 0;
-        var connection = Pinged.connectClosure(self, godot.engine_allocator, .{
+        var connection = self.signal(.Pinged).connectClosure(godot.engine_allocator, .{
             .context = SignalCounter{ .calls = &self.closure_signal_calls },
             .handler = onSignal,
             .callable_options = .{ .name = "LiveCallable.closure_connect" },
         }, .{}) catch return -1;
 
-        _ = Pinged.emit(self, .{3});
+        _ = self.signal(.Pinged).emit(.{3});
         const connected = self.closure_signal_calls;
         connection.deinit();
-        _ = Pinged.emit(self, .{9});
+        _ = self.signal(.Pinged).emit(.{9});
         return connected * 100 + (self.closure_signal_calls - connected);
     }
 
@@ -352,25 +354,24 @@ pub const LiveCallable = struct {
     /// constructor and `.object_scoped` makes validity follow the node.
     pub fn runConnectClosureObject(self: *@This()) i32 {
         self.object_signal_calls = 0;
-        var connection = Pinged.connectClosure(self, godot.engine_allocator, .{
+        var connection = self.signal(.pinged).connectClosure(godot.engine_allocator, .{
             .context = ObjectCounter{ .calls = &self.object_signal_calls },
             .handler = onObject,
             .object = self.base.get(),
             .callable_options = .{ .is_valid = .object_scoped, .name = "LiveCallable.closure_object_connect" },
         }, .{}) catch return -1;
 
-        _ = Pinged.emit(self, .{4});
+        _ = self.signal("pinged").emit(.{4});
         const connected = self.object_signal_calls;
         connection.deinit();
-        _ = Pinged.emit(self, .{9});
+        _ = self.signal("pinged").emit(.{9});
         return connected * 100 + (self.object_signal_calls - connected);
     }
 
     /// Object-less member connect: the method mutates the fixture target.
     pub fn runConnectMember(self: *@This()) i32 {
         self.member_signal_calls = 0;
-        var connection = Pinged.connectMemberFunction(
-            self,
+        var connection = self.signal(Pinged).connectMemberFunction(
             godot.engine_allocator,
             self,
             onMemberSignalAdd,
@@ -674,7 +675,7 @@ pub const LiveCallable = struct {
     /// through both opaque forms, each releasing exactly the reference it owns.
     pub fn runConnectPersistCustom(self: *@This()) bool {
         const options = godot.classes.core.Object.ConnectOptions{ .flags = .{ .persist = true } };
-        const signal = godot.builtins.StringName.fromComptimeLatin1("pinged");
+        const signal_name = godot.builtins.StringName.fromComptimeLatin1("pinged");
 
         self.persist_custom_calls = 0;
         self.persist_cleanup_count = 0;
@@ -683,11 +684,11 @@ pub const LiveCallable = struct {
             borrowed.deinit();
             return false;
         };
-        const borrowed_connected = self.base.get().isConnected(signal, borrowed);
+        const borrowed_connected = self.base.get().isConnected(signal_name, borrowed);
         _ = Pinged.emit(self, .{3});
         const borrowed_delivered = self.persist_custom_calls == 3;
         borrowed_connection.deinit();
-        const borrowed_disconnected = !self.base.get().isConnected(signal, borrowed);
+        const borrowed_disconnected = !self.base.get().isConnected(signal_name, borrowed);
         const retained_released = self.persist_cleanup_count == 0;
         borrowed.deinit();
         const borrowed_released = self.persist_cleanup_count == 1;
@@ -1112,7 +1113,7 @@ fn instantiateLiveCallable() ?*LiveCallable {
 
 /// Destroys an engine object created for the owner-death test.
 fn destroyLiveCallable(instance: *LiveCallable) void {
-    godot.runtime.dispatch(.object_destroy, .{
+    godot.dispatcher.dispatch(.object_destroy, .{
         @as(godot.bindings.interface.ObjectPtr, @ptrCast(instance.base.get())),
     });
 }

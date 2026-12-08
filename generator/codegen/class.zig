@@ -162,11 +162,7 @@ fn emitClass(
     }
 
     try writeVirtuals(writer, arena, types, classes, planned);
-    try writeSignals(writer, arena, types, planned.signals, &imports);
-    for (planned.signal_exposures) |exposure| {
-        const signal = plan.exposedSignal(classes, exposure);
-        try writeSignal(writer, arena, types, &signal, &imports);
-    }
+    try writeClassSignals(writer, arena, types, classes, planned, &imports);
     try writeProperties(writer, arena, types, classes, planned);
 
     var emitted_code_names: std.ArrayList([]const u8) = .empty;
@@ -263,7 +259,7 @@ fn writeConstructMethod(
     try writer.writeAll(") {\n        const value = ");
     try writer.writeAll("bindings.");
     try writer.writeAll(binding_class_path);
-    try writer.print(".{s}(runtime.dispatcher());\n", .{method});
+    try writer.print(".{s}(dispatcher.default());\n", .{method});
     try writer.print("        return ownership.{s}(", .{handle});
     try names.writeRawIdent(writer, class_name);
     try writer.writeAll("){ .ptr = if (value) |ptr| @ptrCast(ptr) else null };\n    }\n\n");
@@ -452,6 +448,23 @@ fn writeSignals(
     for (signals) |*signal| try writeSignal(writer, arena, types, signal, imports);
 }
 
+fn writeClassSignals(
+    writer: *Io.Writer,
+    arena: Allocator,
+    types: *const TypePool,
+    classes: []const plan.Class,
+    planned: *const plan.Class,
+    imports: *ImportSet,
+) !void {
+    try writeSignals(writer, arena, types, planned.signals, imports);
+    for (planned.signal_exposures) |exposure| {
+        const signal = plan.exposedSignal(classes, exposure);
+        try writeSignal(writer, arena, types, &signal, imports);
+    }
+    // One instance-bound `signal` handle covers own and inherited descriptors.
+    if (imports.signal) try writer.print("    pub const signal = signal_mod.signal;\n\n", .{});
+}
+
 fn writeSignal(
     writer: *Io.Writer,
     arena: Allocator,
@@ -459,6 +472,8 @@ fn writeSignal(
     signal: *const plan.ClassSignal,
     imports: *ImportSet,
 ) !void {
+    // The shared `signal` method also needs the signal core.
+    imports.signal = true;
     if (signal.origin == .inherited) {
         try docs.writeInheritedReference(
             writer,
@@ -477,7 +492,7 @@ fn writeSignal(
     try docs.write(writer, arena, signal.description, 4, "///");
     try writer.writeAll("    pub const ");
     try names.writeRawIdent(writer, signal.zig_name);
-    try writer.writeAll(" = signal.Signal(\"");
+    try writer.writeAll(" = signal_mod.Signal(\"");
     try names.writeEscaped(writer, signal.name);
     if (signal.arguments.len == 0) {
         try writer.writeAll("\", .{});\n\n");
@@ -493,7 +508,6 @@ fn writeSignal(
         }
         try writer.writeAll("    });\n\n");
     }
-    imports.signal = true;
 }
 
 fn writeProperties(
@@ -722,7 +736,7 @@ fn writeMethod(
         first = false;
     }
     if (!first) try writer.writeAll(", ");
-    try writer.writeAll("runtime.dispatcher()");
+    try writer.writeAll("dispatcher.default()");
     first = false;
     for (method.arguments) |argument| {
         if (argument.default_value != null) continue;
@@ -853,6 +867,7 @@ fn writeVarargMethod(
     method: *const plan.ClassMethod,
     imports: *ImportSet,
 ) !void {
+    imports.variant_args = true;
     try docs.write(writer, arena, method.description, 4, "///");
     try writer.writeAll("    pub inline fn ");
     try names.writeMethod(writer, method.name);
@@ -875,10 +890,11 @@ fn writeVarargMethod(
     try writer.writeAll("vargs: anytype) ");
     try writeReturnType(writer, types, imports, method.returns);
     try writer.writeAll(" {\n");
-    try writer.writeAll("        var args: [vargs.len]bindings.builtins.Variant = undefined;\n");
-    try writer.writeAll("        inline for (vargs, 0..) |value, i| {\n");
-    try writer.writeAll("            if (@TypeOf(value) != builtins.Variant) @compileError(\"vargs: should only contain 'Variant' types.\");\n");
-    try writer.writeAll("            args[i] = value.toBinding();\n");
+    try writer.writeAll("        var encoded_vargs = variant_args.varArgs(vargs);\n");
+    try writer.writeAll("        defer encoded_vargs.deinit();\n\n");
+    try writer.writeAll("        var binding_vargs: [vargs.len]bindings.builtins.Variant = undefined;\n");
+    try writer.writeAll("        inline for (encoded_vargs.get(), 0..) |value, i| {\n");
+    try writer.writeAll("            binding_vargs[i] = value.toBinding();\n");
     try writer.writeAll("        }\n");
 
     const returns_void = isVoidReturn(types, method.returns);
@@ -897,7 +913,7 @@ fn writeVarargMethod(
         first = false;
     }
     if (!first) try writer.writeAll(", ");
-    try writer.writeAll("runtime.dispatcher()");
+    try writer.writeAll("dispatcher.default()");
     first = false;
     for (method.arguments) |argument| {
         if (!first) try writer.writeAll(", ");
@@ -905,7 +921,7 @@ fn writeVarargMethod(
         try writeConvertedArgument(writer, arena, types, argument);
     }
     if (!first) try writer.writeAll(", ");
-    try writer.writeAll("args);\n");
+    try writer.writeAll("binding_vargs);\n");
     if (!returns_void) {
         try writer.writeAll("        return ");
         try writeReturnValue(writer, types, method.returns, "result");
@@ -959,7 +975,7 @@ fn writeVirtualWrapper(
         first = false;
     }
     if (!first) try writer.writeAll(", ");
-    try writer.writeAll("runtime.dispatcher()");
+    try writer.writeAll("dispatcher.default()");
     first = false;
     for (method.arguments) |argument| {
         if (!first) try writer.writeAll(", ");
@@ -1090,13 +1106,15 @@ fn writeImports(
 ) !void {
     const prefix = planned.root_prefix;
     try writer.print("const bindings = @import(\"{s}\");\n", .{options.bindings_module});
-    try writer.print("const runtime = @import(\"{s}runtime.zig\");\n", .{prefix});
+    try writer.print("const dispatcher = @import(\"{s}dispatcher.zig\");\n", .{prefix});
+    try writer.print("const reflect = @import(\"{s}reflect/reflect.zig\");\n", .{prefix});
     try writer.print("const builtins = @import(\"{s}builtins/builtins.zig\");\n", .{prefix});
-    if (imports.signal) try writer.print("const signal = @import(\"{s}signal.zig\");\n", .{prefix});
+    if (imports.signal) try writer.print("const signal_mod = @import(\"{s}signal.zig\");\n", .{prefix});
     if (imports.construct) try writer.print("const construct_mod = @import(\"{s}construct.zig\");\n", .{prefix});
     if (planned.imports.native) try writer.print("const native = @import(\"{s}native.zig\");\n", .{prefix});
     if (planned.imports.enums) try writer.print("const enums = @import(\"{s}enums.zig\");\n", .{prefix});
     if (imports.ownership) try writer.print("const ownership = @import(\"{s}ownership.zig\");\n", .{prefix});
+    if (imports.variant_args) try writer.print("const variant_args = @import(\"{s}variant_args.zig\");\n", .{prefix});
 
     if (!std.mem.eql(u8, planned.zig_class_name, planned.name)) {
         try writer.print("const {s} = {s};\n", .{ planned.zig_class_name, planned.name });
@@ -1114,6 +1132,8 @@ const ImportSet = struct {
     signal: bool = false,
 
     construct: bool = false,
+
+    variant_args: bool = false,
 };
 test "codegen class renderer compiles" {
     _ = &prepare;
@@ -1153,12 +1173,12 @@ test "typed construct and Ref-return ownership shapes" {
     try std.testing.expect(std.mem.indexOf(
         u8,
         ref_output,
-        ".constructLegacy(runtime.dispatcher());",
+        ".constructLegacy(dispatcher.default());",
     ) != null);
     try std.testing.expect(std.mem.indexOf(
         u8,
         ref_output,
-        "const value = bindings.classes.ExampleResource.constructLegacy(runtime.dispatcher());",
+        "const value = bindings.classes.ExampleResource.constructLegacy(dispatcher.default());",
     ) != null);
     try std.testing.expect(ref_imports.construct);
     try std.testing.expect(ref_imports.ownership);
@@ -1226,6 +1246,78 @@ test "typed construct and Ref-return ownership shapes" {
     const plain_return: plan.ClassReturn = .{ .type_use = .{ .type_id = node_id } };
     try writeReturnValue(&plain_value_aw.writer, &types, &plain_return, "value");
     try std.testing.expect(std.mem.indexOf(u8, plain_value_aw.writer.buffered(), "ownership.Ref") == null);
+}
+
+test "vararg wrapper encodes through variant_args and bridges binding variants" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var types: TypePool = .init(arena);
+
+    const string_name_id = try types.intern(.{
+        .ref = .{ .builtin = "StringName" },
+        .zig = "builtins.StringName",
+    });
+    const void_id = try types.intern(.{ .ref = .void, .zig = "void" });
+    const arguments = [_]plan.ClassArgument{.{
+        .name = "p_method",
+        .type = "StringName",
+        .type_use = .{ .type_id = string_name_id },
+    }};
+    const returns: plan.ClassReturn = .{ .type_use = .{ .type_id = void_id } };
+    const method: plan.ClassMethod = .{
+        .name = "rpc",
+        .zig_name = "rpc",
+        .is_vararg = true,
+        .arguments = &arguments,
+        .returns = &returns,
+        .origin = .own,
+    };
+
+    var planned: plan.Class = std.mem.zeroes(plan.Class);
+    planned.name = "Node";
+    planned.zig_class_name = "Node";
+    planned.root_prefix = "../../";
+    planned.binding_path = "classes.core.Node";
+    planned.imports = .{ .entries = &.{} };
+
+    var imports: ImportSet = .{};
+    var aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer aw.deinit();
+    try writeVarargMethod(&aw.writer, arena, &types, &planned, &method, &imports);
+
+    try std.testing.expectEqualStrings(
+        "    pub inline fn rpc(self: *Node, p_method: builtins.StringName, vargs: anytype) void {\n" ++
+            "        var encoded_vargs = variant_args.varArgs(vargs);\n" ++
+            "        defer encoded_vargs.deinit();\n\n" ++
+            "        var binding_vargs: [vargs.len]bindings.builtins.Variant = undefined;\n" ++
+            "        inline for (encoded_vargs.get(), 0..) |value, i| {\n" ++
+            "            binding_vargs[i] = value.toBinding();\n" ++
+            "        }\n" ++
+            "        bindings.classes.core.Node.rpc(@ptrCast(self), dispatcher.default(), p_method.toBinding(), binding_vargs);\n" ++
+            "    }\n\n",
+        aw.writer.buffered(),
+    );
+    try std.testing.expect(imports.variant_args);
+
+    const options: Options = .{
+        .api = .{ .extension_api_json = "extension_api.json" },
+        .output_dir = "src/godot",
+    };
+    var full_aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer full_aw.deinit();
+    try writeImports(&full_aw.writer, &planned, &imports, options);
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        full_aw.writer.buffered(),
+        "const variant_args = @import(\"../../variant_args.zig\");\n",
+    ) != null);
+
+    var plain_imports: ImportSet = .{};
+    var plain_aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer plain_aw.deinit();
+    try writeImports(&plain_aw.writer, &planned, &plain_imports, options);
+    try std.testing.expect(std.mem.indexOf(u8, plain_aw.writer.buffered(), "variant_args") == null);
 }
 
 test "class constants, enums and properties render from the plan" {
@@ -1374,10 +1466,18 @@ test "engine signal descriptor for a zero-argument signal imports the signal cor
     var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer output_aw.deinit();
     var imports: ImportSet = .{};
-    try writeSignals(&output_aw.writer, arena, &fixture.planned.types, planned.signals, &imports);
+    try writeClassSignals(
+        &output_aw.writer,
+        arena,
+        &fixture.planned.types,
+        fixture.planned.classes,
+        planned,
+        &imports,
+    );
 
     try std.testing.expectEqualStrings(
-        "    pub const Ready = signal.Signal(\"ready\", .{});\n\n",
+        "    pub const Ready = signal_mod.Signal(\"ready\", .{});\n\n" ++
+            "    pub const signal = signal_mod.signal;\n\n",
         output_aw.writer.buffered(),
     );
     try std.testing.expect(imports.signal);
@@ -1389,8 +1489,87 @@ test "engine signal descriptor for a zero-argument signal imports the signal cor
     try std.testing.expect(std.mem.indexOf(
         u8,
         imports_aw.writer.buffered(),
-        "const signal = @import(\"../signal.zig\");\n",
+        "const signal_mod = @import(\"../signal.zig\");\n",
     ) != null);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, imports_aw.writer.buffered(), "signal_mod"));
+}
+
+test "inherited-only signal class gets one alias and one signal core import" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const classes = [_]Api.Class{
+        .{ .name = "Base", .api_type = "core", .signals = &.{.{
+            .name = "ready",
+            .description = "Base ready.",
+        }} },
+        .{ .name = "Child", .api_type = "core", .inherits = "Base" },
+    };
+    const fixture = try initSignalTestPlan(arena, &classes);
+    const planned = plannedClass(&fixture.planned, "Child");
+    try std.testing.expectEqual(@as(usize, 0), planned.signals.len);
+    try std.testing.expectEqual(@as(usize, 1), planned.signal_exposures.len);
+
+    var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output_aw.deinit();
+    var imports: ImportSet = .{};
+    try writeClassSignals(
+        &output_aw.writer,
+        arena,
+        &fixture.planned.types,
+        fixture.planned.classes,
+        planned,
+        &imports,
+    );
+    try std.testing.expectEqualStrings(
+        "    /// Inherited from Base.Ready.\n" ++
+            "    pub const Ready = Extends.Ready;\n\n" ++
+            "    pub const signal = signal_mod.signal;\n\n",
+        output_aw.writer.buffered(),
+    );
+    try std.testing.expect(imports.signal);
+
+    var imports_aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer imports_aw.deinit();
+    try writeImports(&imports_aw.writer, planned, &imports, signalTestOptions());
+    try std.testing.expectEqual(
+        @as(usize, 1),
+        std.mem.count(u8, imports_aw.writer.buffered(), "signal_mod"),
+    );
+}
+
+test "class without signals gets no signal alias and no signal core import" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const classes = [_]Api.Class{
+        .{ .name = "Plain", .api_type = "core" },
+    };
+    const fixture = try initSignalTestPlan(arena, &classes);
+    const planned = plannedClass(&fixture.planned, "Plain");
+    try std.testing.expectEqual(@as(usize, 0), planned.signals.len);
+    try std.testing.expectEqual(@as(usize, 0), planned.signal_exposures.len);
+
+    var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output_aw.deinit();
+    var imports: ImportSet = .{};
+    try writeClassSignals(
+        &output_aw.writer,
+        arena,
+        &fixture.planned.types,
+        fixture.planned.classes,
+        planned,
+        &imports,
+    );
+    try std.testing.expectEqualStrings("", output_aw.writer.buffered());
+    try std.testing.expect(!imports.signal);
+
+    var imports_aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer imports_aw.deinit();
+    try writeImports(&imports_aw.writer, planned, &imports, signalTestOptions());
+    try std.testing.expect(std.mem.indexOf(u8, imports_aw.writer.buffered(), "signal_mod") == null);
 }
 
 test "typed construct import resolves from the generated class root" {
@@ -1435,13 +1614,21 @@ test "engine signal descriptor resolves argument types and imports" {
     var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer output_aw.deinit();
     var imports: ImportSet = .{};
-    try writeSignals(&output_aw.writer, arena, &fixture.planned.types, planned.signals, &imports);
+    try writeClassSignals(
+        &output_aw.writer,
+        arena,
+        &fixture.planned.types,
+        fixture.planned.classes,
+        planned,
+        &imports,
+    );
 
     const output = output_aw.writer.buffered();
     try std.testing.expectEqualStrings(
-        "    pub const ChildEnteredTree = signal.Signal(\"child_entered_tree\", .{\n" ++
+        "    pub const ChildEnteredTree = signal_mod.Signal(\"child_entered_tree\", .{\n" ++
             "        .{ \"node\", ?*Node },\n" ++
-            "    });\n\n",
+            "    });\n\n" ++
+            "    pub const signal = signal_mod.signal;\n\n",
         output,
     );
 
@@ -1457,7 +1644,7 @@ test "engine signal descriptor resolves argument types and imports" {
     try std.testing.expect(std.mem.indexOf(
         u8,
         imports_output,
-        "const signal = @import(\"../signal.zig\");\n",
+        "const signal_mod = @import(\"../signal.zig\");\n",
     ) != null);
     try std.testing.expect(std.mem.indexOf(
         u8,
@@ -1489,15 +1676,23 @@ test "engine signal float arguments use Variant f64 regardless of real_t" {
     var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer output_aw.deinit();
     var imports: ImportSet = .{};
-    try writeSignals(&output_aw.writer, arena, &fixture.planned.types, planned.signals, &imports);
+    try writeClassSignals(
+        &output_aw.writer,
+        arena,
+        &fixture.planned.types,
+        fixture.planned.classes,
+        planned,
+        &imports,
+    );
 
     try std.testing.expectEqualStrings(
-        "    pub const ValueChanged = signal.Signal(\"value_changed\", .{\n" ++
+        "    pub const ValueChanged = signal_mod.Signal(\"value_changed\", .{\n" ++
             "        .{ \"value\", f64 },\n" ++
             "        .{ \"meta_float\", f64 },\n" ++
             "        .{ \"meta_double\", f64 },\n" ++
             "        .{ \"count\", i64 },\n" ++
-            "    });\n\n",
+            "    });\n\n" ++
+            "    pub const signal = signal_mod.signal;\n\n",
         output_aw.writer.buffered(),
     );
 
@@ -1522,7 +1717,14 @@ test "engine signal descriptors carry no generated connect policy" {
     var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer output_aw.deinit();
     var imports: ImportSet = .{};
-    try writeSignals(&output_aw.writer, arena, &fixture.planned.types, planned.signals, &imports);
+    try writeClassSignals(
+        &output_aw.writer,
+        arena,
+        &fixture.planned.types,
+        fixture.planned.classes,
+        planned,
+        &imports,
+    );
     const output = output_aw.writer.buffered();
 
     try std.testing.expect(std.mem.indexOf(u8, output, "connect") == null);

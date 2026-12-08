@@ -87,6 +87,7 @@ fn emitBuiltin(
                 builtin,
                 types,
                 method,
+                &imports,
                 &custom_sections,
                 &active_templates,
                 binding_builtin,
@@ -119,7 +120,7 @@ fn emitBuiltin(
         try writer.writeAll(self_type);
         try writer.writeAll(") void {\n        ");
         try type_mapping.writeBindingBuiltinPath(writer, builtin.name);
-        try writer.writeAll(".deinit(@ptrCast(self), runtime.dispatcher());\n    }\n");
+        try writer.writeAll(".deinit(@ptrCast(self), dispatcher.default());\n    }\n");
     }
 
     for (active_templates.list(.builtin)) |template| {
@@ -291,7 +292,7 @@ fn writeMethod(
         first = false;
     }
     if (!first) try writer.writeAll(", ");
-    try writer.writeAll("runtime.dispatcher()");
+    try writer.writeAll("dispatcher.default()");
     first = false;
     for (method.arguments) |argument| {
         if (argument.default != null) continue;
@@ -323,6 +324,7 @@ fn writeVarargMethod(
     builtin: *const plan.Builtin,
     types: *const type_pool.TypePool,
     method: plan.Method,
+    imports: *ImportSet,
     custom_sections: *const custom_code.Sections,
     templates: *const template_mod.Set,
     binding_builtin: []const u8,
@@ -334,6 +336,7 @@ fn writeVarargMethod(
         .builtin_name = builtin.self_type,
         .binding_builtin = binding_builtin,
     }, 4)) return;
+    imports.variant_args = true;
 
     try docs.write(writer, arena, method.description, 4, "///");
     try writer.writeAll("    pub inline fn ");
@@ -358,10 +361,11 @@ fn writeVarargMethod(
     const resolved_return = types.resolved(method.returns.type_id);
     try writeResolvedType(writer, resolved_return, builtin.name, builtin.top_level);
     try writer.writeAll(" {\n");
-    try writer.writeAll("        var args: [vargs.len]bindings.builtins.Variant = undefined;\n");
-    try writer.writeAll("        inline for (vargs, 0..) |value, i| {\n");
-    try writer.writeAll("            if (@TypeOf(value) != builtins.Variant) @compileError(\"vargs: should only contain 'Variant' types.\");\n");
-    try writer.writeAll("            args[i] = value.toBinding();\n        }\n");
+    try writer.writeAll("        var encoded_vargs = variant_args.varArgs(vargs);\n");
+    try writer.writeAll("        defer encoded_vargs.deinit();\n\n");
+    try writer.writeAll("        var binding_vargs: [vargs.len]bindings.builtins.Variant = undefined;\n");
+    try writer.writeAll("        inline for (encoded_vargs.get(), 0..) |value, i| {\n");
+    try writer.writeAll("            binding_vargs[i] = value.toBinding();\n        }\n");
 
     if (resolved_return.ref.isVoid()) {
         try writer.writeAll("        ");
@@ -378,7 +382,7 @@ fn writeVarargMethod(
         first = false;
     }
     if (!first) try writer.writeAll(", ");
-    try writer.writeAll("runtime.dispatcher()");
+    try writer.writeAll("dispatcher.default()");
     first = false;
     for (method.arguments) |argument| {
         if (!first) try writer.writeAll(", ");
@@ -390,7 +394,7 @@ fn writeVarargMethod(
         );
     }
     if (!first) try writer.writeAll(", ");
-    try writer.writeAll("args);\n");
+    try writer.writeAll("binding_vargs);\n");
     if (!resolved_return.ref.isVoid()) {
         try writer.writeAll("        return ");
         try writeReturn(writer, resolved_return, "result", builtin.name, builtin.top_level);
@@ -479,7 +483,7 @@ fn writeConstructor(
     try type_mapping.writeBindingBuiltinPath(writer, builtin.name);
     try writer.writeAll(".");
     try names.writeRawIdent(writer, name);
-    try writer.writeAll("(runtime.dispatcher()");
+    try writer.writeAll("(dispatcher.default()");
     for (constructor.arguments) |argument| {
         try writer.writeAll(", ");
         try type_mapping.writeArg(
@@ -518,7 +522,7 @@ fn writeOperator(
     try type_mapping.writeBindingBuiltinPath(writer, builtin.name);
     try writer.writeAll(".");
     try names.writeRawIdent(writer, name);
-    try writer.writeAll("(@ptrCast(self), runtime.dispatcher()");
+    try writer.writeAll("(@ptrCast(self), dispatcher.default()");
     if (operator.right) |right| {
         switch (types.resolved(right.type_id).ref) {
             .class_ptr,
@@ -644,12 +648,13 @@ fn writeImports(
     options: Options,
 ) !void {
     try writer.print("const bindings = @import(\"{s}\");\n", .{options.bindings_module});
-    try writer.writeAll("const runtime = @import(\"../../runtime.zig\");\n");
+    try writer.writeAll("const dispatcher = @import(\"../../dispatcher.zig\");\n");
     try writer.writeAll("const builtins = @import(\"../builtins.zig\");\n");
     if (imports.classes) try writer.writeAll("const classes = @import(\"../../classes/classes.zig\");\n");
     if (imports.enums) try writer.writeAll("const enums = @import(\"../../enums.zig\");\n");
     if (imports.native) try writer.writeAll("const native = @import(\"../../native.zig\");\n");
     if (imports.std) try writer.writeAll("const std = @import(\"std\");\n");
+    if (imports.variant_args) try writer.writeAll("const variant_args = @import(\"../../variant_args.zig\");\n");
 }
 
 fn argName(arena: Allocator, name: []const u8, index: usize) ![]const u8 {
@@ -696,14 +701,14 @@ fn writePackedArrayAccessors(
     const index_code = try std.fmt.allocPrint(
         arena,
         "\npub inline fn index(self: *{s}, p_index: i64) *{s} {{\n" ++
-            "    return @ptrCast(@alignCast(runtime.dispatch(.{s}_operator_index, .{{ self, p_index }})));\n" ++
+            "    return @ptrCast(@alignCast(dispatcher.dispatch(.{s}_operator_index, .{{ self, p_index }})));\n" ++
             "}}\n",
         .{ class_name, element, snake },
     );
     const index_const_code = try std.fmt.allocPrint(
         arena,
         "\npub inline fn indexConst(self: *const {s}, p_index: i64) *const {s} {{\n" ++
-            "    return @ptrCast(@alignCast(runtime.dispatch(.{s}_operator_index_const, .{{ self, p_index }})));\n" ++
+            "    return @ptrCast(@alignCast(dispatcher.dispatch(.{s}_operator_index_const, .{{ self, p_index }})));\n" ++
             "}}\n",
         .{ class_name, element, snake },
     );
@@ -744,6 +749,8 @@ const ImportSet = struct {
     native: bool = false,
 
     std: bool = false,
+
+    variant_args: bool = false,
 };
 
 test "codegen builtin renderer compiles" {
@@ -763,7 +770,7 @@ test "builtin import lines follow the planned import facts" {
     try writeImports(&writer, &plain, options);
     try std.testing.expectEqualStrings(
         "const bindings = @import(\"bindings\");\n" ++
-            "const runtime = @import(\"../../runtime.zig\");\n" ++
+            "const dispatcher = @import(\"../../dispatcher.zig\");\n" ++
             "const builtins = @import(\"../builtins.zig\");\n",
         writer.buffered(),
     );
@@ -774,7 +781,7 @@ test "builtin import lines follow the planned import facts" {
     try writeImports(&typed_writer, &typed, options);
     try std.testing.expectEqualStrings(
         "const bindings = @import(\"bindings\");\n" ++
-            "const runtime = @import(\"../../runtime.zig\");\n" ++
+            "const dispatcher = @import(\"../../dispatcher.zig\");\n" ++
             "const builtins = @import(\"../builtins.zig\");\n" ++
             "const classes = @import(\"../../classes/classes.zig\");\n" ++
             "const enums = @import(\"../../enums.zig\");\n" ++
@@ -782,6 +789,71 @@ test "builtin import lines follow the planned import facts" {
             "const std = @import(\"std\");\n",
         typed_writer.buffered(),
     );
+
+    const vararg: ImportSet = .{ .variant_args = true };
+    var vararg_buffer: [1024]u8 = undefined;
+    var vararg_writer: Io.Writer = .fixed(&vararg_buffer);
+    try writeImports(&vararg_writer, &vararg, options);
+    try std.testing.expectEqualStrings(
+        "const bindings = @import(\"bindings\");\n" ++
+            "const dispatcher = @import(\"../../dispatcher.zig\");\n" ++
+            "const builtins = @import(\"../builtins.zig\");\n" ++
+            "const variant_args = @import(\"../../variant_args.zig\");\n",
+        vararg_writer.buffered(),
+    );
+}
+
+test "vararg builtin wrapper encodes through variant_args and bridges binding variants" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var types: type_pool.TypePool = .init(arena);
+
+    const void_id = try types.intern(.{ .ref = .void, .zig = "void" });
+    const method: plan.Method = .{
+        .name = "call",
+        .is_vararg = true,
+        .arguments = &.{},
+        .returns = .{ .type_id = void_id },
+        .has_options = false,
+    };
+    const builtin: plan.Builtin = .{
+        .name = "Callable",
+        .size = null,
+        .top_level = true,
+        .self_type = "Callable",
+    };
+    const custom_sections: custom_code.Sections = .{};
+    const templates: template_mod.Set = .{};
+
+    var imports: ImportSet = .{};
+    var aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer aw.deinit();
+    try writeVarargMethod(
+        &aw.writer,
+        arena,
+        &builtin,
+        &types,
+        method,
+        &imports,
+        &custom_sections,
+        &templates,
+        "builtins.Callable",
+    );
+
+    try std.testing.expectEqualStrings(
+        "    pub inline fn call(self: *Callable, vargs: anytype) void {\n" ++
+            "        var encoded_vargs = variant_args.varArgs(vargs);\n" ++
+            "        defer encoded_vargs.deinit();\n\n" ++
+            "        var binding_vargs: [vargs.len]bindings.builtins.Variant = undefined;\n" ++
+            "        inline for (encoded_vargs.get(), 0..) |value, i| {\n" ++
+            "            binding_vargs[i] = value.toBinding();\n" ++
+            "        }\n" ++
+            "        bindings.builtins.Callable.call(@ptrCast(self), dispatcher.default(), binding_vargs);\n" ++
+            "    }\n",
+        aw.writer.buffered(),
+    );
+    try std.testing.expect(imports.variant_args);
 }
 
 test "builtin custom code std use is detected" {
@@ -816,11 +888,11 @@ test "packed array accessors render the former custom overlays exactly" {
     try std.testing.expectEqualStrings(
         "\n" ++
             "    pub inline fn index(self: *PackedByteArray, p_index: i64) *u8 {\n" ++
-            "        return @ptrCast(@alignCast(runtime.dispatch(.packed_byte_array_operator_index, .{ self, p_index })));\n" ++
+            "        return @ptrCast(@alignCast(dispatcher.dispatch(.packed_byte_array_operator_index, .{ self, p_index })));\n" ++
             "    }\n" ++
             "\n" ++
             "    pub inline fn indexConst(self: *const PackedByteArray, p_index: i64) *const u8 {\n" ++
-            "        return @ptrCast(@alignCast(runtime.dispatch(.packed_byte_array_operator_index_const, .{ self, p_index })));\n" ++
+            "        return @ptrCast(@alignCast(dispatcher.dispatch(.packed_byte_array_operator_index_const, .{ self, p_index })));\n" ++
             "    }\n" ++
             "\n" ++
             "    /// Mutable view (forces a COW detach).\n" ++

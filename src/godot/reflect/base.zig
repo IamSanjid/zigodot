@@ -62,19 +62,33 @@ pub fn findBaseFieldFor(comptime T: type, comptime B: type) ?BaseField {
 /// when `T` has no such field.
 ///
 /// The returned pointer is borrowed from `instance`; nothing is copied and no
-/// ownership changes.
-pub fn basePointer(comptime T: type, comptime B: type, instance: *const T) ?*B {
+/// ownership changes. The marker must expose the mutable `get` accessor, so a
+/// `*const T` view cannot reach the mutable parent; use `basePointerConst` for
+/// the read-only view of the same field.
+pub fn basePointer(comptime T: type, comptime B: type, instance: *T) ?*B {
     const field = (comptime findBaseFieldFor(T, B)) orelse return null;
-    return @field(instance.*, field.name).get();
+    return @field(instance, field.name).get();
 }
 
-/// True when `FieldType` is a struct with the structural shape of a base marker:
-/// a normal struct declaring `BaseFor` (a type), `get` and `set` functions.
+/// Read-only view of `basePointer`: the const mirror of the same marker field.
+///
+/// The returned pointer aliases `instance`; nothing is copied and no ownership
+/// changes.
+pub fn basePointerConst(comptime T: type, comptime B: type, instance: *const T) ?*const B {
+    const field = (comptime findBaseFieldFor(T, B)) orelse return null;
+    return @field(instance, field.name).getConst();
+}
+
+/// True when `FieldType` has the structural shape of a base marker: a normal
+/// struct declaring `BaseFor` (a type), the mutable `get`/`set` pair, and the
+/// const `getConst`.
 fn isBaseMarker(comptime FieldType: type) bool {
     if (!meta.isNormalStruct(FieldType)) return false;
     if (!@hasDecl(FieldType, "BaseFor")) return false;
     if (@TypeOf(FieldType.BaseFor) != type) return false;
-    return isFunctionDecl(FieldType, "get") and isFunctionDecl(FieldType, "set");
+    return isFunctionDecl(FieldType, "get") and
+        isFunctionDecl(FieldType, "getConst") and
+        isFunctionDecl(FieldType, "set");
 }
 
 /// True when `T` declares `name` as a function.

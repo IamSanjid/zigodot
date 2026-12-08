@@ -2,7 +2,7 @@
 
 This repository is a template Godot GDExtension project written in Zig. It
 combines generated GDExtension bindings and dispatch wrappers with a small
-hand-written runtime layer.
+hand-written layer.
 
 The template is a starting point. Projects clone or fork it and own the whole
 tree. Generated code and hand-written policy stay separate, annotations are
@@ -13,7 +13,7 @@ pooling, or instance-creation strategy is forced.
 
 Three kinds of files live here:
 
-- Durable support code: the hand-written runtime and its tests, generator,
+- Durable support code: the hand-written layer and its tests, generator,
   build helpers, and reference docs. Users should be able to keep these
   unchanged while they write their game.
 - Example scaffold: `src/entrypoint.zig`, `src/example/`, the generated
@@ -30,8 +30,8 @@ the root project files but no `.gdextension`: a copy's `build.zig`
 calls `addBundle` to render the descriptor and attaches the returned step to
 the install step; the bundle root is Zig's standard `--prefix`.
 
-Users can keep the full runtime, use the runtime without `Registry`, or use only
-the raw bindings layer ([docs/more/bindings-only.md](docs/more/bindings-only.md)).
+Users can keep the full hand-written layer, use it without `Registry`, or use
+only the raw bindings layer ([docs/more/bindings-only.md](docs/more/bindings-only.md)).
 
 ## Goals
 
@@ -54,14 +54,17 @@ hand-written `ownership.zig` for typed constructors and `Ref`-typed results (its
 `annotations/conversion.zig` marker import is the only path to annotations),
 `construct.zig` for the shared class-level `construct` alias, `enums.zig` for
 engine enum types, and the hand-written `signal.zig` for shared `Signal`
-descriptors (marker identity, typed emit, and connect policy stay external); the
-generated `Callable` may alias the internal hand-written `callable.zig`
-(alias-only, deliberate file-level cycle), and `godot.zig` is a facade only.
+descriptors and the instance-bound `signal` method (marker identity, typed emit,
+and connect policy stay external); the generated `Callable` may alias the
+internal hand-written `callable.zig` (alias-only, deliberate file-level cycle),
+generated vararg wrappers may import the hand-written `variant_args.zig` (which
+encodes their arguments and releases owned copies after the synchronous binding
+call), and `godot.zig` is a facade only.
 
 ## Ownership invariant
 
 The handle model is stated once in [docs/more/ownership.md](docs/more/ownership.md). The
-runtime rules that shape this code:
+rules that shape this code:
 
 - `Ref(T)` is the shared `RefCounted` handle (`empty`, `init`, `clone`, `take`,
   `get`, `isNull`, `deinit`); `Owned(T)` is exclusive manual ownership for
@@ -106,6 +109,9 @@ runtime rules that shape this code:
   no view, so declare the borrowed raw pointer and wrap it with `Ref.init` inside
   the implementation. A typed container wrapper's view is accepted and must not
   be stored or deinitialized.
+- Signal emit and connect require a mutable `*T` owner: both change engine object
+  state, and the engine base is resolved through the const-correct
+  `reflect.engineBasePointer` chain, so a `*const T` receiver is a compile error.
 - Signal emit borrows a call-scoped `Variant` view for inline/plain values,
   managed inline builtins, `Variant`, and object pointers, `RefCounted` included;
   borrowed object views pin no reference, so the Zig caller must keep its own
@@ -123,8 +129,10 @@ src/entrypoint.zig        example extension entry point; replace this
 src/example/              example extension classes
 src/example.runtime.gen.zig  generated runtime class namespace (ignored)
 src/example.editor.gen.zig   generated editor class namespace (ignored)
-src/godot/                hand-written runtime plus generated subtrees
-  runtime.zig             process-wide dispatcher/registry state and lifecycle
+src/godot/                hand-written layer plus generated subtrees
+  dispatcher.zig          process-wide default dispatcher: Default, default(), dispatch()
+  lifecycle.zig           registry state and engine class-registration callbacks
+  log.zig                 richLogFn for std_options
   godot.zig               public facade imported as `godot`
   abi.zig                 dependency-free canonical scalar/builtin ptrcall slot layout
   ptrcall.zig             internal direct ptrcall object-slot rules (RefCounted reference slots, extension base/instance)
@@ -134,8 +142,9 @@ src/godot/                hand-written runtime plus generated subtrees
   conversion.zig          declared-type facts/queries and crossing operations: support, engine/Variant type, class name, capability hooks (to_engine/take_to_engine/from_engine/from_borrowed/cleanup), decode intents, copy vs transfer encoding, and release; only its read-only queries are exported as godot.conversion
   collections.zig         typed Array/Dictionary builtin handles (borrowed views in calls, owning storage/results); declared conversion types
   callable.zig            internal Callable implementation (heap closures and member methods; aliased by the generated builtin)
-  signal.zig              shared signal core: the unified Signal descriptor, typed emit, typed connect forms, and the erased Connection handle
+  signal.zig              shared signal core: unified Signal descriptor, typed emit/connect, erased Connection, and the instance-bound signal handle (godot.signal)
   call.zig                internal engine call adapters: call-argument surface checks (method/callable diagnostics), argument ownership/slot facts, Variant call_func skeleton, method ptrcall orchestration
+  variant_args.zig        vararg argument encoding for generated vararg wrappers (varArgs encoding and owned-entry release)
   reflect/                type, hierarchy, object, and function helpers
     reflect.zig
     hierarchy.zig
@@ -192,6 +201,7 @@ src/godot/                hand-written runtime plus generated subtrees
     classes.zig           generated bindings/codegen analysis
     collections.zig       typed container wrappers, conversion, and hints (compile-only)
     conversion.zig        declared-type conversion contract, public query facade, and compile-only coverage
+    variant_args.zig      vararg argument encoding contract and compile-only coverage
     ptrcall.zig           direct ptrcall slot rules (compile-only)
     ownership.zig         Ref/Owned handles, retain/release primitives, and compile-only contracts
     annotations/          tests mirroring the annotation modules
@@ -269,7 +279,7 @@ Property registration, virtual callbacks, signal registration/emit, method
 validation/registration/adapters, the typed container wrappers, and callable
 handler/method arguments and results use it. The facade exposes only its read-only queries
 as `godot.conversion`; the checks, decode/encode entry points, release path, and
-marker internals stay internal, and normal runtime tests import the module
+marker internals stay internal, and normal hand-written tests import the module
 relatively. Call-argument policy is not here: the call adapters in `call.zig`
 own the method/callable argument checks and diagnostics.
 `collections.zig` is the typed container module: `Array(T)` and
@@ -323,7 +333,11 @@ non-generic `plain`/`reference` union with private metadata and a `released`
 gate on `reference`; public `disconnect`/`deinit`/`detach`/`callable`/
 `signalName`/`ownerId`/`isConnected`), with the connect flag policy and the one
 `Signal(signal_name, signal_args)` descriptor that both `annotations.Signal`
-and codegen-generated engine-class descriptors instantiate.
+and codegen-generated engine-class descriptors instantiate. The same module owns
+the instance-bound handle: `signal(owner, .Sig)` returns `SignalInstance(T, sig)`,
+the descriptor's emit and connect forms with the owner bound. It is facade-exported
+as `godot.signal`, and generated class files expose it as a `signal` method that
+calls `signal_mod.signal(self, .Sig)`.
 `annotations/signal.zig` re-exports the descriptor and `Connection` and keeps
 discovery (`findSignals`). Generated engine signals are not registered by
 discovery (it only scans extension classes); Godot registers and emits its own.
@@ -343,7 +357,7 @@ object. `Ref` is a declared conversion type whose marker declares
 for unparented objects that nothing else owns. `Class.construct()`/`constructLegacy()`
 return the typed handle; raw object pointers are borrowed. The module imports
 `reflect` and codegen `classes`, plus `annotations/conversion.zig` only for the
-`Ref` conversion marker; it has no `runtime.zig` or `registration` dependency.
+`Ref` conversion marker; it has no `dispatcher.zig` or `registration` dependency.
 The contract is in [docs/more/ownership.md](docs/more/ownership.md).
 `construct.zig` is the typed construction entry point shared by generated
 classes and extension classes: `construct(T)` builds through
@@ -353,7 +367,7 @@ returns the typed handle (`Ref` for `RefCounted`, `Owned` otherwise);
 is the zero-argument function form used as the class-level
 `pub const construct` alias by generated classes and `godot.annotations.Construct`.
 The facade exports `godot.construct`; `constructRaw` stays internal. It imports
-codegen `builtins`/`classes`, `ownership.zig`, `reflect`, and `runtime.zig`.
+codegen `builtins`/`classes`, `ownership.zig`, `reflect`, and `dispatcher.zig`.
 The underlying Variant declared-type operations
 stay on `Variant`: `initDeclared`/`asDeclared` for values and `typeFor` for the
 Variant type. The borrowed form is `Variant.borrow`/`canBorrow`, returning a non-owning
@@ -413,10 +427,11 @@ initialization callbacks.
 The exported symbol must match the descriptor's `entry_symbol`, which
 `build/godot.zig`'s `addBundle` renders into the installed `.gdextension`.
 
-`godot.init` initializes the dispatcher, creates the process-wide `Registry`
-arena, sets the minimum initialization level from the build option, and installs
-the initialize/deinitialize callbacks. `godot.registry()` is valid only after
-`godot.init`.
+`godot.init` is the process bootstrap: it initializes the default dispatcher
+(`dispatcher.initializeDefault`), creates the process-wide `Registry` arena
+(`lifecycle.initializeRegistry`), sets the minimum initialization level from the
+build option, and installs the lifecycle initialize/deinitialize callbacks.
+`godot.registry()` is valid only after `godot.init`.
 
 ## Generated class namespaces
 
@@ -426,7 +441,7 @@ Two example scans write the modules that `src/entrypoint.zig` imports:
 - Editor scan: `src/example.editor.gen.zig`, for editor-only helper classes and
   editor plugins.
 
-`src/entrypoint.zig` registers the runtime module through `addClasses`, the
+`src/entrypoint.zig` registers the runtime-class module through `addClasses`, the
 editor helpers through `addEditorClasses`, and the editor plugin through
 `addEditorPluginClasses`. Both modules are gitignored build artifacts. Patterns,
 ignores, naming, and group registration are in
@@ -442,9 +457,12 @@ godot.dispatch(.get_godot_version2, .{&version});
 godot.engine_allocator
 godot.registry()
 godot.construct(T)                // typed Ref/Owned construction, post-initialize sent
+godot.signal(owner, .SignalName)  // instance-bound handle; emit/connect omit the owner
 
-godot.runtime.dispatcher()
-godot.runtime.richLogFn
+godot.dispatcher.default()        // process-wide dispatcher behind godot.dispatch
+godot.log.richLogFn               // std_options.logFn
+godot.log.print/printRich/printErr/printVerbose  // formatted engine-console lines
+godot.variant_args.toVariantBorrowed(value)      // borrowed Variant view for utility.general.print*
 
 godot.bindings                    // generated bindings module
 godot.naming
@@ -481,7 +499,7 @@ godot.conversion.canReleaseValue(T)
 godot.conversion.supportsCallScoped(T)
 // No decode/encode/check/release conversion API; ptrcall object-slot rules stay
 // internal. Normal tests import conversion.zig/ptrcall.zig relatively inside
-// the runtime module; the live fixture uses the public facade.
+// the hand-written test module; the live fixture uses the public facade.
 
 godot.collections.Array(T)
 godot.collections.Array(T).Element
@@ -596,7 +614,7 @@ godot.annotations.findConstants(T)
 godot.annotations.ConstantEntry
 godot.annotations.constants.typeHint(T)
 
-// Generated engine signals are the same Signal descriptor: marker identity, typed emit, typed connect.
+// Generated engine signals are the same Signal descriptor plus the shared instance-bound signal method.
 godot.classes.core.Node.Renamed.connect(owner, callable, connect_options)
 godot.classes.core.Node.Renamed.connectOwned(owner, callable, connect_options)
 godot.classes.core.Node.Renamed.connectClosure(owner, allocator, closure_options, connect_options)
@@ -604,6 +622,7 @@ godot.classes.core.Node.Renamed.connectMemberFunction(owner, allocator, target, 
 godot.classes.core.Node.Renamed.connectMemberFunctionWithObject(owner, allocator, target, method, object, callable_options, connect_options)
 godot.classes.core.Node.Renamed.emit(owner, values)
 godot.classes.core.Node.Renamed.ConnectOptions
+godot.classes.core.Node.signal(self, .Renamed)  // instance-bound handle
 
 godot.registration.Registry
 godot.Registry
@@ -668,10 +687,10 @@ collects helpers in `Registry.editor_classes` (registered without a plugin
 call) and `addEditorPluginClasses` collects plugins in
 `Registry.editor_plugin_classes` (registered and added with
 `editor_add_plugin`); ordinary classes stay in `classes`.
-`godot.initialize` registers both lists only when the uncached
+`godot.lifecycle.initialize` registers both lists only when the uncached
 `Engine.is_editor_hint` check says the process is an editor, because a
 tools-enabled binary raises the `.editor` level even in a game run.
-`godot.deinitialize` dispatches `editor_remove_plugin` before unregistering each
+`godot.lifecycle.deinitialize` dispatches `editor_remove_plugin` before unregistering each
 plugin class, then unregisters the helper classes. The example plugin
 (`TestEditorPlugin`) installs the `TestEditorDock` `Control` and the
 `TestInspectorPlugin` `EditorInspectorPlugin` helper in `_enter_tree` and
@@ -697,7 +716,7 @@ After the class itself, `Registry`'s per-class `post_registration_callback`
 registers the class's integer constants (`Constants` markers), `Signal`
 declarations, `Method`/`Methods` entries, generated property accessors, and
 static property/group entries; it is null when the class declares none. That
-callback is invoked by `godot.initialize`, never passed to the engine.
+callback is invoked by `godot.lifecycle.initialize`, never passed to the engine.
 The order is fixed: constants, signals, methods, property accessors, groups and
 properties ([docs/more/classdb.md](docs/more/classdb.md#registration-pipeline)). Signal
 and method
@@ -788,7 +807,7 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
 - Bindgen owns `src/godot/bindings` but never generates or overwrites the
   hand-written `bindings.zig`, `lazy.zig`, or `tests.zig` in that root. Codegen
   writes only its generated subtrees under `src/godot`; it never writes
-  `godot.zig`, `runtime.zig`, or other hand-written files.
+  `godot.zig`, `dispatcher.zig`, `lifecycle.zig`, or other hand-written files.
 - The build helpers are host-side project code: `build/godot.zig` owns the
   reusable `addBundle` (dynamic library install plus descriptor rendering and
   installation from `build/templates/.gdextension`) and `addRun` helpers, and
@@ -809,24 +828,31 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   generated `bindings/singletons.zig` aliases `lazy.Singleton`, and the
   high-level `godot.singletons.*` accessors delegate to the same cache instead of
   keeping a second global.
-- Generated dispatch code imports `runtime.zig`, never the `godot.zig` facade;
-  generated class files also import the hand-written `ownership.zig` for typed
+- Generated dispatch code imports `dispatcher.zig` and `reflect/reflect.zig`,
+  never the `godot.zig` facade; generated class files also import the
+  hand-written `ownership.zig` for typed
   constructors and `Ref`-typed engine results, `construct.zig` for the shared
   class-level `construct` alias, `enums.zig` for engine enum types, and
-  `signal.zig` for the shared `Signal` descriptors (the generated side carries
-  only the engine name and resolved argument declarations; marker identity and
-  typed emit come from the core). The generated `Callable` builtin additionally imports the internal
+  `signal.zig` for the shared `Signal` descriptors and the instance-bound
+  `signal` method the generated classes expose as `signal_mod.signal(self, .Sig)`
+  (the generated descriptors carry only the engine name and resolved argument
+  declarations; marker identity and typed emit come from the core). Generated
+  vararg wrappers import the hand-written `variant_args.zig`, encode supported
+  Zig values through `variant_args.varArgs`, bridge each encoded entry to
+  `bindings.builtins.Variant`, and release owned copies after the synchronous
+  binding call. The generated `Callable` builtin additionally imports the internal
   hand-written `callable.zig` for its five alias-only
   declarations; this is the one generated-builtin policy edge and a deliberate
   file-level cycle (generated builtins -> `callable.zig` -> builtins aggregate ->
   generated builtins). Generated output carries aliases and descriptor data
   only, never policy.
-- Codegen does not generate `godot.zig` or `runtime.zig`.
-- Hand-written runtime unit tests live under `src/godot/tests/`;
+- Codegen does not generate `godot.zig`, `dispatcher.zig`, `lifecycle.zig`, or
+  any other hand-written file.
+- Hand-written unit tests live under `src/godot/tests/`;
   `src/godot/tests.zig` is the root that `zig build test-godot` builds and runs,
-  importing `tests/all.zig`. Normal tests are compiled in the runtime module and
-  use relative imports for both the facade and implementation modules; they do
-  not import the `godot` module. `src/godot/tests/live/` is a separate
+  importing `tests/all.zig`. Normal tests are compiled in the hand-written test
+  module and use relative imports for both the facade and implementation
+  modules; they do not import the `godot` module. `src/godot/tests/live/` is a separate
   dynamic-library source tree for `test-godot-live`, uses the public `godot`
   module, and is not imported by the test root.
 - The bindings module is a separate Zig module, so its hand-written tests have
@@ -891,7 +917,7 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   `.set`/`.deinit` modes, and generated engine-method returns use the handles
   instead of carrying their own reference-count policy. It imports `reflect` and
   codegen `classes`, plus `annotations/conversion.zig` only for the `Ref`
-  conversion marker (a deliberate one-way dependency); no `runtime.zig` or
+  conversion marker (a deliberate one-way dependency); no `dispatcher.zig` or
   `registration` import. The codegen <-> ownership cycle is intentional; see
   [docs/more/architecture.md](docs/more/architecture.md#dependency-direction).
 - `conversion.zig` is the conversion layer for properties, signals, virtuals,
@@ -957,7 +983,7 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   `is_abstract = false`, require the `.editor` level, and reject other levels
   with `InvalidEditorClassRegistrationLevel`/
   `InvalidEditorPluginRegistrationLevel`; the plugin form also requires
-  `is_exposed = true` and an `EditorPlugin` parent. The runtime
+  `is_exposed = true` and an `EditorPlugin` parent. `lifecycle.zig`
   registers/unregisters them only in the editor, dispatches
   `editor_remove_plugin` before unregistering a plugin, and removes handled
   entries while deinitializing. The uncached `Engine.is_editor_hint` check keeps
@@ -993,9 +1019,10 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   for the closure options struct and member object path), and the erased
   `Connection` handle. Connect and emit use the generated static `StringName` cache, and the
   shared `openConnection` owns the `persist` hint warning policy. Codegen emits
-  the same unified `signal.Signal` descriptors and imports the hand-written
-  core, so generated descriptors carry marker identity and typed emit while
-  generated output stays policy-free and discovery does not register them.
+  the same unified `Signal` descriptors (`signal_mod.Signal`) plus the shared
+  instance-bound `signal` method, and imports the hand-written core, so
+  generated descriptors carry marker identity and typed emit while generated
+  output stays policy-free and discovery does not register them.
   Canonical: [docs/more/signals.md#connect](docs/more/signals.md#connect),
   [docs/more/signals.md#connection](docs/more/signals.md#connection). Methods are
   implemented end to end:
@@ -1031,7 +1058,7 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
 
 1. [docs/more/build.md](docs/more/build.md) - build steps, options, the split live Godot tests,
    generated output, and the `zig build template` step.
-2. [docs/more/bindings-only.md](docs/more/bindings-only.md) - raw bindings without the runtime layer.
+2. [docs/more/bindings-only.md](docs/more/bindings-only.md) - raw bindings without the hand-written layer.
 3. [docs/more/architecture.md](docs/more/architecture.md) - layer boundaries and file ownership.
 4. [docs/more/reflect.md](docs/more/reflect.md) - reflection helpers and field defaults.
 5. [docs/more/registration.md](docs/more/registration.md) - class registration, options, lifecycle.
@@ -1043,7 +1070,7 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
 10. [docs/more/conversion.md](docs/more/conversion.md) - the declared-type conversion model: direct support, `Conversion` capability hooks (`.to_engine`, `.take_to_engine`, `.from_engine`, `.from_borrowed`, `.cleanup`), borrowed engine forms, decode intents, copy vs transfer encoding, Variant vs ptrcall consequences, containers, and the read-only `godot.conversion` queries.
 11. [docs/more/collections.md](docs/more/collections.md) - typed `Array(T)`/`Dictionary(K, V)` builtin handles, their declared conversion type, view vs owning intents, engine typing metadata, and ownership.
 12. [docs/more/properties.md](docs/more/properties.md) - `Property` fields backed by static ClassDB registration, generated accessors, indexed properties, `PropertyGroups` sections with prefixes/depths, labeled enum/bitfield and type-derived/container hints, inspector revert values, usage flags, explicit ownership modes, and lifetime cleanup.
-13. [docs/more/signals.md](docs/more/signals.md) - signal declarations, registration, typed emit, argument conversion, typed connect for hand-written markers and generated engine signals, and the erased `Connection` handle.
+13. [docs/more/signals.md](docs/more/signals.md) - signal declarations, registration, typed emit, instance-bound `godot.signal` handles, argument conversion, typed connect for hand-written markers and generated engine signals, and the erased `Connection` handle.
 14. [docs/more/callables.md](docs/more/callables.md) - generated `Callable` constructors for heap closures and member-method targets, handler/result/identity/ownership rules, object targets, validity, options, and hot reload.
 15. [docs/more/classdb.md](docs/more/classdb.md) - class-level ClassDB surfaces, static property backend decision and registration pipeline, canonical method result-ownership policy, constants/labels/property-group/revert decisions, and class modes.
 16. [docs/more/style.md](docs/more/style.md) - naming, bottom imports, formatting, test placement, and established exceptions.

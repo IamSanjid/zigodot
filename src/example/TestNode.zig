@@ -125,20 +125,24 @@ pub fn onDeinit(self: *@This(), allocator: std.mem.Allocator) void {
     godot.annotations.deinitPropertyFields(@This(), self);
 }
 
-pub fn _ready(self: *const @This()) void {
+pub fn _ready(self: *@This()) void {
     std.log.debug(
         "_ready: self {*}, answer {}, child_node {*}",
         .{ self, self.answer.get(), self.the_child.get() },
     );
     _ = TestNode.HealthChanged.emit(self, .{ self.health.get(), self });
     _ = TestNode.Pinged.emit(self, .{});
+
+    std.log.debug("_ready: label: {any}, {}, {}", .{
+        self.label.getPtrConst(),
+        godot.builtins.String.fromComptimeLatin1("Something1"),
+        godot.builtins.Vector2{ .x = 420, .y = 69 },
+    });
+    var something = godot.builtins.String.fromLatin1("Something2");
+    defer something.deinit();
     godot.utility.general.print(
-        godot.builtins.Variant.borrow(godot.builtins.String, self.label.getPtrConst()).get(),
-        .{},
-    );
-    godot.utility.general.print(
-        godot.builtins.Variant.borrow(godot.builtins.String, self.the_name.getPtrConst()).get(),
-        .{},
+        godot.variant_args.toVariantBorrowed(self.the_name.getPtrConst()),
+        .{ &something, godot.builtins.Vector2{ .x = 69, .y = 420 } },
     );
     // Defensive: auto OnReady already resolved this on post-enter-tree.
     if (self.child_node.value == null) return;

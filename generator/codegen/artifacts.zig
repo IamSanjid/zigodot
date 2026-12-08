@@ -55,7 +55,7 @@ pub fn generateSingletons(
     }
 
     try writer.print("const bindings = @import(\"{s}\");\n", .{options.bindings_module});
-    try writer.writeAll("const runtime = @import(\"runtime.zig\");\n");
+    try writer.writeAll("const dispatcher = @import(\"dispatcher.zig\");\n");
     try writer.writeAll("const classes = @import(\"classes/classes.zig\");\n");
 }
 
@@ -69,7 +69,7 @@ fn writeSingletonAccessor(
     try writer.writeAll(singleton.class_path);
     try writer.writeAll(" {\n        return @ptrCast(bindings.singletons.");
     try names.writeRawIdent(writer, singleton.name);
-    try writer.writeAll(".get(runtime.dispatcher()));\n    }\n};\n\n");
+    try writer.writeAll(".get(dispatcher.default()));\n    }\n};\n\n");
 }
 
 fn writeConstants(arena: Allocator, io: Io, constants: []const plan.GlobalConstant, options: Options) !void {
@@ -135,7 +135,7 @@ test "singleton accessors delegate to the bindings lazy cache" {
     try std.testing.expectEqualStrings(
         "pub const Engine = struct {\n" ++
             "    pub inline fn get() *classes.core.Engine {\n" ++
-            "        return @ptrCast(bindings.singletons.Engine.get(runtime.dispatcher()));\n" ++
+            "        return @ptrCast(bindings.singletons.Engine.get(dispatcher.default()));\n" ++
             "    }\n" ++
             "};\n\n",
         core_aw.writer.buffered(),
@@ -151,7 +151,7 @@ test "singleton accessors delegate to the bindings lazy cache" {
     try std.testing.expectEqualStrings(
         "pub const Performance = struct {\n" ++
             "    pub inline fn get() *classes.Performance {\n" ++
-            "        return @ptrCast(bindings.singletons.Performance.get(runtime.dispatcher()));\n" ++
+            "        return @ptrCast(bindings.singletons.Performance.get(dispatcher.default()));\n" ++
             "    }\n" ++
             "};\n\n",
         root_aw.writer.buffered(),

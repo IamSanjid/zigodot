@@ -611,6 +611,29 @@ test "planned artifact sets cover the generated trees exactly" {
     }
 }
 
+test "generated codegen tree never imports the retired runtime module" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const io = std.testing.io;
+
+    if (!try anyOwnedUnitExists(arena, io, codegen_root, &codegen_output.owned_subtrees, &codegen_output.owned_files)) {
+        return;
+    }
+
+    const generated = try collectOwnedTree(
+        arena,
+        io,
+        codegen_root,
+        &codegen_output.owned_subtrees,
+        &codegen_output.owned_files,
+    );
+    for (generated) |path| {
+        const contents = try readFileAt(arena, io, codegen_root, path);
+        try std.testing.expect(std.mem.indexOf(u8, contents, "runtime.zig") == null);
+    }
+}
+
 fn anyOwnedUnitExists(
     arena: std.mem.Allocator,
     io: Io,

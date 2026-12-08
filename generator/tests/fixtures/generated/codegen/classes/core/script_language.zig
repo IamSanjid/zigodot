@@ -24,6 +24,8 @@ pub const ScriptLanguage = opaque {
     /// Inherited from Object.PropertyListChanged.
     pub const PropertyListChanged = Extends.PropertyListChanged;
 
+    pub const signal = signal_mod.signal;
+
     /// Inherited from Object.getClass.
     pub inline fn getClass(self: *const ScriptLanguage) builtins.String {
         return Object.getClass(@ptrCast(self));
@@ -285,14 +287,14 @@ pub const ScriptLanguage = opaque {
     /// instance binding used by `asInstance`. Engine dispatch can reach the instance
     /// once this returns; initialize field defaults and the `Base` marker first.
     pub fn attachInstance(self: *ScriptLanguage, comptime T: type, instance: *T) void {
-        comptime if (!runtime.reflect.inheritsFrom(T, ScriptLanguage)) {
+        comptime if (!reflect.inheritsFrom(T, ScriptLanguage)) {
             @compileError("T must extend ScriptLanguage or any of its derived classes, by declaring an `Extends` alias to the base class.");
         };
 
         const token = comptime typeToken(T);
-        const class_name: builtins.StringName = .fromComptimeLatin1(runtime.reflect.className(T));
-        runtime.dispatch(.object_set_instance, .{ self, &class_name, instance });
-        runtime.dispatch(.object_set_instance_binding, .{ self, token, instance, &struct {
+        const class_name: builtins.StringName = .fromComptimeLatin1(reflect.className(T));
+        dispatcher.dispatch(.object_set_instance, .{ self, &class_name, instance });
+        dispatcher.dispatch(.object_set_instance_binding, .{ self, token, instance, &struct {
             const callbacks: bindings.interface.InstanceBindingCallbacks = .{
                 .create_callback = noop_create_callback,
                 .free_callback = noop_free_callback,
@@ -317,40 +319,40 @@ pub const ScriptLanguage = opaque {
     /// another instance is attached. Detach only immediately before destroying or
     /// reattaching the instance.
     pub fn detachInstance(self: *ScriptLanguage, comptime T: type) void {
-        comptime if (!runtime.reflect.inheritsFrom(T, ScriptLanguage)) {
+        comptime if (!reflect.inheritsFrom(T, ScriptLanguage)) {
             @compileError("T must extend ScriptLanguage or any of its derived classes, by declaring an `Extends` alias to the base class.");
         };
 
         const token = comptime typeToken(T);
-        const class_name: builtins.StringName = .fromComptimeLatin1(runtime.reflect.className(T));
-        runtime.dispatch(.object_set_instance, .{ self, &class_name, @as(bindings.interface.ClassInstancePtr, null) });
-        runtime.dispatch(.object_free_instance_binding, .{ self, token });
+        const class_name: builtins.StringName = .fromComptimeLatin1(reflect.className(T));
+        dispatcher.dispatch(.object_set_instance, .{ self, &class_name, @as(bindings.interface.ClassInstancePtr, null) });
+        dispatcher.dispatch(.object_free_instance_binding, .{ self, token });
     }
 
 
     /// Returns the attached instance of extension class T, or null when none is
     /// attached.
     pub fn asInstance(self: *ScriptLanguage, comptime T: type) ?*T {
-        comptime if (!runtime.reflect.inheritsFrom(T, ScriptLanguage)) {
+        comptime if (!reflect.inheritsFrom(T, ScriptLanguage)) {
             @compileError("T must extend ScriptLanguage or any of its derived classes, by declaring an `Extends` alias to the base class.");
         };
-        comptime if (!runtime.reflect.isNormalStruct(T)) {
+        comptime if (!reflect.isNormalStruct(T)) {
             @compileError("T must be an extension class struct, found: " ++ @typeName(T));
         };
 
         const token = comptime typeToken(T);
-        const instance = runtime.dispatch(.object_get_instance_binding, .{self, token, null}) orelse return null;
+        const instance = dispatcher.dispatch(.object_get_instance_binding, .{self, token, null}) orelse return null;
         return @ptrCast(@alignCast(instance));
     }
 
 
     pub inline fn upcast(self: *ScriptLanguage, comptime T: type) *T {
-        if (!comptime runtime.reflect.inheritsFrom(ScriptLanguage, T)) @compileError("ScriptLanguage doesn't extend " ++ @typeName(T));
+        if (!comptime reflect.inheritsFrom(ScriptLanguage, T)) @compileError("ScriptLanguage doesn't extend " ++ @typeName(T));
         return @ptrCast(self);
     }
 
     pub inline fn downcast(self: *ScriptLanguage, comptime T: type) ?*T {
-        return if (self.isClass(builtins.StringName.fromComptimeLatin1(runtime.reflect.className(T)))) @ptrCast(self) else null;
+        return if (self.isClass(builtins.StringName.fromComptimeLatin1(reflect.className(T)))) @ptrCast(self) else null;
     }
 
     pub const MemberFunctions = struct {
@@ -409,7 +411,9 @@ pub const ScriptLanguage = opaque {
 };
 
 const bindings = @import("bindings");
-const runtime = @import("../../runtime.zig");
+const dispatcher = @import("../../dispatcher.zig");
+const reflect = @import("../../reflect/reflect.zig");
 const builtins = @import("../../builtins/builtins.zig");
+const signal_mod = @import("../../signal.zig");
 const enums = @import("../../enums.zig");
 const Object = @import("object.zig").Object;

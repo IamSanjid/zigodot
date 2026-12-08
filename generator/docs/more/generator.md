@@ -310,9 +310,9 @@ bindgen and `src/godot` for codegen.
 ## Shared naming
 
 [src/godot/naming.zig](../../../src/godot/naming.zig) is the single naming policy
-for generator output and runtime reflection: `naming.zig` preserves generated
-bindgen/codegen spelling, and `naming.godot` covers engine-facing method,
-property, signal, constant and enum-variant names. Godot enum values are
+for generator output and hand-written reflection: `naming.zig` preserves
+generated bindgen/codegen spelling, and `naming.godot` covers engine-facing
+method, property, signal, constant and enum-variant names. Godot enum values are
 ALL_CAPS engine constants; generated Zig enum variants stay snake_case. Generated
 classes and builtins declare `GodotClassName`, which `StringName.fromType` uses
 exactly and falls back to the short Zig type name only when it is absent.
@@ -334,8 +334,10 @@ naming policy evolve without touching every emitter.
   `tests.zig` test root.
 - Codegen never overwrites `src/godot/bindings` or hand-written builtins.
 - Codegen never generates `builtins/builtins.zig` for now.
-- Generated dispatch code imports the hand-written `runtime.zig` as `runtime`
-  (for `dispatcher()`, `dispatch()`, and `reflect`), never the `godot.zig` facade.
+- Generated dispatch code imports the hand-written `dispatcher.zig` as
+  `dispatcher` and `reflect/reflect.zig` as `reflect` (for `default()`,
+  `dispatch()`, `inheritsFrom`, and `className`), never the `godot.zig` facade
+  or `lifecycle.zig`.
 - Generated binding files resolve every engine entry point through the
   hand-written `bindings/lazy.zig` and declare no mutable entry-point caches:
   `lazy.MethodBind` for class methods, `lazy.BuiltinMethod`/`Constructor`/
@@ -348,16 +350,19 @@ naming policy evolve without touching every emitter.
   and `Ref`-typed engine-method results, and `enums.zig` for engine enum types.
   The `construct` and `ownership` cycles are deliberate: each helper imports the
   generated `classes` tree for post-initialize notification and `RefCounted`
-  class types. Do not route them through the facade or `runtime.zig`, and do not
-  move construction, lifecycle, or ownership policy into codegen.
-- Generated class files import the hand-written `signal.zig` (relative to the
-  class file) for engine-signal descriptors:
-  `pub const <Signal> = signal.Signal("<engine_name>", .{ ... });` per engine
-  class signal, inherited signals included. Descriptor policy stays in
-  `signal.zig`; the generated side is data only, with no connect or emit policy
-  or signal wrappers. Marker identity does not register generated engine signals;
-  registration discovery only scans extension classes. The cycle is deliberate:
-  `signal.zig` imports the generated `classes` tree. Contract:
+  class types. Do not route them through the facade or `dispatcher.zig`, and do
+  not move construction, lifecycle, or ownership policy into codegen.
+- Generated class files import the hand-written `signal.zig` as `signal_mod`
+  (relative to the class file) for engine-signal descriptors and the shared
+  instance-bound `signal` method:
+  `pub const <Signal> = signal_mod.Signal("<engine_name>", .{ ... });` per
+  own engine class signal and one `Extends.<Name>` alias per inherited signal,
+  plus `pub const signal = signal_mod.signal;` so `self.signal(.Sig)` binds the
+  instance. Descriptor policy stays in `signal.zig`; generated output has no
+  connect or emit policy and no per-signal wrappers. Marker identity does not
+  register generated engine signals; registration discovery only scans extension
+  classes. The cycle is deliberate: `signal.zig` imports the generated `classes`
+  tree. Contract:
   [signals.md#generated-engine-signals](../../../docs/more/signals.md#generated-engine-signals).
 - The generated `Callable` builtin is the one alias-only exception to
   "generated output owns no policy": its custom file
@@ -367,19 +372,21 @@ naming policy evolve without touching every emitter.
   builtins aggregate, so the edge is a deliberate file-level cycle; keep the
   generated side alias-only and add no other generated policy imports.
 - Generated builtins expose `from<GodotClassName>(value)` copy constructors for
-  every managed and packed builtin, used by the runtime to obtain another owned
-  handle; do not drop them from generated output.
+  every managed and packed builtin, used by the hand-written layer to obtain
+  another owned handle; do not drop them from generated output.
 - No codegen-owned `auto.zig` and no codegen-owned registration layer.
 - Bindgen and codegen emitters do not merge.
 - Generated output is deterministic; no timestamps.
-- Vararg conversion from actual Zig values to Variants is a library/caller
-  concern: the library utility returns a tuple/array of codegen Variants,
-  generated codegen wrappers convert each with `toBinding` into the binding
-  Variant stack array, and bindgen assembles the final engine pointer array.
+- Codegen vararg wrappers import the hand-written `variant_args.zig`, which
+  encodes supported Zig values into codegen Variants and releases owned entries
+  after the call. The generated wrapper bridges each entry with `toBinding` into
+  the binding Variant array; bindgen wrappers take binding Variants and build
+  the engine pointer array.
 - The raw Variant borrow helper stays in the bindgen layer:
   `bindings.builtins.Variant.borrow(dispatcher, T, value)` takes pointers and
-  returns a raw binding `Variant`. Generated code never uses the public codegen
-  `Variant.Borrowed` view; the two `borrow` spellings name different layers.
+  returns a raw binding `Variant`; bindgen class and builtin fixed arguments use
+  it. The hand-written `Variant.borrow`/`Variant.Borrowed` pair belongs to the
+  codegen-facing layer, and `variant_args` is its vararg entry point.
 
 ## Reference pages
 

@@ -68,10 +68,10 @@ pub fn registerEntry(
         argument_metadata[index] = .none;
         argument_infos[index] = .{
             .type = conversion.variantTypeOrNil(Param),
-            .name = @as(interface.StringNamePtr, @ptrCast(&argument_names[index])),
-            .class_name = @as(interface.StringNamePtr, @ptrCast(&argument_class_names[index])),
+            .name = @ptrCast(&argument_names[index]),
+            .class_name = @ptrCast(&argument_class_names[index]),
             .hint = 0,
-            .hint_string = @as(interface.StringPtr, @ptrCast(@constCast(&hint_string))),
+            .hint_string = @ptrCast(@constCast(&hint_string)),
             .usage = comptime valueUsage(Param),
         };
     }
@@ -83,10 +83,10 @@ pub fn registerEntry(
         builtins.StringName.fromComptimeLatin1(comptime conversion.engineClassName(Return));
     const return_info: interface.PropertyInfo = .{
         .type = conversion.variantTypeOrNil(Return),
-        .name = @as(interface.StringNamePtr, @ptrCast(@constCast(&return_name))),
-        .class_name = @as(interface.StringNamePtr, @ptrCast(@constCast(&return_class_name))),
+        .name = @ptrCast(@constCast(&return_name)),
+        .class_name = @ptrCast(@constCast(&return_class_name)),
         .hint = 0,
-        .hint_string = @as(interface.StringPtr, @ptrCast(@constCast(&hint_string))),
+        .hint_string = @ptrCast(@constCast(&hint_string)),
         .usage = comptime valueUsage(Return),
     };
     const return_info_ptr: ?*interface.PropertyInfo = if (comptime Return == void)
@@ -96,7 +96,7 @@ pub fn registerEntry(
 
     const adapters = callbacks(Entry);
     const method_info: interface.ClassMethodInfo = .{
-        .name = @as(interface.StringNamePtr, @ptrCast(@constCast(&method_name))),
+        .name = @ptrCast(@constCast(&method_name)),
         .method_userdata = null,
         .call_func = adapters.call_func,
         .ptrcall_func = adapters.ptrcall_func,
@@ -105,19 +105,13 @@ pub fn registerEntry(
         .return_value_info = return_info_ptr,
         .return_value_metadata = .none,
         .argument_count = @intCast(argument_count),
-        .arguments_info = if (argument_count == 0)
-            null
-        else
-            @as(?*interface.PropertyInfo, @ptrCast(&argument_infos)),
-        .arguments_metadata = if (argument_count == 0)
-            null
-        else
-            @as([*c]interface.ClassMethodArgumentMetadata, @ptrCast(&argument_metadata)),
+        .arguments_info = if (argument_count == 0) null else @ptrCast(&argument_infos),
+        .arguments_metadata = if (argument_count == 0) null else @ptrCast(&argument_metadata),
         .default_argument_count = 0,
         .default_arguments = null,
     };
 
-    runtime.dispatch(.classdb_register_extension_class_method, .{
+    dispatcher.dispatch(.classdb_register_extension_class_method, .{
         library,
         class_name,
         &method_info,
@@ -143,4 +137,4 @@ const annotations = @import("../annotations/annotations.zig");
 const builtins = @import("../builtins/builtins.zig");
 const call = @import("../call.zig");
 const conversion = @import("../conversion.zig");
-const runtime = @import("../runtime.zig");
+const dispatcher = @import("../dispatcher.zig");

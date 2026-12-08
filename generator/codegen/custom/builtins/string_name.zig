@@ -15,7 +15,7 @@ pub fn fromComptimeLatin1(comptime str: [:0]const u8) StringName {
     if (SN.state.load(.acquire) == 2) return SN.value;
 
     if (SN.state.cmpxchgStrong(0, 1, .acquire, .acquire) == null) {
-        runtime.dispatch(.string_name_new_with_latin1_chars, .{
+        dispatcher.dispatch(.string_name_new_with_latin1_chars, .{
             @as(bindings.interface.UninitializedStringNamePtr, @ptrCast(&SN.value)),
             @as([*c]const u8, @ptrCast(str.ptr)),
             true,
@@ -34,7 +34,7 @@ pub fn fromComptimeLatin1(comptime str: [:0]const u8) StringName {
 /// Creates a StringName from a Latin-1 encoded C string.
 pub inline fn fromLatin1(str: [:0]const u8, is_static: bool) StringName {
     var result: StringName = undefined;
-    runtime.dispatch(.string_name_new_with_latin1_chars, .{
+    dispatcher.dispatch(.string_name_new_with_latin1_chars, .{
         @as(bindings.interface.UninitializedStringNamePtr, @ptrCast(&result)),
         @as([*c]const u8, @ptrCast(str.ptr)),
         is_static,
@@ -48,7 +48,7 @@ pub inline fn fromLatin1(str: [:0]const u8, is_static: bool) StringName {
 /// Creates a StringName from a UTF-8 encoded string.
 pub inline fn fromUtf8(str: []const u8) StringName {
     var result: StringName = undefined;
-    runtime.dispatch(.string_name_new_with_utf8_chars_and_len, .{
+    dispatcher.dispatch(.string_name_new_with_utf8_chars_and_len, .{
         @as(bindings.interface.UninitializedStringNamePtr, @ptrCast(&result)),
         @as([*c]const u8, @ptrCast(str.ptr)),
         @intCast(str.len),
@@ -61,7 +61,7 @@ pub inline fn fromUtf8(str: []const u8) StringName {
 
 /// Uses the canonical `GodotClassName` / extension class name.
 pub fn fromType(comptime T: type) StringName {
-    return fromComptimeLatin1(runtime.reflect.className(T));
+    return fromComptimeLatin1(reflect.className(T));
 }
 // @section_end artifact fromType
 
@@ -77,4 +77,5 @@ pub fn fromTypeName(comptime name: []const u8) StringName {
 
 // @section file
 const naming = @import("naming");
+const reflect = @import("../../reflect/reflect.zig");
 // @section_end file

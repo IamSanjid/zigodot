@@ -46,7 +46,7 @@ pub fn build(b: *std.Build) !void {
     const gdext_codegen_output_dir = b.option(
         []const u8,
         "gdext_codegen_output_dir",
-        "Root directory of the generated codegen layer; must contain runtime.zig, godot.zig, and naming.zig.",
+        "Root directory of the generated codegen layer; must contain dispatcher.zig, godot.zig, and naming.zig.",
     ) orelse "src/godot";
     const gdext_interface_import = b.option(
         []const u8,

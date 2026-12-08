@@ -5,7 +5,7 @@
 //! Godot `.gdextension` file in sync with the exported function name.
 
 pub const std_options: std.Options = .{
-    .logFn = godot.richLogFn,
+    .logFn = godot.log.richLogFn,
 };
 
 export fn zigodot_init(

@@ -1,4 +1,4 @@
-//! Reflection/type helpers for the hand-written runtime layer.
+//! Reflection/type helpers for the hand-written layer.
 
 const functions = @import("functions.zig");
 pub const FunctionOf = functions.FunctionOf;
@@ -14,6 +14,7 @@ const base = @import("base.zig");
 pub const findBaseField = base.findBaseField;
 pub const findBaseFieldFor = base.findBaseFieldFor;
 pub const basePointer = base.basePointer;
+pub const basePointerConst = base.basePointerConst;
 
 const objects = @import("objects.zig");
 pub const isRefCounted = objects.isRefCounted;
@@ -27,12 +28,14 @@ pub const isResourceClass = objects.isResourceClass;
 pub const objectTarget = objects.objectTarget;
 pub const objectClassOf = objects.objectClassOf;
 pub const nonNullObjectPointer = objects.nonNullObjectPointer;
+pub const nonNullObjectPointerConst = objects.nonNullObjectPointerConst;
 pub const classNameOf = objects.classNameOf;
 pub const isObjectPointer = objects.isObjectPointer;
 
 const extension = @import("extension.zig");
 pub const EngineBaseType = extension.EngineBaseType;
 pub const engineBasePointer = extension.engineBasePointer;
+pub const engineBasePointerConst = extension.engineBasePointerConst;
 
 const meta = @import("meta.zig");
 pub const isTuple = meta.isTuple;

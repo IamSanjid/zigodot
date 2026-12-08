@@ -97,20 +97,40 @@ pub fn objectTarget(comptime T: type) ?ObjectTarget {
     };
 }
 
-/// The non-null `Class` pointer inside an object-pointer value, including an
-/// optional pointer; null when the optional is null.
+/// The non-null mutable `Class` pointer inside an object-pointer value,
+/// including an optional pointer; null when the optional is null.
 ///
-/// The unwrap is pure: it never dispatches or inspects the object.
+/// The value must be a mutable object pointer: the caller needs the object for
+/// an operation that mutates engine state or ownership. A `*const` value does
+/// not compile here; use `nonNullObjectPointerConst` for read-only access. The
+/// unwrap is pure: it never dispatches or inspects the object.
 pub fn nonNullObjectPointer(
     comptime Class: type,
     comptime target: ObjectTarget,
     value: anytype,
 ) ?*Class {
+    const pointer: *Class = if (comptime target.optional)
+        @ptrCast(value orelse return null)
+    else
+        @ptrCast(value);
+    return pointer;
+}
+
+/// The non-null read-only `Class` pointer inside an object-pointer value,
+/// including an optional pointer; null when the optional is null.
+///
+/// Accepts both mutable and const object pointers and keeps the const view. The
+/// unwrap is pure: it never dispatches or inspects the object.
+pub fn nonNullObjectPointerConst(
+    comptime Class: type,
+    comptime target: ObjectTarget,
+    value: anytype,
+) ?*const Class {
     const pointer: *const Class = if (comptime target.optional)
         @ptrCast(value orelse return null)
     else
         @ptrCast(value);
-    return @constCast(pointer);
+    return pointer;
 }
 
 /// The class type behind a pointer/optional-pointer type, or null.

@@ -37,7 +37,7 @@ build contract.
 | `zig build test-generator` | generator test binary | Host-side generator tests. |
 | `zig build benchmark-generator` | cache-owned work roots | Opt-in generator harness: runs bindgen and codegen for three iterations, reports median wall time plus deterministic output budgets, and compares or writes a stored baseline. The work tree is deleted after every run; `-- --keep` retains it, `-- --update-baseline` accepts a budget change, and `-- --iterations=N` changes the loop. Not part of `gen` or `test`. |
 | `zig build test-bindings` | bindings test binary | Hand-written bindings-layer tests: `src/godot/bindings/tests.zig` is the test root (imported by the hand-written `bindings.zig` hook) and covers the atomic lazy entry-point helpers in `lazy.zig`. It regenerates bindings/codegen first. Kept separate from `test-godot` because the bindings module is a separate Zig module. The action is built by `build/tests.zig`. |
-| `zig build test-godot` | test binary | Runtime/godot layer tests: regenerates first, then builds and runs `src/godot/tests.zig` (which imports `tests/all.zig`) and analyzes generated modules. The action is built by `build/tests.zig`. |
+| `zig build test-godot` | test binary | Hand-written layer tests: regenerates first, then builds and runs `src/godot/tests.zig` (which imports `tests/all.zig`) and analyzes generated modules. The action is built by `build/tests.zig`. |
 | `zig build test-compile-errors` | nothing (analysis only) | Compiles one probe root per pinned diagnostic under `src/godot/tests/compile_errors/` with `expect_errors`; passes only when the expected text matches. Step defined in `build.zig`; probes built by `build/tests.zig`. |
 | `zig build test-godot-live-runtime` | `godot-test/runtime/lib` | Optional game-process live smoke test. Uses `-Dgodot_bin` or searches PATH, requires the host target, builds a separate dynamic library, installs it into the ignored `godot-test/runtime/lib/`, seeds the ignored `godot-test/runtime/.godot/extension_list.cfg`, then runs the `godot-test/runtime/` GDScript suites headlessly and requires the `LIVE TESTS PASSED` stderr marker and exit code 0. Not part of `test`; step defined in `build.zig`, action built by `build/tests.zig`. |
 | `zig build test-godot-live-editor` | `godot-test/editor/lib` | Optional editor-mode live test, independent of the runtime step: the same built library installed into the ignored `godot-test/editor/lib/`, with that project's ignored `.godot/extension_list.cfg` seeded, run in a headless editor and requiring the `EDITOR TESTS PASSED` stderr marker and exit code 0. Not part of `test`; step defined in `build.zig`, action built by `build/tests.zig`. |
@@ -61,7 +61,7 @@ follows `gdext_codegen_output_dir` and the bindings root
 `gdext_bindgen_output_dir`, so moving a layer moves its expected test tree.
 
 `build/tests.zig` builds the test actions: `godotTests`, `bindingsTests`,
-`compileErrorProbes`, and `liveTests` (which returns the runtime and direct
+`compileErrorProbes`, and `liveTests` (which returns the game-process and direct
 editor run steps; each run depends only on its own project's install and
 extension-cache seed). Step names, descriptions, and attachment stay in
 `build.zig`, so the project controls its `test` graph. A project cloned from
@@ -101,11 +101,11 @@ Updating a diagnostic means updating its probe's first line and the
 implementation together. That line may exceed the normal column guidance
 because it is pinned diagnostic text.
 
-The suite is 82 probes today: 17 `callable_*`, 11 `signal_connect_*`, 3
-`engine_signal_connect_*`, and 51 others (including the two `editor_plugin_*`
+The suite is 84 probes today: 17 `callable_*`, 11 `signal_connect_*`, 3
+`engine_signal_connect_*`, and 53 others (including the two `editor_plugin_*`
 option gates). Keep this breakdown in sync when adding a pinned diagnostic.
 
-Probes are excluded from the runtime test root and produce no artifact to run;
+Probes are excluded from the test root and produce no artifact to run;
 the directory README records the same contract. `zig build test` does not
 include this step; run it directly or add it as a dependency in the
 project-owning `build.zig`.
@@ -137,8 +137,7 @@ zig build test-godot-live -Dgodot_bin=/path/to/godot
   `live_resource.zig`, `live_callable.zig`, `live_editor_plugin.zig`,
   `live_editor_only.zig`, `live_editor_dock.zig`, `live_editor_inspector.zig`,
   and the two `live_virtual_*_effect.zig` files hold them. The directory is a
-  separate dynamic-library source tree and is not imported by the runtime test
-  root.
+  separate dynamic-library source tree and is not imported by the test root.
 - The build installs the library into each project's gitignored `lib/`
   directory (`godot-test/runtime/lib/` and `godot-test/editor/lib/`, plus the
   PDB on Windows) and seeds each project's ignored
@@ -192,7 +191,7 @@ zig build test-godot-live -Dgodot_bin=/path/to/godot
   explicit `.borrow` and default-wrapper `.take` results, `Variant`, a converter
   argument, and a borrowed typed-container argument. `LiveAbstract` is the
   no-instance class (a static method, a signal, and a constant). The editor-only
-  helpers are registered with `addEditorClasses` and never added by the runtime:
+  helpers are registered with `addEditorClasses` and never added by the lifecycle:
   `LiveEditorOnly` extends `Node`, `LiveEditorDock` extends `Control`, and
   `LiveEditorInspector` extends `EditorInspectorPlugin` with only `_canHandle`,
   which claims nothing. Only the editor step registers them. `LiveEditorPlugin`
@@ -359,7 +358,7 @@ choose the bundle root with `--prefix`.
 | `-Dgdext_extension_api_json` | `gd_interface/extension_api.json` | Godot extension API JSON input. |
 | `-Dgdext_builtin_build_conf` | target pointer width | `float_32`/`float_64`/`double_32`/`double_64` layout configuration. Must match the engine precision. |
 | `-Dgdext_bindgen_output_dir` | `src/godot/bindings` | Bindgen layer root; must contain the hand-written `bindings.zig` module root plus its `lazy.zig`/`tests.zig` support files. |
-| `-Dgdext_codegen_output_dir` | `src/godot` | Runtime/codegen layer root; must contain `runtime.zig`, `godot.zig`, and `naming.zig`. Generated code imports hand-written files at fixed relative depths; hand-written runtime tests are separate under `src/godot/tests/`. |
+| `-Dgdext_codegen_output_dir` | `src/godot` | Codegen layer root; must contain `dispatcher.zig`, `godot.zig`, and `naming.zig` (plus the rest of the hand-written modules). Generated code imports hand-written files at fixed relative depths; hand-written tests are separate under `src/godot/tests/`. |
 | `-Dgdext_interface_import` | `godot_interface` | Module name generated bindings use for the translated interface. |
 | `-Dgdext_member_init` | `zero` | Initialization of generated extern struct members. |
 | `-Dgdext_strip_deprecation` | `false` | Strip deprecated interface/API members from generated output. |
@@ -405,13 +404,14 @@ There are two layer roots, not two arbitrary output folders:
   `bindings.zig` module entry point and its `lazy.zig`/`tests.zig` support
   files. Moving that directory means moving those files too. Generated binding
   files import `lazy.zig` relatively.
-- `gdext_codegen_output_dir` is the parent of the hand-written runtime layer
-  (`runtime.zig`, `godot.zig`, `naming.zig`, `abi.zig`, `ptrcall.zig`,
-  `conversion.zig`, `signal.zig`, and the other hand-written modules), because
-  generated imports are relative to that layout. Copying only the generated
-  subtrees without the hand-written layer beside them is not safe: the internal
-  conversion, ptrcall, and signal-core modules are part of that durable layer.
-- Hand-written runtime tests are not part of either layer root; they are
+- `gdext_codegen_output_dir` is the parent of the hand-written layer
+  (`dispatcher.zig`, `lifecycle.zig`, `log.zig`, `godot.zig`, `naming.zig`,
+  `abi.zig`, `ptrcall.zig`, `conversion.zig`, `signal.zig`, and the other
+  hand-written modules), because generated imports are relative to that layout.
+  Copying only the generated subtrees without the hand-written layer beside them
+  is not safe: the internal conversion, ptrcall, and signal-core modules are
+  part of that durable layer.
+- Hand-written tests are not part of either layer root; they are
   committed source under `src/godot/tests/`. The bindings module's tests are the
   exception: they live at `<gdext_bindgen_output_dir>/tests.zig` beside the
   module they test.
@@ -542,8 +542,8 @@ Behavior:
    name, minimum Zig version, and `<NameIdent>_init` entry symbol. The copy's
    `build.zig` renders the descriptor at install time through `addBundle`.
 3. `default` keeps the example scaffold (`src/entrypoint.zig` registers the
-   runtime and editor groups, and the two class-file scans run) and the template
-   self-test wiring; `minimal` keeps the bindgen/codegen/gen and template steps
+   runtime-class and editor groups, and the two class-file scans run) and the
+   template self-test wiring; `minimal` keeps the bindgen/codegen/gen and template steps
    and the bundle install only. The generic `build/template.zig` helper always
    skips only `src/entrypoint.zig`; scaffold-specific minimal ignores come from
    this repository's `build.zig` `extra_ignores`, so a generated copy's own

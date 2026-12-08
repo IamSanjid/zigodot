@@ -193,6 +193,10 @@ fn refCountedObject(comptime Value: type, value: Value) ?*classes.core.RefCounte
     const target = comptime reflect.objectTarget(Value) orelse @compileError(
         "RefCounted ownership requires an object pointer value type, found: " ++ @typeName(Value),
     );
+    comptime if (target.is_const) @compileError(
+        "RefCounted ownership requires a mutable object pointer; retain/release change the engine " ++
+            "reference count, so a read-only `*const` value is not accepted: " ++ @typeName(Value),
+    );
     const Class = target.class;
     const item = reflect.nonNullObjectPointer(Class, target, value) orelse return null;
     return @ptrCast(reflect.engineBasePointer(Class, item));

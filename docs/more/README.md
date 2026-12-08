@@ -1,8 +1,8 @@
 # Documentation map
 
 Start with the repository [README](../../README.md) and [CONTEXT](../../CONTEXT.md),
-then pick a page by task. The pages below describe the implemented runtime and
-build wiring: registration, properties and hints, methods and virtuals,
+then pick a page by task. The pages below describe the implemented hand-written
+layer and build wiring: registration, properties and hints, methods and virtuals,
 constants, abstract and editor-only classes, typed conversion and containers,
 callables, and typed signal connect.
 
@@ -58,10 +58,10 @@ two scan configurations at your own modules, then install with
 `zig build --prefix <bundle-root>`.
 
 The tree separates generated ABI bindings, generated codegen, and the
-hand-written runtime, and a project can keep the full stack, the runtime without
-`Registry`, or only the raw bindings. Generated subtrees are never edited; you
-own `build.zig`, the generator, and the remaining runtime files. Layer rules and
-dependency direction are in
+hand-written layer, and a project can keep the full stack, the hand-written layer
+without `Registry`, or only the raw bindings. Generated subtrees are never
+edited; you own `build.zig`, the generator, and the remaining hand-written
+files. Layer rules and dependency direction are in
 [architecture.md](architecture.md#dependency-direction).
 
 ## Optional pieces
@@ -90,7 +90,7 @@ zig build test
 
 `zig build gen` runs bindgen, codegen, and the two example class-file scans.
 `zig build` needs that step on a fresh checkout and installs the bundle.
-`zig build test` runs `test-godot` (runtime tests plus generated-module
+`zig build test` runs `test-godot` (hand-written tests plus generated-module
 analysis) and `test-bindings`. Optional live tests need a 4.8 executable:
 `zig build test-godot-live -Dgodot_bin=/path/to/godot`; cross-target binaries
 are analyzed but run only when the host can execute them. See
@@ -117,7 +117,8 @@ tested against 4.7+, so 4.8-only APIs require a 4.8 runtime. See
 
 ## Using only raw bindings
 
-The raw ABI layer does not import `godot.zig` or `runtime.zig`. See
+The raw ABI layer does not import `godot.zig`, `dispatcher.zig`,
+`lifecycle.zig`, or the codegen tree. See
 [bindings-only.md](bindings-only.md) for a minimal entry point and the
 dispatcher and allocator caveats.
 
@@ -180,7 +181,7 @@ because codegen classes also declare `Extends`. The scans are example wiring in
   Godot tests, Godot version updates, and the `zig build template`
   project-generation step.
 - [bindings-only.md](bindings-only.md) - using the raw ABI bindings without the
-  runtime layer.
+  hand-written layer.
 - [architecture.md](architecture.md) - dependency direction, repository layout,
   ownership, layer boundaries, the public conversion query facade, the
   lazy-cache threading contract, and internal-module/test-access rules.
@@ -222,8 +223,9 @@ because codegen classes also declare `Extends`. The scans are example wiring in
   created through the generated `Callable` constructors, handler/result rules,
   options, ownership, object targets, validity, and hot reload.
 - [signals.md](signals.md) - signal declarations, registration, typed emit,
-  argument conversion, connect forms for hand-written markers and generated
-  engine signals, and the erased `Connection` handle.
+  instance-bound `godot.signal` handles, argument conversion, connect forms for
+  hand-written markers and generated engine signals, and the erased `Connection`
+  handle.
 
 ## Design and conventions
 

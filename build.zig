@@ -46,7 +46,7 @@ pub fn build(b: *std.Build) !void {
     const gdext_codegen_output_dir = b.option(
         []const u8,
         "gdext_codegen_output_dir",
-        "Root directory of the generated codegen layer; must contain runtime.zig, godot.zig, and naming.zig.",
+        "Root directory of the generated codegen layer; must contain dispatcher.zig, godot.zig, naming.zig and variant_args.zig.",
     ) orelse "src/godot";
     const gdext_interface_import = b.option(
         []const u8,
@@ -74,8 +74,8 @@ pub fn build(b: *std.Build) !void {
 
     // translate-c runs on the build host; the generated module is still
     // configured for the requested target by Translator.init.
-    const translate_c = b.dependency("translate_c", .{ .target = b.graph.host });
-    const godot_interface: Translator = .init(translate_c, .{
+    const translate_c = b.dependencyCanonical("translate_c", .{ .target = b.graph.host });
+    const godot_interface: Translator = .init(b, translate_c, .{
         .c_source_file = gdext_interface_header,
         .target = target,
         .optimize = optimize,

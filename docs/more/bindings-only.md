@@ -1,8 +1,9 @@
 # Bindings only
 
-The raw bindings layer works without `godot.zig`, `runtime.zig`, the codegen
-tree, annotations, or registration. Use it for a project that wants its own
-lifecycle and dispatch policy.
+The raw bindings layer works without the hand-written modules (`godot.zig`,
+`dispatcher.zig`, `lifecycle.zig`, `log.zig`, and the rest), the codegen tree,
+annotations, or registration. Use it for a project that wants its own lifecycle
+and dispatch policy.
 
 ## What to keep
 
@@ -20,11 +21,11 @@ lifecycle and dispatch policy.
   and `casez` (the naming module is compiled into the generator).
 - The `bindgen` wiring in `build.zig`.
 
-You can remove the codegen output, `godot.zig`, `runtime.zig`, `abi.zig`,
-`ptrcall.zig`, `conversion.zig`, `ownership.zig`, `collections.zig`, `heap.zig`,
-`reflect/`, `annotations/`, `registration/`, `src/example*`, and the class-file
-scanner/`zlob` dependency if you do not use them. Regenerate with
-`zig build bindgen`, not `zig build gen`.
+You can remove the codegen output, `godot.zig`, `dispatcher.zig`,
+`lifecycle.zig`, `log.zig`, `abi.zig`, `ptrcall.zig`, `conversion.zig`,
+`ownership.zig`, `collections.zig`, `heap.zig`, `reflect/`, `annotations/`,
+`registration/`, `src/example*`, and the class-file scanner/`zlob` dependency if
+you do not use them. Regenerate with `zig build bindgen`, not `zig build gen`.
 
 ## Expose the module
 
@@ -51,7 +52,7 @@ const interface = bindings.interface;
 ```
 
 The bindings module imports only `std` and the translated `godot_interface`
-module, not the runtime.
+module, not the hand-written layer.
 
 ## Minimal entry point
 
@@ -90,9 +91,9 @@ export fn my_game_init(
 Every generated raw wrapper takes a `dispatcher` parameter and calls
 `dispatcher.dispatch(...)`; pass `&dispatcher`. The layer provides no
 `godot.engine_allocator`, class registration, annotations, or hand-written
-`Variant` layer (all optional runtime-layer pieces), but it does include the raw
+`Variant` layer (all optional hand-written pieces), but it does include the raw
 binding Variant and its `bindings.builtins.Variant.borrow` helper, which is
-separate from the runtime `Variant.Borrowed` view.
+separate from the codegen `Variant.Borrowed` view.
 
 ## Caveats
 
@@ -111,5 +112,5 @@ separate from the runtime `Variant.Borrowed` view.
   pointers here; this mode has no `godot.ownership.Ref`/`Owned`, and
   `construct()`/`constructLegacy()` return the raw creation pointer. Manage
   results with the generated `RefCounted.reference`/`unreference` and
-  `Object.destroy`, or use the runtime layer, which wraps results and
+  `Object.destroy`, or use the hand-written layer, which wraps results and
   constructors in typed handles ([ownership.md](ownership.md)).

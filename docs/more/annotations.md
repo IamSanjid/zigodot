@@ -48,7 +48,11 @@ Marks the single field that stores the engine base pointer.
 - `initBase` stores the engine base in the marker as a borrowed parent view. The
   engine owns the base (the create-instance factory hands it over with `.take()`);
   never deinitialize the marker.
-- The marker provides a safe accessor and a debug guard.
+- Safe accessors: `get` on a mutable marker returns the mutable base pointer,
+  `getConst` on a const marker returns a const view, and the marker carries a
+  debug guard. `reflect.basePointer`/`basePointerConst` walk one marker in the
+  matching constness, and `reflect.engineBasePointer`/`engineBasePointerConst`
+  use them to resolve the engine base with the same mutable/read-only split.
 
 ### `OnReady(T)`
 

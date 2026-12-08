@@ -10,7 +10,11 @@ fn FakeMarker(comptime B: type) type {
 
         base_ptr: *B = undefined,
 
-        pub fn get(self: *const @This()) *B {
+        pub fn get(self: *@This()) *B {
+            return self.base_ptr;
+        }
+
+        pub fn getConst(self: *const @This()) *const B {
             return self.base_ptr;
         }
 
@@ -68,6 +72,32 @@ test "engineBasePointer walks extension -> extension -> engine" {
     try std.testing.expectEqual(fake_engine, reflect.engineBasePointer(EngineNode, fake_engine));
     try std.testing.expectEqual(fake_engine, reflect.engineBasePointer(DirectExtension, &direct));
     try std.testing.expectEqual(fake_engine, reflect.engineBasePointer(ChainedExtension, &chained));
+}
+
+test "engineBasePointerConst walks const extension views" {
+    const fake_engine: *EngineNode = @ptrFromInt(0x2000);
+
+    var direct: DirectExtension = .{};
+    direct.base.set(fake_engine);
+
+    var chained: ChainedExtension = .{};
+    chained.base.set(&direct);
+
+    const const_direct: *const DirectExtension = &direct;
+    const const_chained: *const ChainedExtension = &chained;
+
+    try std.testing.expectEqual(
+        @as(*const EngineNode, fake_engine),
+        reflect.engineBasePointerConst(EngineNode, fake_engine),
+    );
+    try std.testing.expectEqual(
+        @as(*const EngineNode, fake_engine),
+        reflect.engineBasePointerConst(DirectExtension, const_direct),
+    );
+    try std.testing.expectEqual(
+        @as(*const EngineNode, fake_engine),
+        reflect.engineBasePointerConst(ChainedExtension, const_chained),
+    );
 }
 
 const std = @import("std");

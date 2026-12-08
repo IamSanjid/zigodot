@@ -35,6 +35,17 @@ test "reflect.base discovers annotations.Base markers" {
     try std.testing.expectEqual(&parent, pointer.?);
 }
 
+test "getConst reads through a const marker and returns a const pointer" {
+    var parent: TestParent = .{ .value = 11 };
+    var extension: TestExtension = .{};
+    extension.base.set(&parent);
+
+    const const_extension: *const TestExtension = &extension;
+    const pointer: *const TestParent = const_extension.base.getConst();
+    try std.testing.expectEqual(@as(*const TestParent, &parent), pointer);
+    try std.testing.expectEqual(@as(u32, 11), pointer.value);
+}
+
 test "initBase stores the engine base pointer" {
     var parent: TestParent = .{ .value = 7 };
     var extension: TestExtension = .{};

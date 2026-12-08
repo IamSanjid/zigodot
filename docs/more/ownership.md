@@ -33,6 +33,8 @@ states the rule once; pages that use it link here instead of restating it.
 - Generated engine-method results hand you an owning `Ref(T)` for a `RefCounted`
   result; their arguments stay raw and borrowed. An engine method that returns a
   non-`RefCounted` object returns a borrowed raw pointer.
+- The retain/release primitives require a mutable object pointer; a `*const C`
+  or `?*const C` value is a compile error.
 - Virtual callbacks take raw borrowed pointers, and a plain raw object return is
   borrowed too: the engine return slot takes its own reference to a returned
   `RefCounted` object, so return an object kept alive elsewhere and release
@@ -97,8 +99,8 @@ defer node.deinit();
 
 ### Create-instance factory
 
-For a registered extension class the runtime builds the engine base with the
-internal `construct.constructRaw(Base, false)` and receives its typed handle; it
+For a registered extension class the create-instance factory builds the engine
+base with the internal `construct.constructRaw(Base, false)` and receives its typed handle; it
 posts the notification only when the engine asks, because `Base.construct()`
 posts it before the extension instance exists. The engine's `create_instance3`
 contract expects a `RefCounted` base with refcount 1, which is what
@@ -238,7 +240,7 @@ details stay internal:
 | `retainRefCounted(T, value)` / `releaseRefCounted(T, value)` | Retain or release a raw `RefCounted` pointer value. Null optionals are no-ops and non-`RefCounted` types are compile errors; `releaseRefCounted` destroys the object when it was the last reference. |
 | `retainObjectReference(object: *RefCounted)` | Take an owning reference when a raw `RefCounted` pointer is known (the `RefCounted` base class, not a generic object). Non-`RefCounted` arguments are a compile-time error. Returns false when the engine refuses an object whose reference count is zero. |
 
-Prefer `Ref`/`Owned` in user code. These helpers are for runtime internals
+Prefer `Ref`/`Owned` in user code. These helpers are for hand-written internals
 (Variant conversion, typed-container adapters) and for code that deliberately
 stays on a raw pointer. There is no constructed-base helper: the typed handle
 from `construct.zig` owns that decision.

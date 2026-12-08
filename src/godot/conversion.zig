@@ -14,10 +14,6 @@ pub const Support = struct {
     ptrcall: bool,
 };
 
-/// Borrowed engine form of a converter's engine type. `to_engine` and
-/// `from_borrowed` exchange this form; conversion never owns or releases it.
-pub const BorrowedForm = conversion_marker.BorrowedForm;
-
 /// Conversion support for `T`, following one `Conversion` marker.
 pub fn support(comptime T: type) Support {
     return SupportCache(T).value;
@@ -652,17 +648,9 @@ fn borrowObjectVariant(comptime T: type, value: anytype) builtins.Variant {
         ));
     }
 
-    const raw = reflect.nonNullObjectPointer(ValueClass, value_target, value) orelse
-        return builtins.Variant.nil;
-
-    // The declared extension type keeps its exact instance; `Variant.borrow`
-    // reduces it to the engine base. Engine-declared types reduce here.
-    const object: *Class = if (comptime target.kind == .extension or value_target.kind == .engine)
-        @ptrCast(raw)
-    else
-        @ptrCast(reflect.engineBasePointer(ValueClass, raw));
-    const declared: T = object;
-    return builtins.Variant.borrow(T, declared).get();
+    // The declared class was validated above. `Variant.borrow` takes the value's
+    // own pointer type, so the read-only view needs no cast here.
+    return builtins.Variant.borrow(ValueT, value).get();
 }
 
 /// Normalizes `value` to `T` under the declared-type rules of
@@ -826,4 +814,7 @@ const interface = bindings.interface;
 const ptrcall = @import("ptrcall.zig");
 const builtins = @import("builtins/builtins.zig");
 const conversion_marker = @import("annotations/conversion.zig");
+/// Borrowed engine form of a converter's engine type. `to_engine` returns it and
+/// `from_borrowed` accepts it; conversion never owns or releases it.
+pub const BorrowedForm = conversion_marker.BorrowedForm;
 const reflect = @import("reflect/reflect.zig");

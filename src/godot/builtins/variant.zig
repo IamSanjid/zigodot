@@ -189,7 +189,7 @@ pub const Variant = extern struct {
         if (self.tag != .object) return null;
         const object_id = self.data.object.id.id;
         if (object_id == 0) return null;
-        const raw = runtime.dispatch(.object_get_instance_from_id, .{object_id});
+        const raw = dispatcher.dispatch(.object_get_instance_from_id, .{object_id});
         const object: *Object = @ptrCast(raw orelse return null);
         if (@intFromPtr(object) != @intFromPtr(self.data.object.object)) return null;
         return object;
@@ -256,7 +256,7 @@ pub const Variant = extern struct {
     /// Creates an owning shallow copy of the Variant.
     pub fn clone(self: *const Variant) Variant {
         var result: Variant = undefined;
-        runtime.dispatch(.variant_new_copy, .{
+        dispatcher.dispatch(.variant_new_copy, .{
             @as(interface.UninitializedVariantPtr, @ptrCast(&result)),
             @as(interface.ConstVariantPtr, @ptrCast(self)),
         });
@@ -285,7 +285,7 @@ pub const Variant = extern struct {
             .color,
             .rid,
             => {},
-            else => runtime.dispatch(.variant_destroy, .{@as(interface.VariantPtr, @ptrCast(self))}),
+            else => dispatcher.dispatch(.variant_destroy, .{@as(interface.VariantPtr, @ptrCast(self))}),
         }
         self.* = nil;
     }
@@ -435,10 +435,8 @@ fn borrowValue(comptime T: type, value: T) Variant {
 /// Borrows a raw object pointer, including an optional pointer.
 fn borrowObjectValue(comptime T: type, comptime target: reflect.ObjectTarget, value: T) Variant {
     const Class = target.class;
-    const pointer: *const Class = if (comptime target.optional)
-        @ptrCast(value orelse return Variant.nil)
-    else
-        @ptrCast(value);
+    const pointer = reflect.nonNullObjectPointerConst(Class, target, value) orelse
+        return Variant.nil;
     return if (comptime target.kind == .engine)
         borrowEngineObject(Class, pointer)
     else
@@ -478,13 +476,12 @@ fn inlineBuiltinValue(comptime T: type, comptime variant_type: interface.Variant
 }
 
 fn borrowEngineObject(comptime T: type, value: *const T) Variant {
-    const object: *Object = @constCast(@as(*const Object, @ptrCast(value)));
-    return borrowedObjectVariant(object);
+    return borrowedObjectVariant(objectForBorrowedData(@ptrCast(value)));
 }
 
 fn borrowExtensionObject(comptime T: type, value: *const T) Variant {
-    const base = reflect.engineBasePointer(T, value);
-    return borrowedObjectVariant(@ptrCast(base));
+    const base = reflect.engineBasePointerConst(T, value);
+    return borrowedObjectVariant(objectForBorrowedData(@ptrCast(base)));
 }
 
 /// The engine instance id of an object pointer.
@@ -495,6 +492,21 @@ fn objectInstanceId(object: *Object) interface.ObjectInstanceID {
 /// The returned Variant borrows the object and must never be deinit'ed.
 fn borrowedObjectVariant(object: *Object) Variant {
     return objectVariant(objectInstanceId(object), object);
+}
+
+/// Engine object stored in `Variant.Data.object`. The engine layout declares the
+/// field mutable (`*Object`); a borrowed class view may originate from a const
+/// pointer, so storing it here implies neither ownership nor immutability. This
+/// is the Variant layer's layout-boundary cast for borrowed views.
+fn objectForBorrowedData(view: *const anyopaque) *Object {
+    return @ptrCast(@constCast(view));
+}
+
+/// Engine object behind an owning Variant construction. RefCounted objects gain
+/// or adopt one reference here; non-RefCounted objects carry none. This is the
+/// Variant layer's const-to-mutable ownership boundary.
+fn objectForRefCount(view: *const anyopaque) *Object {
+    return @ptrCast(@constCast(view));
 }
 
 fn objectVariant(instance_id: u64, object: *Object) Variant {
@@ -530,15 +542,22 @@ fn ownedObjectVariant(comptime target: reflect.ObjectTarget, value: anytype) Var
 fn objectPointerVariantObject(comptime target: reflect.ObjectTarget, value: anytype) ?*Object {
     const Class = target.class;
 
-    const instance = reflect.nonNullObjectPointer(Class, target, value) orelse return null;
+    const instance = reflect.nonNullObjectPointerConst(Class, target, value) orelse return null;
 
-    // The Variant stores an engine object. An engine class pointer is already
-    // that object; an extension instance belongs to the engine object its Base
-    // marker chain resolves to.
-    return if (comptime target.kind == .engine)
+    // The owning Variant stores an engine object. An engine class pointer is
+    // already that object; an extension instance belongs to the engine object
+    // its Base marker chain resolves to. Resolution stays read-only; the
+    // ownership boundary is `objectForRefCount`.
+    return objectForRefCount(if (comptime target.kind == .engine)
         @ptrCast(instance)
     else
-        @ptrCast(reflect.engineBasePointer(Class, instance));
+        @ptrCast(reflect.engineBasePointerConst(Class, instance)));
+}
+
+/// Creates an owning Variant from a read-only engine-object view. The reference
+/// added or adopted here is the ownership boundary (`objectForRefCount`).
+fn initObjectView(view: *const anyopaque) Variant {
+    return initEngineObject(objectForRefCount(view));
 }
 
 fn initEngineObject(object: *Object) Variant {
@@ -640,7 +659,7 @@ fn fromTypeConstructor(comptime variant_type: interface.VariantType) std.meta.Ch
     };
     if (From.from_func == null) {
         @branchHint(.cold);
-        From.from_func = runtime.dispatch(.get_variant_from_type_constructor, .{variant_type}) orelse
+        From.from_func = dispatcher.dispatch(.get_variant_from_type_constructor, .{variant_type}) orelse
             @panic("Godot does not expose a Variant from-type constructor for this type");
     }
     return From.from_func orelse unreachable;
@@ -653,7 +672,7 @@ fn toTypeConstructor(comptime variant_type: interface.VariantType) std.meta.Chil
     };
     if (To.to_func == null) {
         @branchHint(.cold);
-        To.to_func = runtime.dispatch(.get_variant_to_type_constructor, .{variant_type}) orelse
+        To.to_func = dispatcher.dispatch(.get_variant_to_type_constructor, .{variant_type}) orelse
             @panic("Godot does not expose a Variant to-type constructor for this type");
     }
     return To.to_func orelse unreachable;
@@ -666,7 +685,7 @@ fn internalGetter(comptime variant_type: interface.VariantType) std.meta.Child(i
     };
     if (Getter.func == null) {
         @branchHint(.cold);
-        Getter.func = runtime.dispatch(.variant_get_ptr_internal_getter, .{variant_type}) orelse
+        Getter.func = dispatcher.dispatch(.variant_get_ptr_internal_getter, .{variant_type}) orelse
             @panic("Godot does not expose a Variant internal-getter for this type");
     }
     return Getter.func orelse unreachable;
@@ -739,9 +758,9 @@ fn initDeclaredObject(
             "Variant.initDeclared: '{s}' is an extension class; pass that exact instance, or declare an engine base class instead. Found: {s}",
             .{ @typeName(DeclaredClass), @typeName(ValueT) },
         ));
-        const instance = reflect.nonNullObjectPointer(DeclaredClass, value_target, value) orelse
+        const instance = reflect.nonNullObjectPointerConst(DeclaredClass, value_target, value) orelse
             return Variant.nil;
-        return Variant.init(Declared, instance);
+        return initObjectView(@ptrCast(reflect.engineBasePointerConst(DeclaredClass, instance)));
     }
 
     const ValueClass = value_target.class;
@@ -751,14 +770,13 @@ fn initDeclaredObject(
         .{ @typeName(DeclaredClass), @typeName(ValueClass), @typeName(EngineBase) },
     ));
 
-    const raw: *ValueClass = reflect.nonNullObjectPointer(ValueClass, value_target, value) orelse
+    const raw = reflect.nonNullObjectPointerConst(ValueClass, value_target, value) orelse
         return Variant.nil;
-    const instance: *DeclaredClass = if (comptime value_target.kind == .engine)
+    const engine: *const anyopaque = if (comptime value_target.kind == .engine)
         @ptrCast(raw)
     else
-        @ptrCast(reflect.engineBasePointer(ValueClass, raw));
-
-    return Variant.init(Declared, instance);
+        @ptrCast(reflect.engineBasePointerConst(ValueClass, raw));
+    return initObjectView(engine);
 }
 
 fn asDeclaredObject(
@@ -800,5 +818,5 @@ const classes = @import("../classes/classes.zig");
 const Object = classes.core.Object;
 const ownership = @import("../ownership.zig");
 const reflect = @import("../reflect/reflect.zig");
-const runtime = @import("../runtime.zig");
+const dispatcher = @import("../dispatcher.zig");
 const builtins = @import("builtins.zig");

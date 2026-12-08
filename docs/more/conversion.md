@@ -10,7 +10,7 @@ crosses the engine boundary on one of two paths:
 | Variant | property set/get, signal registration and emit, method `call_func` | an engine `Variant` |
 | ptrcall | virtual callbacks, method `ptrcall_func` | one raw ABI slot |
 
-Conversion is a compile-time model inside the runtime: one layer decides which
+Conversion is a compile-time model inside the hand-written layer: one layer decides which
 paths a declared type supports, which engine type represents it, and how a value
 crosses; surfaces use that answer rather than reimplement it. Capability checks,
 decode/encode operations, the release path, and marker internals stay internal;
@@ -462,7 +462,7 @@ compile error. `supportsCallScoped` is the conversion half of the call argument
 rule; the call adapters own that policy and its diagnostics (see
 [classdb.md](classdb.md#d4-methods-are-declared-in-one-methods-container) and
 [callables.md](callables.md#api)). Operations stay internal: normal tests import
-`conversion.zig` relatively inside the runtime module
+`conversion.zig` relatively inside the hand-written test module
 ([architecture.md](architecture.md#internal-modules-and-test-access)).
 
 ## Not in this version

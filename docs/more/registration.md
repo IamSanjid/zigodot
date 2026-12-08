@@ -29,7 +29,7 @@ godot.Registry // == godot.registration.Registry
 ```
 
 The `registration/*.zig` helpers work without `Registry` but belong to this
-template's hand-written runtime and codegen stack; the layer is not a
+template's hand-written layer and codegen stack; the layer is not a
 standalone package. `Registry` adds grouping and lifecycle convenience.
 
 ## Class data vs class options
@@ -238,13 +238,13 @@ registrations; there is no separate public entry point for the preflight alone.
 
 - `godot.init` installs the initialize/deinitialize callbacks and creates the
   process-wide `Registry`.
-- `godot.initialize` registers each ordinary class at its
+- `godot.lifecycle.initialize` registers each ordinary class at its
   `ClassRegistration.register_at_level`. At the `.editor` level, and only inside
   an editor, it then registers `editor_classes` (no plugin dispatch) and
   `editor_plugin_classes` (registration followed by `editor_add_plugin`); see
   [Editor-only classes](#editor-only-classes) and
   [Editor plugins](#editor-plugins).
-- `godot.deinitialize` unregisters ordinary classes for the current level and
+- `godot.lifecycle.deinitialize` unregisters ordinary classes for the current level and
   removes each handled list entry so the minimum-level fallback cannot
   unregister it twice. At the `.editor` level inside an editor it also removes
   each plugin (`editor_remove_plugin` before
@@ -288,8 +288,8 @@ try godot.registry().addEditorClasses(
   symbol reports it). `addClasses` is not an editor-only path: `ClassOptions`
   keeps the class in `classes` and registers it in game runs too.
 - At the `.editor` level and only when `Engine.is_editor_hint` is true,
-  `godot.initialize` registers the class and its post-registration metadata;
-  `godot.deinitialize` unregisters it at the same level. No
+  `godot.lifecycle.initialize` registers the class and its post-registration metadata;
+  `godot.lifecycle.deinitialize` unregisters it at the same level. No
   `editor_add_plugin`/`editor_remove_plugin` dispatch happens for it, and a
   game process never sees it.
 - The examples are `src/example/TestEditorOnly.zig`
@@ -302,7 +302,7 @@ try godot.registry().addEditorClasses(
   claims `TestNode`). `src/entrypoint.zig` registers all three in one group;
   `TestEditorPlugin` constructs and installs the dock and inspector helpers
   from its plugin lifecycle ([Editor plugins](#editor-plugins)).
-- Helpers are never instantiated or added by the runtime: registration only puts
+- Helpers are never instantiated or added by the lifecycle: registration only puts
   the class in ClassDB. A plugin (or other editor code) constructs an instance
   and installs it. `add_control_to_dock` copies the dock tab title from the
   control's `name` when it runs, so set the name before that call
@@ -335,7 +335,7 @@ try godot.registry().addEditorPluginClasses(
 ```
 
 - The class is appended to `Registry.editor_plugin_classes`; the arena owns all
-  three lists, the runtime appends nothing, and deinitializing removes handled
+  three lists, the lifecycle appends nothing, and deinitializing removes handled
   entries.
 - `addEditorPluginClasses` takes `EditorClassOptions`, forcing
   `is_runtime = false`/`is_abstract = false`, and rejects any
@@ -348,14 +348,14 @@ try godot.registry().addEditorPluginClasses(
   inherits `EditorPlugin` through `Extends`/`Base`; the engine instantiates and
   adds a plugin by class name. The option set applies to the whole call, so a
   plugin class needs its own group.
-- At the `.editor` level, `godot.initialize` registers ordinary classes, then
+- At the `.editor` level, `godot.lifecycle.initialize` registers ordinary classes, then
   editor-only helpers, then runs the plugin loop only when
   `Engine.is_editor_hint` is true; a tools-enabled binary raises the level in a
   game run, so the level alone is not proof of an editor process. Inside the
   editor it registers the class and its post-registration metadata, then
   dispatches `editor_add_plugin`, which the engine queues until its
   `EditorNode` exists.
-- `godot.deinitialize` dispatches `editor_remove_plugin` *before*
+- `godot.lifecycle.deinitialize` dispatches `editor_remove_plugin` *before*
   `classdb_unregister_extension_class`, so the plugin leaves the editor while
   its class still exists, then unregisters the editor-only helpers. The hint
   check gates the same path in game runs.
@@ -363,9 +363,9 @@ try godot.registry().addEditorPluginClasses(
   call and never cached, because a library/process is not assumed to stay in one
   mode. Hot reload recreates the plugin through the normal full registry
   deinitialization/initialization; there is no retained editor state.
-- No entry-symbol guard is needed: the runtime owns the editor-hint skip. User
+- No entry-symbol guard is needed: `lifecycle.zig` owns the editor-hint skip. User
   code that needs editor detection can read the `Engine.is_editor_hint` binding
-  (`godot.singletons.Engine.get().isEditorHint()`); the runtime's internal
+  (`godot.singletons.Engine.get().isEditorHint()`); the lifecycle's internal
   helper wraps exactly that binding.
 
 `src/example/TestEditorPlugin.zig` is the minimal example
@@ -471,7 +471,7 @@ Fields without defaults are the user's responsibility: provide a default,
 initialize them with a `.init` initializer or in `InitCallback`, or accept that
 they are undefined until set. There is no implicit empty default for owning
 values: a `Property` `Ref` field declares `= .init(Ref(T).empty)` or another
-owned value. The runtime does not force a zero-initialization policy.
+owned value. The framework does not force a zero-initialization policy.
 
 For a class extending `RefCounted`, `Base.construct()` returns an object with
 refcount 1, which the engine create-instance contract expects. Do not call
@@ -532,7 +532,7 @@ On reload the engine:
 1. Stores the `PROPERTY_USAGE_STORAGE` values of every live instance, skipping
    values equal to a non-NIL class default and null objects without
    `PROPERTY_USAGE_STORE_IF_NULL`.
-2. Unloads the old library: `godot.deinitialize` unregisters the classes, and
+2. Unloads the old library: `godot.lifecycle.deinitialize` unregisters the classes, and
    for each live instance the engine calls our free-instance callback.
    `DeinitCallback` and opt-in property cleanup run there.
 3. Loads the new library and re-runs initialization, so the classes are
@@ -564,7 +564,7 @@ Consequences:
   attached pointer, and the method `ptrcall_func` adapter dereferences the
   instance handle, so calling either on a base with no instance is undefined
   behavior; the method `call_func` path is the only one that reports
-  `instance_is_null` instead. The runtime does not install a null-instance guard;
+  `instance_is_null` instead. The framework does not install a null-instance guard;
   treat such an instance as invalid in extension code.
 
 ## Properties
@@ -598,7 +598,7 @@ accessor-before-property constraint
 Signals, integer constants, and methods are not `ClassCreationInfo6` callbacks.
 They are registered per class, after the class itself. `Registry` stores an
 optional `post_registration_callback` for each registered class and
-`godot.initialize` runs it immediately after `classdb_register_extension_class6`,
+`godot.lifecycle.initialize` runs it immediately after `classdb_register_extension_class6`,
 for the same class and the same initialization level:
 
 - a class's `annotations.Signal` declarations register through
@@ -619,7 +619,7 @@ The ordering is a contract owned by
 [classdb.md](classdb.md#registration-pipeline): never defer this metadata to a
 later initialization level or after another class derives from it.
 `classdb_unregister_extension_class` drops the metadata with the class, so
-`godot.deinitialize` needs no extra calls.
+`godot.lifecycle.deinitialize` needs no extra calls.
 
 ## Namespace detection
 

@@ -1,10 +1,10 @@
-//! Build actions for the runtime layer tests and the template self-tests.
+//! Build actions for the hand-written layer tests and the template self-tests.
 //! Step names, descriptions, and step attachment stay in `build.zig`; this
 //! module builds actions and wires each action's internal dependencies.
 
 /// Inputs resolved by `build.zig`.
 pub const Options = struct {
-    /// Runtime/codegen layer root, for example `src/godot`.
+    /// Hand-written/codegen layer root, for example `src/godot`.
     layer_root: []const u8,
     bindings: *std.Build.Module,
     build_options: *std.Build.Module,
@@ -69,7 +69,7 @@ fn discoverCompileErrorProbes(b: *std.Build, layer_root: []const u8) []const Pro
     const relative_dir = b.fmt("{s}/tests/compile_errors", .{layer_root});
     b.dependOnDirectoryContents(b.path(relative_dir));
 
-    var dir = b.root.openDir(b.graph.io, relative_dir, .{ .iterate = true }) catch |err| @panic(
+    var dir = b.root().openDir(b.graph.io, relative_dir, .{ .iterate = true }) catch |err| @panic(
         b.fmt("cannot open compile-error probe directory '{s}': {t}", .{ relative_dir, err }),
     );
     defer dir.close(b.graph.io);
@@ -121,7 +121,7 @@ fn discoverCompileErrorProbes(b: *std.Build, layer_root: []const u8) []const Pro
     return probes.toOwnedSlice(b.allocator) catch @panic("OOM");
 }
 
-/// Builds the runtime layer test run step.
+/// Builds the hand-written layer test run step.
 pub fn godotTests(b: *std.Build, options: Options) *std.Build.Step {
     const godot_tests = b.addTest(.{
         .root_module = b.createModule(.{

@@ -91,9 +91,10 @@ operations sit on top:
 | `?*ExtensionClass` / `*ExtensionClass` | `null` (optional only), or exactly that extension instance | the registered instance, or null |
 
 - Extension instances are never engine pointers: reduction walks
-  `reflect.engineBasePointer` through the `Base(direct parent)` marker at every
-  level. A missing marker, or a declared class outside the value's engine base
-  chain, is a compile error.
+  `reflect.engineBasePointerConst` for read-only views and
+  `reflect.engineBasePointer` for mutable owners through the `Base(direct
+  parent)` marker at every level. A missing marker, or a declared class outside
+  the value's engine base chain, is a compile error.
 - Engine subclass pointers are accepted and pointer-cast to the declared class;
   Godot's single inheritance puts the base at offset zero, the same assumption
   the generated bindings and `as` already rely on.
@@ -117,9 +118,20 @@ It is not the public `Variant.Borrowed` view: it returns a raw binding `Variant`
 and takes `dispatcher` for object instance ids. It accepts pointer arguments only
 (`*T`, `*const T`, `?*T`, `?*const T`) for every inline builtin, class pointer,
 scalar, enum, and bitfield, and rejects packed arrays and heap-backed builtins.
-The raw-value `borrow` forms below belong to the hand-written `Variant`; this
-bindgen-layer helper stays pointer-based and is used by generated vararg code,
-not by the user-facing codegen API.
+The raw-value `borrow` forms below belong to the hand-written `Variant`.
+Generated binding wrappers use this pointer-only helper to build fixed
+`builtins.Variant` arguments for raw calls; the codegen vararg path is separate.
+
+## Vararg calls
+
+Generated vararg wrappers (such as `Callable.call` and `Signal.emit` on generated
+builtins) accept supported Zig values and encode them through
+`variant_args.varArgs`. Pointers and optionals lend only when the target is
+borrowable; packed values and owning converter forms are copied. The wrapper
+converts each encoded entry to `bindings.builtins.Variant`, runs the synchronous
+binding call, then deinits the owned entries. Borrowed views are call-scoped and
+must not be stored. The wrapper releases only the copies it encoded; the caller
+still owns and must release each by-value input value.
 
 ## Ownership
 
@@ -282,7 +294,7 @@ Godot 4 cannot register an extension class that inherits another extension class
 Runtime registration is therefore scoped to a **direct extension class over an
 engine class**. The conversion helpers can still traverse a manually established
 extension -> extension chain when its Base markers and instance bindings exist,
-but the current runtime cannot register it (the Registry has a guard).
+but the current registration layer cannot register it (the Registry has a guard).
 
 ## Packed arrays
 

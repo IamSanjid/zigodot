@@ -548,7 +548,7 @@ The engine array editor reads the element spec and constrains element editors to
 the declared type (node picker for `Node`, resource editor for `Resource`, a
 resource picker with the class name otherwise, runtime type when untyped); the
 dictionary editor uses the key and value specs. A custom per-element UI needs an
-`EditorInspectorPlugin`; the runtime provides none.
+`EditorInspectorPlugin`; this repository provides none.
 
 The hint does not type the stored container, retype a container assigned through
 `Object.set`, or change conversion. Set engine typing on the container itself
@@ -1123,7 +1123,7 @@ deinitialized. A custom `.set` must make the same guarantee.
 The preset lives in `godot.annotations.property` and uses
 `godot.builtins.isManaged` for managed builtins plus value `deinit` for
 `Ref`/wrappers. The low-level `godot.ownership` retain/release helpers are for
-runtime internals; property storage uses `Ref` and its `.best_effort` deinit
+hand-written internals; property storage uses `Ref` and its `.best_effort` deinit
 instead of manual reference counting.
 
 ### Custom accessors

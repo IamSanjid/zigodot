@@ -23,21 +23,29 @@ pub fn EngineBaseType(comptime T: type) type {
     return EngineBaseType(Parent);
 }
 
-/// Borrowed ultimate engine object behind the class instance `instance`.
+/// Borrowed mutable ultimate engine object behind the class instance `instance`.
 ///
 /// Engine object classes return `instance` itself. Extension classes walk the
 /// Base marker chain: every extension level's marker points at its direct parent
 /// instance, so the final step yields the engine object the engine owns.
 ///
 /// The returned pointer aliases existing storage; no ownership changes. The
-/// chain is validated at compile time by `EngineBaseType`.
-pub fn engineBasePointer(comptime T: type, instance: *const T) *EngineBaseType(T) {
-    const root: *T = @constCast(instance);
-    if (comptime objects.isEngineObjectClass(T)) {
-        return root;
-    } else {
-        return @ptrCast(@alignCast(engineBasePointerStep(T, @ptrCast(root))));
-    }
+/// chain is validated at compile time by `EngineBaseType`. Engine operations
+/// that mutate the object require this mutable form; use
+/// `engineBasePointerConst` for a read-only view.
+pub fn engineBasePointer(comptime T: type, instance: *T) *EngineBaseType(T) {
+    if (comptime objects.isEngineObjectClass(T)) return instance;
+    return @ptrCast(@alignCast(engineBasePointerStep(T, @ptrCast(instance))));
+}
+
+/// Read-only mirror of `engineBasePointer` for const views.
+///
+/// Every step of the marker chain is const, so a `*const T` caller cannot be
+/// handed the mutable engine object. The returned pointer aliases existing
+/// storage; no ownership changes.
+pub fn engineBasePointerConst(comptime T: type, instance: *const T) *const EngineBaseType(T) {
+    if (comptime objects.isEngineObjectClass(T)) return instance;
+    return @ptrCast(@alignCast(engineBasePointerConstStep(T, @ptrCast(instance))));
 }
 
 /// Compile-time check: every extension level must declare a Base marker for its
@@ -55,16 +63,25 @@ fn requireExtensionBase(comptime T: type, comptime Parent: type) void {
         ")`) so its engine base can be resolved.");
 }
 
-/// One step of the runtime Base marker walk. `T` is the current class type.
+/// One step of the mutable Base marker walk. `T` is the current class
+/// type. Every intermediate pointer stays mutable because the final engine
+/// object is mutable.
 fn engineBasePointerStep(comptime T: type, instance: *anyopaque) *anyopaque {
-    if (comptime objects.isEngineObjectClass(T)) {
-        return instance;
-    } else {
-        const Parent = hierarchy.extendsType(T) orelse @compileError("'" ++ @typeName(T) ++ "' has a malformed Extends declaration.");
-        const typed: *const T = @ptrCast(@alignCast(instance));
-        const parent = base.basePointer(T, Parent, typed) orelse unreachable;
-        return engineBasePointerStep(Parent, @ptrCast(parent));
-    }
+    if (comptime objects.isEngineObjectClass(T)) return instance;
+    const Parent = hierarchy.extendsType(T) orelse @compileError("'" ++ @typeName(T) ++ "' has a malformed Extends declaration.");
+    const typed: *T = @ptrCast(@alignCast(instance));
+    const parent = base.basePointer(T, Parent, typed) orelse unreachable;
+    return engineBasePointerStep(Parent, @ptrCast(parent));
+}
+
+/// Const mirror of `engineBasePointerStep`; the walk never leaves read-only
+/// storage.
+fn engineBasePointerConstStep(comptime T: type, instance: *const anyopaque) *const anyopaque {
+    if (comptime objects.isEngineObjectClass(T)) return instance;
+    const Parent = hierarchy.extendsType(T) orelse @compileError("'" ++ @typeName(T) ++ "' has a malformed Extends declaration.");
+    const typed: *const T = @ptrCast(@alignCast(instance));
+    const parent = base.basePointerConst(T, Parent, typed) orelse unreachable;
+    return engineBasePointerConstStep(Parent, @ptrCast(parent));
 }
 
 const base = @import("base.zig");

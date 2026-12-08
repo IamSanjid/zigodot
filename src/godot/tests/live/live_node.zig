@@ -58,7 +58,7 @@ pub const LiveNode = struct {
 
     /// Emits `Signaled` while entering the tree; the GDScript suite connects
     /// before `add_child` and checks the delivered values.
-    pub fn _ready(self: *const @This()) void {
+    pub fn _ready(self: *@This()) void {
         var text = godot.builtins.String.fromLatin1("borrowed");
         defer text.deinit();
 
@@ -70,7 +70,7 @@ pub const LiveNode = struct {
         var payload = godot.builtins.Variant.init(i32, 42);
         defer payload.deinit();
 
-        _ = Signaled.emit(self, .{
+        _ = godot.signal(self, .Signaled).emit(.{
             text,
             numbers,
             payload,

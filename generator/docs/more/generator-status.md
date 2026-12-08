@@ -90,9 +90,13 @@ parse, tracked below with the other gaps.
   `overlay/templates.zig`; codegen `replace`/`artifact`, bindgen `artifact`)
 - generated `Callable` aliases for the hand-written `callable.zig` constructors
   and `MemberContext`, alias-only and deliberately cyclic
-- engine class signals emit `signal.Signal("<engine_name>", .{ ... })`
-  descriptors with optional `?*Node` object arguments and class files importing
-  the hand-written `signal.zig`; output is data-only with no connect or emit
+- engine class signals emit `signal_mod.Signal("<engine_name>", .{ ... })`
+  descriptors with optional `?*Node` object arguments and inherited signals
+  alias the ancestor descriptor; class files import the hand-written
+  `signal.zig` as `signal_mod`, and classes with own or inherited signals expose
+  one shared `signal` method (`pub const signal = signal_mod.signal;`) after
+  those declarations, so inherited-only classes bind them too; classes without
+  signals emit no alias or import. Generated output has no connect or emit
   policy, and marker identity does not register signals (registration scans
   extension classes only). Contract:
   [signals.md#generated-engine-signals](../../../docs/more/signals.md#generated-engine-signals).
@@ -101,14 +105,17 @@ parse, tracked below with the other gaps.
 - class `construct`/`constructLegacy()` typed handles
   (`NOTIFICATION_POSTINITIALIZE`) with conditional `ownership.zig`/`enums.zig`
   imports
-- relative `<out_dir>/runtime.zig` import; unsupported overlays warn and are
-  ignored
+- relative `<out_dir>/dispatcher.zig` and `<out_dir>/reflect/reflect.zig`
+  imports plus the conditional `<out_dir>/variant_args.zig` import; unsupported
+  overlays warn and are ignored
 - enum doc inference (`Basis.from_euler` `order`), canonical bitfield slots, and
   target-aware `bitpack struct` padding; virtual `self` constness and inherited
   virtual forwarding
 - cached default literals, `String.fromUtf8` error-path deinit, inlined
-  compile-time defaults, Variant `borrow`/`init`/`as(T)`, and
-  codegen-to-bindgen varargs
+  compile-time defaults, Variant `borrow`/`init`/`as(T)`, and varargs split by
+  layer: codegen wrappers encode supported Zig values through
+  `variant_args.varArgs` and bridge them to binding Variants, while bindgen
+  wrappers take binding Variants directly
 - host-targeted generator/translate-c; non-Windows PDB skip
 - shared `naming.zig` policy, `GodotClassName` lookup, and custom-section parser
   (`file`, `artifact`, `extend`, `replace` placements)
@@ -162,7 +169,7 @@ set, so a clean-checkout check is still deferred.
 ### Generated formatting
 
 Generated output is not formatted: `zig fmt --check src/godot` fails for 2,205
-of the 2,443 `.zig` files under `src/godot` on the current tree. Formatting
+of the 2,448 `.zig` files under `src/godot` on the current tree. Formatting
 policy belongs to the deferred generated-code validation work; only the
 hand-written sources under `generator/` are kept formatted.
 

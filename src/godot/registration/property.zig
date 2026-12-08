@@ -265,14 +265,14 @@ fn registerSection(
     // The registration family follows the section tree: a nested section is a
     // subgroup even when `.depth` overrides its inspector indent.
     if (comptime !section.is_subgroup) {
-        runtime.dispatch(.classdb_register_extension_class_property_group, .{
+        dispatcher.dispatch(.classdb_register_extension_class_property_group, .{
             library,
             class_name,
             &section_name,
             &prefix,
         });
     } else {
-        runtime.dispatch(.classdb_register_extension_class_property_subgroup, .{
+        dispatcher.dispatch(.classdb_register_extension_class_property_subgroup, .{
             library,
             class_name,
             &section_name,
@@ -293,10 +293,10 @@ fn registerProperty(
     var hint_string = builtins.String.fromComptimeLatin1(desc.hint_string);
     const info: interface.PropertyInfo = .{
         .type = requiredVariantType(T, desc),
-        .name = @as(interface.StringNamePtr, @ptrCast(&name)),
-        .class_name = @as(interface.StringNamePtr, @ptrCast(&property_class_name)),
+        .name = @ptrCast(&name),
+        .class_name = @ptrCast(&property_class_name),
         .hint = @backingInt(desc.hint),
-        .hint_string = @as(interface.StringPtr, @ptrCast(&hint_string)),
+        .hint_string = @ptrCast(&hint_string),
         .usage = property.usageBits(desc.usage),
     };
 
@@ -307,19 +307,19 @@ fn registerProperty(
         builtins.StringName.fromComptimeLatin1("");
 
     if (desc.index >= 0) {
-        runtime.dispatch(.classdb_register_extension_class_property_indexed, .{
+        dispatcher.dispatch(.classdb_register_extension_class_property_indexed, .{
             library,
             class_name,
-            @as(?*const interface.PropertyInfo, &info),
+            &info,
             &setter_name,
             &getter_name,
             desc.index,
         });
     } else {
-        runtime.dispatch(.classdb_register_extension_class_property, .{
+        dispatcher.dispatch(.classdb_register_extension_class_property, .{
             library,
             class_name,
-            @as(?*const interface.PropertyInfo, &info),
+            &info,
             &setter_name,
             &getter_name,
         });
@@ -362,5 +362,5 @@ const property = @import("../annotations/property.zig");
 const builtins = @import("../builtins/builtins.zig");
 const call = @import("../call.zig");
 const conversion = @import("../conversion.zig");
-const runtime = @import("../runtime.zig");
+const dispatcher = @import("../dispatcher.zig");
 const methods = @import("methods.zig");

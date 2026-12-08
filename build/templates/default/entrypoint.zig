@@ -1,5 +1,5 @@
 pub const std_options: std.Options = .{
-    .logFn = godot.richLogFn,
+    .logFn = godot.log.richLogFn,
 };
 
 export fn ${NameIdent}_init(

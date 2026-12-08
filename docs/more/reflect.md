@@ -29,11 +29,13 @@ registers no classes.
   only a single-item pointer/optional pointer to a class type descending from
   `RefCounted`. Arrays, many-pointers, slices, and class values are rejected.
 - `base.zig` discovers Base marker fields structurally (a normal struct declaring
-  `BaseFor` plus `get`/`set` accessors), so `Variant` and registration can use
-  them without importing annotations.
+  `BaseFor` plus `get`/`getConst`/`set` accessors), so `Variant` and registration
+  can use them without importing annotations. `basePointer` uses the marker's
+  mutable `get`; `basePointerConst` uses `getConst` for read-only walks.
 - `extension.zig` resolves an extension class to the ultimate engine object it
-  wraps (`EngineBaseType`) and walks the runtime marker chain
-  (`engineBasePointer`). Every extension level needs one
+  wraps (`EngineBaseType`) and walks the marker chain
+  (`engineBasePointer`, or `engineBasePointerConst` for read-only views). Every
+  extension level needs one
   `Base(<direct parent>)` marker field; the terminal engine class needs none.
   Missing or mismatched markers are compile errors.
 - `className` returns `GodotClassName` when present, otherwise the exact short

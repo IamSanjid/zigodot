@@ -1,8 +1,8 @@
 # Generator bindgen backend
 
 Bindgen emits the raw standalone bindings under `src/godot/bindings` by default.
-It is independent of codegen, does not use the host runtime, and every generated
-wrapper takes an explicit `dispatcher: anytype`.
+It is independent of codegen, and every generated wrapper takes an explicit
+`dispatcher: anytype`.
 
 Bindgen resolves one render plan for the extension API plus a separate plan for
 the `interface.zig` wrapper, verifies both against their inputs before the
@@ -191,11 +191,12 @@ process-lifetime pointer; the wrapper caches nothing.
   (takes `dispatcher`; accepts pointers to scalars, enums, bitfields, class
   pointers and inline builtins; packed arrays and heap-backed builtins need the
   owning constructor and are rejected). It returns a raw binding Variant, not
-  the public codegen `Variant.borrow` that returns `Variant.Borrowed`. Bindgen
-  assembles the final engine pointer array from `vargs` already converted by
-  codegen, and validates fixed argument types before emitting, so an API bump
-  fails with `error.UnsupportedVarargFixedArgument` instead of a lazy caller
-  error.
+  the public codegen `Variant.borrow` that returns `Variant.Borrowed`. The
+  `vargs` of a bindgen wrapper is a tuple or comptime-known array of binding
+  Variants, and bindgen builds the engine pointer array from it. The caller
+  supplies those Variants. Bindgen validates fixed argument types before
+  emitting, so an API bump fails with
+  `error.UnsupportedVarargFixedArgument` instead of a lazy caller error.
 - Vararg return conversion is limited to the cases generated today; unsupported
   types fail generation explicitly.
 - Enum and bitfield slots are canonical; see

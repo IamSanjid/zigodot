@@ -209,7 +209,7 @@ fn createCallable(
         .callable_userdata = @ptrCast(payload),
         // Engine library identity for `callable_custom_get_userdata`; the
         // per-typing tag is payload-only.
-        .token = runtime.library(),
+        .token = dispatcher.default().library,
         .object_id = payload.object_id,
         .call_func = call_func,
         .is_valid_func = makeIsValidFunc(PayloadT, Entry),
@@ -220,7 +220,7 @@ fn createCallable(
         .to_string_func = makeToStringFunc(PayloadT),
         .get_argument_count_func = makeArgumentCountFunc(Entry),
     };
-    runtime.dispatch(.callable_custom_create2, .{
+    dispatcher.dispatch(.callable_custom_create2, .{
         @as(interface.UninitializedTypePtr, @ptrCast(&callable)),
         &info,
     });
@@ -260,7 +260,7 @@ fn objectInstanceId(object: anytype) interface.ObjectInstanceID {
             "' has no 'getInstanceId' declaration; engine object classes re-declare inherited Object methods.",
     );
 
-    const instance = reflect.nonNullObjectPointer(target.class, target, object) orelse return 0;
+    const instance = reflect.nonNullObjectPointerConst(target.class, target, object) orelse return 0;
     return instance.getInstanceId();
 }
 
@@ -738,7 +738,7 @@ fn makeObjectScopedValidFunc(comptime PayloadT: type) interface.CallableCustomIs
     return &struct {
         fn isValid(callable_userdata: ?*anyopaque) callconv(.c) bool {
             const payload = payloadOf(PayloadT, callable_userdata) orelse return false;
-            return runtime.dispatch(.object_get_instance_from_id, .{payload.object_id}) != null;
+            return dispatcher.dispatch(.object_get_instance_from_id, .{payload.object_id}) != null;
         }
     }.isValid;
 }
@@ -856,4 +856,4 @@ const builtins = @import("builtins/builtins.zig");
 const call = @import("call.zig");
 const classes = @import("classes/classes.zig");
 const reflect = @import("reflect/reflect.zig");
-const runtime = @import("runtime.zig");
+const dispatcher = @import("dispatcher.zig");

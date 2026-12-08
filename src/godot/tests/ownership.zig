@@ -29,18 +29,16 @@ const NodeExtension = struct {
 fn analyzeNullablePointers() void {
     godot.ownership.retainRefCounted(?*classes.core.RefCounted, null);
     godot.ownership.releaseRefCounted(?*classes.core.RefCounted, null);
-    godot.ownership.retainRefCounted(?*const classes.core.RefCounted, null);
-    godot.ownership.releaseRefCounted(?*const classes.core.RefCounted, null);
     godot.ownership.retainRefCounted(?*RefCountedExtension, null);
-    godot.ownership.releaseRefCounted(?*const RefCountedExtension, null);
+    godot.ownership.releaseRefCounted(?*RefCountedExtension, null);
 }
 
 /// Compile-only coverage; analyzed on every build.
 fn analyzeOwnedPointers() void {
     godot.ownership.retainRefCounted(*classes.core.RefCounted, undefined);
-    godot.ownership.releaseRefCounted(*const classes.core.RefCounted, undefined);
+    godot.ownership.releaseRefCounted(*classes.core.RefCounted, undefined);
     godot.ownership.retainRefCounted(*RefCountedExtension, undefined);
-    godot.ownership.releaseRefCounted(*const RefCountedExtension, undefined);
+    godot.ownership.releaseRefCounted(*RefCountedExtension, undefined);
 }
 
 /// Compile-only coverage; analyzed on every build.
@@ -171,10 +169,8 @@ fn analyzeOwneds() void {
 test "null optional retain and release are no-ops" {
     godot.ownership.retainRefCounted(?*classes.core.RefCounted, null);
     godot.ownership.releaseRefCounted(?*classes.core.RefCounted, null);
-    godot.ownership.retainRefCounted(?*const classes.core.RefCounted, null);
-    godot.ownership.releaseRefCounted(?*const classes.core.RefCounted, null);
     godot.ownership.retainRefCounted(?*RefCountedExtension, null);
-    godot.ownership.releaseRefCounted(?*const RefCountedExtension, null);
+    godot.ownership.releaseRefCounted(?*RefCountedExtension, null);
 }
 
 test "null Ref owns nothing and stays empty" {

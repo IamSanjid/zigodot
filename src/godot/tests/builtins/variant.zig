@@ -120,7 +120,11 @@ comptime {
 
                 base_ptr: *B = undefined,
 
-                pub fn get(self: *const @This()) *B {
+                pub fn get(self: *@This()) *B {
+                    return self.base_ptr;
+                }
+
+                pub fn getConst(self: *const @This()) *const B {
                     return self.base_ptr;
                 }
 
@@ -224,19 +228,19 @@ comptime {
         // The raw bindgen `Variant.borrow` has a separate generic object branch.
         // Instantiate it here with concrete binding classes so the binding
         // layer's class-pointer cast cannot regress lazily.
-        fn rawBorrowEngine(dispatcher: *const runtime.DefaultDispatcher, node: *bindings.classes.core.Node) void {
+        fn rawBorrowEngine(dispatcher: *const godot.dispatcher.Default, node: *bindings.classes.core.Node) void {
             _ = bindings.builtins.Variant.borrow(dispatcher, bindings.classes.core.Node, node);
         }
 
-        fn rawBorrowOptional(dispatcher: *const runtime.DefaultDispatcher, node: ?*bindings.classes.core.Node) void {
+        fn rawBorrowOptional(dispatcher: *const godot.dispatcher.Default, node: ?*bindings.classes.core.Node) void {
             _ = bindings.builtins.Variant.borrow(dispatcher, bindings.classes.core.Node, node);
         }
 
-        fn rawBorrowRefCounted(dispatcher: *const runtime.DefaultDispatcher, resource: *bindings.classes.core.RefCounted) void {
+        fn rawBorrowRefCounted(dispatcher: *const godot.dispatcher.Default, resource: *bindings.classes.core.RefCounted) void {
             _ = bindings.builtins.Variant.borrow(dispatcher, bindings.classes.core.RefCounted, resource);
         }
 
-        fn rawBorrowInline(dispatcher: *const runtime.DefaultDispatcher) void {
+        fn rawBorrowInline(dispatcher: *const godot.dispatcher.Default) void {
             inline for (.{
                 bindings.builtins.String,
                 bindings.builtins.StringName,
@@ -411,4 +415,3 @@ const builtins = godot.builtins;
 const classes = godot.classes;
 const Object = classes.core.Object;
 const reflect = godot.reflect;
-const runtime = godot.runtime;

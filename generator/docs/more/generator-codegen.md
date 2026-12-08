@@ -1,9 +1,9 @@
 # Generator codegen backend
 
-Codegen emits the automatic-dispatch layer: it supplies `runtime.dispatcher()` and
-converts between codegen-facing types and binding types. `--out-dir` /
-`--output-dir` is required, `--out-dir` being canonical; there is no fixed output
-path.
+Codegen emits the automatic-dispatch layer: its wrappers call
+`dispatcher.default()` and convert between codegen-facing types and binding
+types. `--out-dir` / `--output-dir` is required, `--out-dir` being canonical;
+there is no fixed output path.
 
 Codegen resolves and verifies its render plan before creating the output root,
 then `dispatch.zig` walks the plan's tagged declaration list. Renderers emit
@@ -29,19 +29,29 @@ planning.
   singletons.zig
 ```
 
-Codegen does not generate `builtins/builtins.zig`, the hand-written runtime
-`runtime.zig`, or the public facade `godot.zig`.
+Codegen does not generate `builtins/builtins.zig`, the hand-written
+`dispatcher.zig`, `lifecycle.zig`, `variant_args.zig`, or the public facade
+`godot.zig`.
 
 ## Import contract
 
 - bindings: a module named `bindings` by default (`--bindings-module` renames it).
-- runtime: the hand-written file at `<out_dir>/runtime.zig`, imported relatively:
-  `../../runtime.zig` from `classes/<api_type>/` and `builtins/generated/`,
-  `../runtime.zig` from `classes/` and `utility/`, and `runtime.zig` from
-  `singletons.zig`.
+- dispatcher: the hand-written file at `<out_dir>/dispatcher.zig`, imported
+  relatively: `../../dispatcher.zig` from `classes/<api_type>/` and
+  `builtins/generated/`, `../dispatcher.zig` from `classes/` and `utility/`, and
+  `dispatcher.zig` from `singletons.zig`.
+- reflect: the hand-written file at `<out_dir>/reflect/reflect.zig`, imported as
+  `reflect` with `../../reflect/reflect.zig`. Every generated class file imports
+  it; of the generated builtins only the ones whose custom sections need it
+  (`Array`, `Dictionary`, `StringName`) do.
 - builtins: through the hand-written aggregate; classes use
   `../../builtins/builtins.zig`, utility uses `../builtins/builtins.zig`, and
   generated builtins use `../builtins.zig`.
+- `variant_args.zig`: class, generated-builtin, and utility files import the
+  hand-written `<out_dir>/variant_args.zig` only when a vararg wrapper renders;
+  `../../variant_args.zig` from class files with an api type and from generated
+  builtins; `../variant_args.zig` from class files without an api type and from
+  utility.
 - `ownership.zig`: class files import it only when a signature references
   `ownership.Ref` (`constructLegacy` or a `RefCounted` engine-method result);
   `../../ownership.zig` with an api type, `../ownership.zig` without.
@@ -50,9 +60,11 @@ Codegen does not generate `builtins/builtins.zig`, the hand-written runtime
   `../construct.zig` without.
 - `enums.zig`: class files import it when a signature references an engine enum
   type; `../../enums.zig` with an api type, `../enums.zig` without.
-- `signal.zig`: class files import it whenever they emit engine-signal
-  descriptors (see [Engine signal descriptors](#engine-signal-descriptors));
-  `../../signal.zig` with an api type, `../signal.zig` without.
+- `signal.zig`: class files import it as `signal_mod` whenever they declare any
+  signal, own or inherited, because they also carry the shared `signal` method
+  (see [Engine signal descriptors](#engine-signal-descriptors)); a class with no
+  signals imports neither. `../../signal.zig` with an api type, `../signal.zig`
+  without.
 - the generated `Callable` builtin also aliases the hand-written
   `<out_dir>/callable.zig` as `../../callable.zig` (see
   [Hand-written callable aliases](#hand-written-callable-aliases)); no other
@@ -88,15 +100,20 @@ Each class is a codegen-owned `opaque` type with:
   virtuals are metadata only; optional wrappers forward to the binding virtual
   wrappers and follow the engine-method return rule (`ownership.Ref` for a
   `RefCounted` result).
-- one `signal.Signal` descriptor per engine class signal, including inherited
-  ones, with resolved argument declarations (the same unified descriptor
-  `godot.annotations.Signal` declares)
+- one `signal_mod.Signal` descriptor per own engine class signal with resolved
+  argument declarations (the same unified descriptor `godot.annotations.Signal`
+  declares), plus one `Extends.<Name>` alias per inherited signal
+- a shared `signal` method, `pub const signal = signal_mod.signal;`, emitted once
+  after all descriptors and aliases, so `self.signal(.Sig)` returns the
+  instance-bound `signal_mod.SignalInstance` handle for own and inherited
+  signals; a class with no signals emits no signal declarations and imports
+  neither `signal_mod` nor the alias
 - a `Properties` namespace with codegen `Type`, getter, setter and index
 - methods and options structs
 
 Methods:
 
-- implicit `runtime.dispatcher()`
+- wrappers acquire the dispatcher with `dispatcher.default()`
 - a `RefCounted` class return becomes `ownership.Ref(Class)`: the wrapper moves
   the binding's raw owning pointer into a `Ref` struct literal with no extra
   retain, and other object returns stay raw pointers.
@@ -110,8 +127,10 @@ Methods:
   runtime-owned defaults stay optional via the `if (self.field) |value|` path,
   and caller-provided values stay borrowed with only binding-constructed
   defaults deinitialized
-- varargs accept a tuple/array of codegen Variants from the library utility and
-  convert each with `toBinding` into a binding Variant stack array
+- varargs take `vargs: anytype` over a tuple or comptime-known array of supported
+  Zig values: `variant_args.varArgs` encodes them into codegen Variants, each is
+  bridged with `toBinding` into a binding Variant stack array, and owned encoded
+  entries are released after the synchronous binding call
 
 Inherited methods and optional virtuals are forwarded through the binding class
 so parent virtual behavior remains reachable.
@@ -127,7 +146,7 @@ One file is generated per non-primitive `builtin_classes` entry at
 - `toBinding` / `fromBinding` from
   `generator/codegen/custom/templates/builtins/conversions.zig.tpl`
 - `from<GodotClassName>(value)`: the self copy constructor for every managed and
-  packed builtin. The runtime uses it where it needs another owned handle
+  packed builtin. The hand-written layer uses it where it needs another owned handle
   (`godot.collections` `toEngine`, `.borrow` method and virtual results); a
   transferred method or virtual result (`.take` or a plain virtual result) moves
   the implementation handle instead of copying. See
@@ -154,20 +173,26 @@ and no other generated builtin may import hand-written policy.
 
 ### Engine signal descriptors
 
-Engine class signals use the unified `signal.Signal` descriptor
+Engine class signals use the unified `signal_mod.Signal` descriptor
 `godot.annotations.Signal` declares:
 
 ```zig
-pub const ChildEnteredTree = signal.Signal("child_entered_tree", .{
+pub const ChildEnteredTree = signal_mod.Signal("child_entered_tree", .{
     .{ "node", ?*Node },
 });
 ```
 
-- The generated side carries data only: the comptime engine name and the
-  resolved argument declarations. `signal.zig` supplies the descriptor surface
-  (`name`, `args`, `ConnectOptions`, marker identity, typed emit, typed connect,
-  compile-time validation, the connect flag policy, and the `Connection` handle),
-  so generated output has no connect or emit policy and no signal wrappers.
+- The generated side carries the comptime engine name and the resolved argument
+  declarations, plus one shared `signal` method
+  (`pub const signal = signal_mod.signal;`): `self.signal(.Sig)` forwards to
+  `signal_mod.signal(self, .Sig)` and returns the instance-bound handle. The
+  method is emitted after the own descriptors and inherited aliases for every
+  class that declares a signal, so a class with only inherited signals still
+  binds them through `self.signal(.InheritedSig)`.
+  `signal.zig` supplies the descriptor surface (`name`, `args`,
+  `ConnectOptions`, marker identity, typed emit, typed connect, compile-time
+  validation, the connect flag policy, and the `Connection` handle), so
+  generated output has no connect or emit policy and no per-signal wrappers.
 - Codegen resolves argument types through the same class/type mapping as method
   signatures; object-pointer arguments are optional (`?*Node`) because engine
   callables reject non-optional handler parameters, though the engine still
@@ -179,12 +204,16 @@ pub const ChildEnteredTree = signal.Signal("child_entered_tree", .{
   ptrcall `real_t` spelling does not apply, and typed emit/connect use `f64`
   handlers and values. See
   [signals.md#generated-engine-signals](../../../docs/more/signals.md#generated-engine-signals).
-- A class file that emits a descriptor imports `<out_dir>/signal.zig` (relative
-  to the class file), forming a deliberate file-level cycle with the `classes`
-  aggregate that `signal.zig` imports; keep the generated side data-only.
+- A class file with own or inherited signals imports `<out_dir>/signal.zig` as
+  `signal_mod` (relative to the class file), forming a deliberate file-level
+  cycle with the `classes` aggregate that `signal.zig` imports; keep generated
+  class files to the descriptors, the inherited aliases, the shared `signal`
+  method, and that import. Classes without signals emit none of them.
 - The canonical contract, registration caveat, and live coverage are in
   [signals.md#generated-engine-signals](../../../docs/more/signals.md#generated-engine-signals).
 - Generator tests (`zig build test-generator`) pin the descriptor shape, import,
+  shared `signal` method and its single occurrence for own-only and
+  inherited-only classes, the absence of both for classes without signals, the
   `?*Node` object argument, the `f64` mapping of `float` arguments regardless of
   `real_t` or input `meta` (`int` stays `i64`), and the absence of connect
   policy.
@@ -211,7 +240,7 @@ and qualifies every builtin type reference:
 pub inline fn angle(self: *const builtins.Vector2) f32 {
     const result = bindings.builtins.Vector2.angle(
         @ptrCast(self),
-        runtime.dispatcher(),
+        dispatcher.default(),
     );
     return result;
 }
@@ -234,13 +263,14 @@ builtin is added or removed.
 
 ```zig
 pub inline fn sin(angle: f64) f64 {
-    return bindings.utility.math.sin(runtime.dispatcher(), angle);
+    return bindings.utility.math.sin(dispatcher.default(), angle);
 }
 ```
 
 Class pointers use `@ptrCast`; builtins use `toBinding` / `fromBinding`; enums and
-native values are direct. Varargs accept codegen Variants and convert to binding
-Variants before the binding call.
+native values are direct. Vararg functions take `vargs: anytype`, encode the
+values through `variant_args.varArgs`, and pass the bridged binding Variant
+array to the binding call.
 
 ## Artifacts
 
@@ -251,7 +281,7 @@ Variants before the binding call.
 - `native.zig`: aliases to `bindings.native`
 - `singletons.zig`: high-level singleton accessors delegating to the bindings
   lazy cache; each `get()` returns
-  `@ptrCast(bindings.singletons.<Name>.get(runtime.dispatcher()))`, with no local
+  `@ptrCast(bindings.singletons.<Name>.get(dispatcher.default()))`, with no local
   instance global.
 
 ## Function metadata

@@ -116,7 +116,7 @@ fn engineConnected(metadata: Connection.Metadata) bool {
 }
 
 fn objectFromId(id: interface.ObjectInstanceID) ?*classes.core.Object {
-    const raw = runtime.dispatch(.object_get_instance_from_id, .{id});
+    const raw = dispatcher.dispatch(.object_get_instance_from_id, .{id});
     return @ptrCast(raw);
 }
 
@@ -145,9 +145,10 @@ pub fn Signal(comptime signal_name: [:0]const u8, comptime signal_args: anytype)
         /// flag combination has a stated policy.
         pub const ConnectOptions = ObjectConnectOptions;
 
-        /// Emits this signal on `owner`, a `*T` or `*const T` engine or extension
-        /// class instance resolved through the `Base` chain. `values` is a
-        /// positional tuple of declared Zig values in declaration order,
+        /// Emits this signal on `owner`, a mutable `*T` engine or extension class
+        /// instance resolved through the `Base` chain. Emitting changes engine
+        /// object state, so a read-only `*const T` view is rejected. `values` is
+        /// a positional tuple of declared Zig values in declaration order,
         /// converted through the conversion layer; null optionals emit as nil.
         /// See docs/signals.md.
         pub fn emit(owner: anytype, values: anytype) enums.Error {
@@ -321,6 +322,152 @@ pub fn Signal(comptime signal_name: [:0]const u8, comptime signal_args: anytype)
             );
         }
     };
+}
+
+/// Instance-bound handle for signal `sig` on `T` or an ancestor: the
+/// descriptor's emit and connect forms with `owner` already bound. Create it
+/// with `signal`; the handle owns nothing and needs no cleanup.
+pub fn SignalInstance(comptime T: type, comptime sig: anytype) type {
+    if (!reflect.isClassType(T)) @compileError("Expected an engine class or derived from engine class, found: " ++ @typeName(T));
+
+    const SignalDecl = struct {
+        fn F(comptime U: type) ?type {
+            if (@TypeOf(sig) == type) {
+                if (!marker_kind.is(sig, .signal)) {
+                    return null;
+                }
+                return sig;
+            }
+            const signal_tag_name: [:0]const u8 = if (@TypeOf(sig) == @EnumLiteral())
+                @tagName(sig)
+            else
+                sig;
+            return lookup(U, signal_tag_name);
+        }
+
+        fn lookup(comptime U: type, comptime signal_tag_name: [:0]const u8) ?type {
+            if (U == void) return null; // reached Object.Extends
+            @setEvalBranchQuota(2000);
+            if (@hasDecl(U, signal_tag_name)) {
+                const Decl = @field(U, signal_tag_name);
+                if (@TypeOf(Decl) == type or marker_kind.is(Decl, .signal)) {
+                    return Decl;
+                }
+            }
+            for (std.meta.declarations(U)) |decl| {
+                const Decl = @field(U, decl);
+                if (@TypeOf(Decl) != type) continue;
+                if (!marker_kind.is(Decl, .signal)) continue;
+                if (!std.mem.eql(u8, Decl.name, signal_tag_name)) continue;
+                return Decl;
+            }
+
+            const Parent = reflect.extendsType(U) orelse return null;
+            return lookup(Parent, signal_tag_name);
+        }
+    }.F;
+
+    return struct {
+        /// Borrowed mutable engine base of the bound instance, resolved at construction.
+        owner: *reflect.EngineBaseType(T),
+
+        pub const ConnectOptions = ObjectConnectOptions;
+
+        const OriginalSignal = SignalDecl(T) orelse @compileError(std.fmt.comptimePrint(
+            "No signal was found in type '{s}' or any of its parents, with the given query.",
+            .{@typeName(T)},
+        ));
+
+        const Self = @This();
+
+        pub inline fn emit(self: Self, values: anytype) enums.Error {
+            return OriginalSignal.emit(self.owner, values);
+        }
+
+        pub inline fn connect(
+            self: Self,
+            callable: builtins.Callable,
+            connect_options: ConnectOptions,
+        ) !Connection {
+            return OriginalSignal.connect(self.owner, callable, connect_options);
+        }
+
+        pub inline fn connectOwned(
+            self: Self,
+            callable: builtins.Callable,
+            connect_options: ConnectOptions,
+        ) !Connection {
+            return OriginalSignal.connectOwned(self.owner, callable, connect_options);
+        }
+
+        pub inline fn connectClosure(
+            self: Self,
+            allocator: std.mem.Allocator,
+            closure_options: anytype,
+            comptime connect_options: ConnectOptions,
+        ) !Connection {
+            return OriginalSignal.connectClosure(self.owner, allocator, closure_options, connect_options);
+        }
+
+        pub inline fn connectMemberFunction(
+            self: Self,
+            allocator: std.mem.Allocator,
+            target: anytype,
+            comptime method: anytype,
+            comptime callable_options: anytype,
+            comptime connect_options: ConnectOptions,
+        ) !Connection {
+            return OriginalSignal.connectMemberFunction(
+                self.owner,
+                allocator,
+                target,
+                method,
+                callable_options,
+                connect_options,
+            );
+        }
+
+        pub inline fn connectMemberFunctionWithObject(
+            self: Self,
+            allocator: std.mem.Allocator,
+            target: anytype,
+            comptime method: anytype,
+            object: anytype,
+            comptime callable_options: anytype,
+            comptime connect_options: ConnectOptions,
+        ) !Connection {
+            return OriginalSignal.connectMemberFunctionWithObject(
+                self.owner,
+                allocator,
+                target,
+                method,
+                object,
+                callable_options,
+                connect_options,
+            );
+        }
+    };
+}
+
+/// Returns the instance-bound handle for signal `sig` on `owner`.
+///
+/// `sig` is a direct `Signal` type, an enum literal naming a declared signal, or
+/// a signal name as `[:0]const u8`; the literal and raw-name forms match the
+/// signal on `owner` or one of its ancestors at compile time.
+///
+/// `owner` must be a mutable `*T` engine or extension class instance. The handle
+/// stores the owner's resolved mutable engine base and needs no cleanup; `owner`
+/// must outlive it.
+pub inline fn signal(
+    owner: anytype,
+    comptime sig: anytype,
+) SignalInstance(reflect.UnwrappedType(@TypeOf(owner)), sig) {
+    const Owner = reflect.UnwrappedType(@TypeOf(owner));
+    if (@TypeOf(owner) != *Owner) {
+        @compileError("Expected a mutable `*" ++ @typeName(Owner) ++ "` but found: " ++
+            @typeName(@TypeOf(owner)));
+    }
+    return .{ .owner = reflect.engineBasePointer(Owner, owner) };
 }
 
 /// Wraps one engine connect into the owning erased `Connection`, releasing the
@@ -589,7 +736,8 @@ fn OwnerType(
 }
 
 /// The engine object an operation owner belongs to, through the Base marker
-/// chain.
+/// chain. Emit and connect change engine object state, so the owner must be a
+/// mutable `*T`; a read-only `*const T` view is rejected at compile time.
 fn ownerObject(
     comptime operation: []const u8,
     comptime signal_name: [:0]const u8,
@@ -602,7 +750,13 @@ fn ownerObject(
             .{ operation, signal_name, @typeName(T) },
         ));
     }
-    return @ptrCast(reflect.engineBasePointer(T, @as(*const T, owner)));
+    if (comptime @TypeOf(owner) != *T) {
+        @compileError(std.fmt.comptimePrint(
+            "{s} on signal '{s}' expects a mutable `*{s}` owner, found: {s}; a read-only owner cannot mutate engine state.",
+            .{ operation, signal_name, @typeName(T), @typeName(@TypeOf(owner)) },
+        ));
+    }
+    return @ptrCast(reflect.engineBasePointer(T, owner));
 }
 
 const closure_spec_requirements = "a closure connect spec needs .context and .handler.";
@@ -626,4 +780,4 @@ const ObjectConnectOptions = classes.core.Object.ConnectOptions;
 const conversion = @import("conversion.zig");
 const enums = @import("enums.zig");
 const reflect = @import("reflect/reflect.zig");
-const runtime = @import("runtime.zig");
+const dispatcher = @import("dispatcher.zig");

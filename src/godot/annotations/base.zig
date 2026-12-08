@@ -10,11 +10,19 @@ pub fn Base(comptime T: type) type {
 
         const Self = @This();
 
-        pub fn get(self: *const Self) *T {
+        pub fn get(self: *Self) *T {
             return self.safe_guard.getGuard(*T, getImpl, .{self});
         }
 
-        fn getImpl(self: *const Self) *T {
+        pub fn getConst(self: *const Self) *const T {
+            return self.safe_guard.getGuard(*const T, getConstImpl, .{self});
+        }
+
+        fn getImpl(self: *Self) *T {
+            return self.base_ptr;
+        }
+
+        fn getConstImpl(self: *const Self) *const T {
             return self.base_ptr;
         }
 

@@ -75,7 +75,7 @@ pub fn writeOwnedObject(comptime T: type, value: T, raw: ?*anyopaque) void {
 /// is borrowed.
 fn decodeRefCountedPtr(comptime T: type, raw: ?*const anyopaque) T {
     const ref: interface.ConstRefPtr = @ptrCast(@alignCast(raw));
-    const object = runtime.dispatch(.ref_get_object, .{ref});
+    const object = dispatcher.dispatch(.ref_get_object, .{ref});
 
     if (comptime reflect.isOptionalPointer(T)) {
         return if (object) |value| @ptrCast(value) else null;
@@ -94,7 +94,7 @@ fn encodeRefCountedPtr(comptime T: type, value: T, raw: ?*anyopaque) void {
     else
         @ptrCast(value);
 
-    runtime.dispatch(.ref_set_object, .{
+    dispatcher.dispatch(.ref_set_object, .{
         @as(interface.RefPtr, @ptrCast(@alignCast(raw))),
         object,
     });
@@ -109,7 +109,7 @@ fn decodeExtensionPtr(
     const Base = reflect.EngineBaseType(Class);
     const maybe_base: ?*Base = if (comptime reflect.isRefCounted(Class)) blk: {
         const ref: interface.ConstRefPtr = @ptrCast(@alignCast(raw));
-        const object = runtime.dispatch(.ref_get_object, .{ref});
+        const object = dispatcher.dispatch(.ref_get_object, .{ref});
         break :blk if (object) |value| @ptrCast(value) else null;
     } else abi.readArgument(?*Base, raw);
 
@@ -139,7 +139,7 @@ fn encodeExtensionPtr(
         else
             @ptrCast(reflect.engineBasePointer(Class, value));
 
-        runtime.dispatch(.ref_set_object, .{
+        dispatcher.dispatch(.ref_set_object, .{
             @as(interface.RefPtr, @ptrCast(@alignCast(raw))),
             object,
         });
@@ -163,4 +163,4 @@ const interface = bindings.interface;
 const abi = @import("abi.zig");
 const builtins = @import("builtins/builtins.zig");
 const reflect = @import("reflect/reflect.zig");
-const runtime = @import("runtime.zig");
+const dispatcher = @import("dispatcher.zig");

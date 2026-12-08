@@ -1,8 +1,8 @@
-//! Hand-written runtime test list. `src/godot/tests.zig` is the test root;
+//! Hand-written layer test list. `src/godot/tests.zig` is the test root;
 //! `zig build test-godot` compiles and runs it after regenerating
 //! bindings/codegen.
 
-test "hand-written runtime tests are linked" {
+test "hand-written layer tests are linked" {
     _ = @import("abi.zig");
     _ = @import("annotations/annotations.zig");
     _ = @import("annotations/base.zig");
@@ -50,4 +50,5 @@ test "hand-written runtime tests are linked" {
     _ = @import("registration/property.zig");
     _ = @import("registration/registry.zig");
     _ = @import("registration/virtuals.zig");
+    _ = @import("variant_args.zig");
 }

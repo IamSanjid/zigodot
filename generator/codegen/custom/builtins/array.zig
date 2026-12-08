@@ -1,14 +1,14 @@
 // @section artifact index
 
 pub inline fn index(self: *Array, p_index: usize) *builtins.Variant {
-    return @ptrCast(@alignCast(runtime.dispatch(.array_operator_index, .{ self, @intCast(p_index) })));
+    return @ptrCast(@alignCast(dispatcher.dispatch(.array_operator_index, .{ self, @intCast(p_index) })));
 }
 // @section_end artifact index
 
 // @section artifact indexConst
 
 pub inline fn indexConst(self: *const Array, p_index: usize) *const builtins.Variant {
-    return @ptrCast(@alignCast(runtime.dispatch(.array_operator_index_const, .{ self, @intCast(p_index) })));
+    return @ptrCast(@alignCast(dispatcher.dispatch(.array_operator_index_const, .{ self, @intCast(p_index) })));
 }
 // @section_end artifact indexConst
 
@@ -47,7 +47,7 @@ pub inline fn setTypedAs(
 ) void {
     const empty_name = builtins.StringName.fromComptimeLatin1("");
     var no_script = builtins.Variant.nil;
-    runtime.dispatch(.array_set_typed, .{ self, variant_type, class_name orelse &empty_name, script orelse &no_script });
+    dispatcher.dispatch(.array_set_typed, .{ self, variant_type, class_name orelse &empty_name, script orelse &no_script });
 }
 // @section_end artifact setTypedAs
 

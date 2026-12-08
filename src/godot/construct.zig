@@ -21,7 +21,7 @@ pub fn Construct(comptime T: type) @Fn(&.{}, &.{}, ConstructType(T), .{ .@"callc
 /// must send it exactly once after the extension instance is initialized.
 pub inline fn constructRaw(comptime T: type, comptime post_initialize: bool) ConstructType(T) {
     const class_name: builtins.StringName = .fromComptimeLatin1(reflect.className(T));
-    const raw = runtime.dispatch(.classdb_construct_object3, .{&class_name}) orelse return .empty;
+    const raw = dispatcher.dispatch(.classdb_construct_object3, .{&class_name}) orelse return .empty;
     if (comptime reflect.isEngineObjectClass(T)) {
         const base: *T = @ptrCast(raw);
         if (comptime post_initialize) {
@@ -60,4 +60,4 @@ const builtins = @import("builtins/builtins.zig");
 const classes = @import("classes/classes.zig");
 const ownership = @import("ownership.zig");
 const reflect = @import("reflect/reflect.zig");
-const runtime = @import("runtime.zig");
+const dispatcher = @import("dispatcher.zig");

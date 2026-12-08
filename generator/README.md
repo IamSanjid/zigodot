@@ -1,7 +1,7 @@
 # Generator
 
 Host-side Zig executable that turns Godot's GDExtension JSON inputs into the
-generated Zig sources the runtime compiles. `main.zig` dispatches two backends:
+generated Zig sources the hand-written layer compiles. `main.zig` dispatches two backends:
 
 - `bindgen`: raw ABI output. Writes `interface.zig` from
   `gdextension_interface.json`, then classes, builtins, utility wrappers, global
@@ -9,7 +9,7 @@ generated Zig sources the runtime compiles. `main.zig` dispatches two backends:
   `extension_api.json`.
 - `codegen`: the typed automatic-dispatch layer. Writes codegen classes,
   generated builtins, utility wrappers, and constants/enums/native/singletons
-  re-exports that call the raw bindings through `runtime.dispatcher()`.
+  re-exports that call the raw bindings through `dispatcher.default()`.
 
 Both backends run one pipeline:
 

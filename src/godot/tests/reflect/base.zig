@@ -10,7 +10,11 @@ fn FakeMarker(comptime B: type) type {
 
         base_ptr: *B = undefined,
 
-        pub fn get(self: *const @This()) *B {
+        pub fn get(self: *@This()) *B {
+            return self.base_ptr;
+        }
+
+        pub fn getConst(self: *const @This()) *const B {
             return self.base_ptr;
         }
 
@@ -47,6 +51,25 @@ const IncompleteMarker = struct {
     } = .{},
 };
 
+/// A marker missing only the const accessor is still incomplete.
+const MissingConstMarker = struct {
+    marker: struct {
+        pub const BaseFor = FakeParent;
+        value: u32 = 0,
+
+        pub fn get(self: *@This()) *FakeParent {
+            _ = self;
+            unreachable;
+        }
+
+        pub fn set(self: *@This(), value: *FakeParent) void {
+            _ = self;
+            _ = value;
+            unreachable;
+        }
+    } = .{},
+};
+
 fn expect(comptime condition: bool, comptime message: []const u8) void {
     if (!condition) @compileError("reflect.base: " ++ message);
 }
@@ -73,7 +96,8 @@ fn comptimeChecks() void {
     // has exactly one direct parent.)
 
     expect(reflect.findBaseField(NotAMarker) == null, "a struct exposing only BaseFor is not a marker");
-    expect(reflect.findBaseField(IncompleteMarker) == null, "a struct without both accessors is not a marker");
+    expect(reflect.findBaseField(IncompleteMarker) == null, "a struct without get/getConst/set is not a marker");
+    expect(reflect.findBaseField(MissingConstMarker) == null, "a struct without getConst is not a marker");
     expect(reflect.findBaseField(FakeParent) == null, "a struct without markers returns null");
     expect(reflect.findBaseField(u32) == null, "non-struct types return null");
 }
@@ -95,6 +119,23 @@ test "basePointer returns the recorded parent instance" {
     try std.testing.expect(pointer != null);
     try std.testing.expectEqual(&parent, pointer.?);
     try std.testing.expect(reflect.basePointer(SingleMarker, FakeGrandparent, &owner) == null);
+}
+
+test "basePointerConst walks a const owner" {
+    var parent: FakeParent = .{ .value = 3 };
+    var owner: SingleMarker = .{};
+    owner.marker.set(&parent);
+
+    const const_owner: *const SingleMarker = &owner;
+    const pointer = reflect.basePointerConst(SingleMarker, FakeParent, const_owner);
+    try std.testing.expect(pointer != null);
+    try std.testing.expectEqual(@as(*const FakeParent, &parent), pointer.?);
+    try std.testing.expectEqual(@as(u32, 3), pointer.?.value);
+
+    // The const form also accepts a mutable owner and keeps the const view.
+    const const_pointer: ?*const FakeParent = reflect.basePointerConst(SingleMarker, FakeParent, &owner);
+    try std.testing.expectEqual(@as(?*const FakeParent, &parent), const_pointer);
+    try std.testing.expect(reflect.basePointerConst(SingleMarker, FakeGrandparent, const_owner) == null);
 }
 
 const std = @import("std");

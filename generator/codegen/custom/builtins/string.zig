@@ -15,7 +15,7 @@ pub fn fromComptimeLatin1(comptime str: [:0]const u8) String {
     if (S.state.load(.acquire) == 2) return S.value;
 
     if (S.state.cmpxchgStrong(0, 1, .acquire, .acquire) == null) {
-        runtime.dispatch(.string_new_with_latin1_chars, .{
+        dispatcher.dispatch(.string_new_with_latin1_chars, .{
             @as(bindings.interface.UninitializedStringPtr, @ptrCast(&S.value)),
             @as([*c]const u8, @ptrCast(str.ptr)),
         });
@@ -33,7 +33,7 @@ pub fn fromComptimeLatin1(comptime str: [:0]const u8) String {
 /// Creates a String from a Latin-1 encoded C string.
 pub inline fn fromLatin1(str: []const u8) String {
     var result: String = undefined;
-    runtime.dispatch(.string_new_with_latin1_chars_and_len, .{
+    dispatcher.dispatch(.string_new_with_latin1_chars_and_len, .{
         @as(bindings.interface.UninitializedStringPtr, @ptrCast(&result)),
         @as([*c]const u8, @ptrCast(str.ptr)),
         @intCast(str.len),
@@ -47,7 +47,7 @@ pub inline fn fromLatin1(str: []const u8) String {
 /// Creates a String from a UTF-8 encoded C string with the given length.
 pub inline fn fromUtf8(str: []const u8) !String {
     var result: String = undefined;
-    const err = runtime.dispatch(.string_new_with_utf8_chars_and_len2, .{
+    const err = dispatcher.dispatch(.string_new_with_utf8_chars_and_len2, .{
         @as(bindings.interface.UninitializedStringPtr, @ptrCast(&result)),
         @as([*c]const u8, @ptrCast(str.ptr)),
         @intCast(str.len),

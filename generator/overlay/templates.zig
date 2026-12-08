@@ -32,7 +32,7 @@ pub const RenderInputs = struct {
     binding_class: ?[]const u8 = null,
     binding_builtin: ?[]const u8 = null,
     api_type: ?[]const u8 = null,
-    dispatcher: []const u8 = "runtime.dispatcher()",
+    dispatcher: []const u8 = "dispatcher.default()",
 };
 
 pub const Set = struct {

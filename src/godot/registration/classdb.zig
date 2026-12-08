@@ -50,7 +50,7 @@ fn registerConstant(
     // The engine copies both names during the call.
     const enum_name = builtins.StringName.fromComptimeLatin1(entry.enum_name);
     const constant_name = builtins.StringName.fromComptimeLatin1(entry.name);
-    runtime.dispatch(.classdb_register_extension_class_integer_constant, .{
+    dispatcher.dispatch(.classdb_register_extension_class_integer_constant, .{
         library,
         class_name,
         &enum_name,
@@ -80,7 +80,7 @@ fn registerSignal(
     const signal_name = builtins.StringName.fromComptimeLatin1(marker.name);
 
     if (comptime argument_count == 0) {
-        runtime.dispatch(.classdb_register_extension_class_signal, .{
+        dispatcher.dispatch(.classdb_register_extension_class_signal, .{
             library,
             class_name,
             &signal_name,
@@ -102,20 +102,20 @@ fn registerSignal(
             );
             infos[index] = .{
                 .type = signalArgumentType(marker.name, pair[0], pair[1]),
-                .name = @as(interface.StringNamePtr, @ptrCast(&argument_names[index])),
-                .class_name = @as(interface.StringNamePtr, @ptrCast(&class_names[index])),
+                .name = @ptrCast(&argument_names[index]),
+                .class_name = @ptrCast(&class_names[index]),
                 .hint = 0,
-                .hint_string = @as(interface.StringPtr, @ptrCast(@constCast(&hint_string))),
+                .hint_string = @ptrCast(@constCast(&hint_string)),
                 .usage = 0,
             };
         }
 
-        runtime.dispatch(.classdb_register_extension_class_signal, .{
+        dispatcher.dispatch(.classdb_register_extension_class_signal, .{
             library,
             class_name,
             &signal_name,
             &infos[0],
-            @as(interface.Int, @intCast(argument_count)),
+            @intCast(argument_count),
         });
     }
 }
@@ -144,7 +144,7 @@ const interface = bindings.interface;
 const annotations = @import("../annotations/annotations.zig");
 const builtins = @import("../builtins/builtins.zig");
 const conversion = @import("../conversion.zig");
-const runtime = @import("../runtime.zig");
+const dispatcher = @import("../dispatcher.zig");
 const member_names = @import("member_names.zig");
 const methods = @import("methods.zig");
 const property = @import("property.zig");

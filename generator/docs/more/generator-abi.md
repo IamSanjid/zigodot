@@ -67,9 +67,9 @@ against the resolved type before output. Codegen builtin plans keep public
 spellings only and leave the slot unrecorded, so those renderers use the public
 type.
 
-Runtime code applies the same rule in `src/godot/abi.zig`: `readArgument` /
+Hand-written code applies the same rule in `src/godot/abi.zig`: `readArgument` /
 `writeReturn` marshal a value from its Zig type, while generated bindings keep
-their own inline conversions and stay independent of the runtime layer.
+their own inline conversions and stay independent of the hand-written layer.
 
 ## Return values
 
@@ -177,31 +177,54 @@ ABI allows no subclass inference, so the caller must use the correct class type.
 
 ## Varargs
 
-Converting arbitrary Zig values into Variants is a library/caller concern: the
-utility produces a tuple/array of codegen Variants, and the generated wrapper
-converts each into the binding Variant stack array:
+The two backends split the contract. Codegen wrappers take `vargs: anytype` and
+accept a tuple or comptime-known array of supported Zig values. The hand-written
+`variant_args.zig` encodes each value into a codegen Variant, either a
+call-scoped borrowed view or an owned copy, and the wrapper bridges the encoded
+array into binding Variants for the binding call:
 
 ```zig
-var args: [vargs.len]bindings.builtins.Variant = undefined;
-inline for (vargs, 0..) |value, i| {
-    if (@TypeOf(value) != builtins.Variant) {
-        @compileError("vargs: should only contain 'Variant' types.");
-    }
-    args[i] = value.toBinding();
+var encoded_vargs = variant_args.varArgs(vargs);
+defer encoded_vargs.deinit();
+
+var binding_vargs: [vargs.len]bindings.builtins.Variant = undefined;
+inline for (encoded_vargs.get(), 0..) |value, i| {
+    binding_vargs[i] = value.toBinding();
 }
 ```
 
-This applies to class, generated-builtin, and utility varargs.
+`deinit` releases the owned encoded entries after the synchronous binding call;
+borrowed entries stay untouched. `toBinding` copies the codegen Variant bytes
+into the binding Variant array, so the encoded array must stay alive through the
+bridge loop.
+Scalars, object pointers, optionals with a borrowable child, and plain inline
+builtins are borrowed; managed and packed builtins passed by value, Zig vectors,
+and values that need an owning converter form are copied. Raw arrays and enum
+literals are compile errors. The public contract is in
+[variants.md#vararg-calls](../../../docs/more/variants.md#vararg-calls).
 
-Bindgen wrappers build the final engine pointer array from:
+This applies to class, generated-builtin, and utility varargs. Fixed arguments
+use the same conversions as non-vararg wrappers.
 
-- fixed typed arguments converted to binding Variants, plus
-- the codegen-converted binding Variant `vargs`
+Bindgen wrappers take `vargs: anytype` where every element is already a raw
+binding Variant. Class and builtin wrappers convert fixed typed arguments with
+the raw `Variant.borrow` helper and append pointers to the caller's `vargs`
+after them, where `fixed_count` is the number of fixed arguments:
+
+```zig
+inline for (0..vargs.len) |i| {
+    if (@TypeOf(vargs[i]) != builtins.Variant) @compileError("vargs: should only contain 'Variant' types.");
+    args[fixed_count + i] = @constCast(&vargs[i]);
+}
+```
+
+Utility wrappers write fixed arguments as ptrcall slots and store pointers to the
+caller's binding Variants in the same `ConstTypePtr` array.
 
 Unsupported vararg return types fail generation with
-`error.UnsupportedVarargReturn`. Fixed argument types are validated against the
-raw `Variant.borrow` subset up front, so an unsupported future API type fails
-generation with `error.UnsupportedVarargFixedArgument` rather than a lazy
+`error.UnsupportedVarargReturn`. Bindgen validates fixed argument types against
+the raw `Variant.borrow` subset up front, so an unsupported future API type
+fails generation with `error.UnsupportedVarargFixedArgument` rather than a lazy
 compile error. A defaulted fixed argument on a vararg method fails the lowered
 verifier with `error.UnsupportedVarargDefault`; a virtual hook argument with a
 default fails with `error.UnsupportedVirtualDefault`.

@@ -73,6 +73,35 @@ test "generated bindings and codegen declarations are analyzed" {
     refAllDeclsShallow(godot.utility.random);
 }
 
+// Compile-only coverage; analyzed on every build.
+fn analyzeGeneratedVarargs(
+    callable: *const godot.builtins.Callable,
+    object: *godot.classes.core.Object,
+) void {
+    _ = callable.call(.{
+        @as(i32, 1),
+        godot.builtins.Vector2{ .x = 2, .y = 3 },
+        godot.builtins.String.fromComptimeLatin1("value"),
+    });
+
+    _ = object.call(godot.builtins.StringName.fromComptimeLatin1("run"), .{
+        @as(i32, 1),
+        @as(?i32, null),
+    });
+    _ = object.emitSignal(godot.builtins.StringName.fromComptimeLatin1("changed"), .{
+        godot.builtins.String.fromComptimeLatin1("signal"),
+    });
+
+    godot.utility.general.print(godot.builtins.Variant.nil, .{
+        @as(i32, 1),
+        godot.builtins.Vector3{ .x = 1, .y = 2, .z = 3 },
+    });
+}
+
+comptime {
+    _ = &analyzeGeneratedVarargs;
+}
+
 const std = @import("std");
 
 const bindings = @import("bindings");

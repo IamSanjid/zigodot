@@ -2,8 +2,8 @@
 
 Follow the official [Zig style guide](https://ziglang.org/documentation/master/#Style-Guide).
 This page records the project-specific additions and established exceptions.
-They apply to the durable runtime, generator, and build helpers; game code in a
-copied project may follow or replace them. Generated files are exempt.
+They apply to the durable hand-written layer, generator, and build helpers; game
+code in a copied project may follow or replace them. Generated files are exempt.
 
 ## Names
 
@@ -104,8 +104,7 @@ Imports belong at the bottom of the file, after declarations, in this order:
    same-directory paths (`init.zig`, `./...`). Aliases derived from an import
    follow it immediately.
 4. Public dependency re-exports that belong to the import block (not a facade's
-   public API block), such as `runtime.zig`'s `DefaultDispatcher`,
-   `engine_allocator`, `is_wasm`, and `reflect` aliases. Put them after the
+   public API block), such as `dispatcher.zig`'s `Default`. Put them after the
    private imports, with no blank lines inside and ASCII-sorted by declaration
    name.
 
@@ -163,11 +162,11 @@ normal import rules.
 
 `godot.zig` is the user API surface. Export the modules and declarations user
 code is meant to call: `annotations`, `ownership`, `collections`, `abi`,
-`registration`, codegen types, runtime entry points, and the `conversion`
-read-only query facade. Implementation modules stay internal: the conversion
-operations, `ptrcall.zig`, the shared call adapters in `call.zig`, caches, and
-the property/registration helpers behind a surface are imported by the runtime,
-not re-exported by the facade.
+`registration`, codegen types, dispatcher and lifecycle entry points, and the
+`conversion` read-only query facade. Implementation modules stay internal: the
+conversion operations, `ptrcall.zig`, the shared call adapters in `call.zig`,
+caches, and the property/registration helpers behind a surface are imported by
+the hand-written modules, not re-exported by the facade.
 
 - Put a rule in the layer that owns it instead of exposing or duplicating it.
   Declared-type support and value conversion belong to the conversion layer,
@@ -186,20 +185,20 @@ not re-exported by the facade.
   is the test root and imports `tests/all.zig`, which imports every test file;
   `zig build test-godot` builds and runs it, including the semantic analysis of
   the generated bindings/codegen in `src/godot/tests/classes.zig`.
-- Bindings-module tests are the exception to the runtime test layout:
+- Bindings-module tests are the exception to the normal test layout:
   `src/godot/bindings/tests.zig` is the bindings test root, imported by the
   hand-written `bindings/bindings.zig` test hook, and `zig build test-bindings`
   builds and runs it. Keep the fake dispatchers and cache assertions for
   `lazy.zig` there; `lazy.zig` stays implementation-only.
-- Normal runtime tests under `src/godot/tests/` compile as part of the runtime
+- Normal hand-written tests under `src/godot/tests/` compile as part of the test
   module root (`src/godot/tests.zig`). Import the facade and implementation
   modules with relative paths (`../godot.zig`, `../../conversion.zig`); do not
   import the `godot` module. This keeps internal coverage direct without a
   test-only facade hook.
 - Live tests under `src/godot/tests/live/` are a separate dynamic-library source
   tree for the optional `zig build test-godot-live*` steps; `tests/all.zig` does
-  not import it. They model an external extension, so they import the runtime
-  through the public `godot` module only, never runtime internals; each fixture
+  not import it. They model an external extension, so they import the hand-written
+  layer through the public `godot` module only, never its internals; each fixture
   class lives in its own sibling `.zig` file. The committed `godot-test/`
   project layout, suite list, and run markers are in
   [build.md](build.md#live-godot-tests).
@@ -218,7 +217,7 @@ not re-exported by the facade.
   `entrypoint.zig`, plus its assertions in the fixture itself (no GDScript
   runner); the build step gates on its `EDITOR TESTS PASSED` stderr marker.
   Never add live fixtures to `tests/all.zig`.
-- Runtime implementation modules stay test-free: no `test "..."` blocks,
+- Hand-written implementation modules stay test-free: no `test "..."` blocks,
   coverage fixtures, or `comptimeSelfCheck` under `src/godot/` outside `tests/`.
   Tests own those checks; the bindings test root above is the only test hook.
 - Test files are hand-written and committed. Generated output is ignored and is

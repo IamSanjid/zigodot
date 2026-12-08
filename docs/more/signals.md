@@ -98,9 +98,10 @@ _ = TestNode.Pinged.emit(self, .{});
 
 - `emit` returns the engine `enums.Error`; `_ =` discards it. A signal that does
   not exist returns `ERR_UNAVAILABLE` rather than panicking.
-- `owner` is `*T` or `*const T`. The engine object is resolved through the Base
-  marker chain (`reflect.engineBasePointer`), so an emit works from any method
-  with a `self` pointer, including `_ready(self: *const T)`.
+- `owner` is a mutable `*T`. The engine object is resolved through the Base
+  marker chain (`reflect.engineBasePointer`); emitting changes engine object
+  state, so a read-only `*const T` receiver is rejected. A method or virtual
+  that emits declares a mutable receiver (`self: *@This()`).
 - `values` is a positional tuple in declaration order; arity and every argument
   type are compile-checked.
 - Each argument reaches `emit_signal` as a Variant view. Borrowed views
@@ -129,6 +130,50 @@ _ = TestNode.Pinged.emit(self, .{});
 - A signal containing a converter argument is analyzed entirely at comptime: the
   declared Zig type selects the engine type for both registration and emit, so
   metadata and values cannot disagree.
+
+## Instance-bound handles
+
+`godot.signal(owner, .SignalName)` binds a declared descriptor to one instance
+and returns a typed handle. The owner is fixed at creation, so emit and connect
+calls omit it:
+
+```zig
+pub fn _ready(self: *@This()) void {
+    _ = godot.signal(self, .HealthChanged).emit(.{ self.health.get(), self });
+
+    var connection = godot.signal(self, .Pinged).connectClosure(
+        godot.engine_allocator,
+        .{ .context = Counter{}, .handler = onPing },
+        .{},
+    ) catch return;
+    defer connection.deinit();
+}
+```
+
+- The owner must be a mutable `*Owner`; a `*const Owner` is a compile error. The
+  flat emit/connect forms take the owner per call but follow the same mutable
+  rule, so a method that emits or connects also declares `self: *@This()`. The
+  handle resolves the instance's engine base object once, at creation.
+- The signal is resolved on the owner class and its ancestors at compile time; a
+  name that is not declared as a signal on that chain is a compile error naming
+  the owner class. The flat form starts from one descriptor, so it does not check
+  the receiver class.
+- The handle forwards every descriptor operation: `emit`, the opaque
+  `connect`/`connectOwned`, and the typed `connectClosure`,
+  `connectMemberFunction`, and `connectMemberFunctionWithObject`, with the owner
+  omitted and every other argument unchanged. Returns, flags, handler checks,
+  and persist policy are the descriptor's; `emit` returns `enums.Error` and the
+  connect forms return `!Connection`. See [Emit](#emit) and [Connect](#connect).
+  The handle owns nothing and needs no cleanup; deinit each returned
+  `Connection` as usual.
+- Generated engine classes expose the bound form as a method:
+  `self.signal(.Ready).emit(.{})`. A hand-written class opts in with
+  `pub const signal = godot.signal;` and then uses `self.signal(.Pinged)`.
+- Use the handle in instance methods where the owner is the current mutable
+  `self`: the owner argument is written once, and a missing declaration is caught
+  at compile time. Use the flat form when the owner is typed as a class that does
+  not declare the signal (an engine base or `Object`), or when the emitting
+  object is not the receiver.
 
 ## Connect
 
@@ -222,8 +267,8 @@ defer bound.deinit();
   reference-counted connect of one callable only increments the slot's reference
   count, so repeated connects must reuse the same flag set. The first
   `deferred`/`one_shot`/`persist`/`append_source_object` values govern the slot,
-  and later values are ignored. This is a caller contract; the runtime does not
-  validate it.
+  and later values are ignored. This is a caller contract; the connect forms do
+  not validate it.
 - `connectClosure`, `connectMemberFunction`, and
   `connectMemberFunctionWithObject` create the callable with
   `fromClosure`/`fromClosureWithObject` or the member constructors, then connect
@@ -270,8 +315,8 @@ Flag policy:
   signal; runtime flags select `.plain` or `.reference`. The signal name stays
   comptime in the descriptor; the handle borrows that literal and caches its
   generated static `StringName` for `disconnect`/`isConnected` (see
-  [`Connection`](#connection)). The owner follows the emit rule (`*T` or
-  `*const T`, engine or extension class); its engine base object is connected.
+  [`Connection`](#connection)). The owner follows the emit rule (a mutable `*T`
+  engine or extension class instance); its engine base object is connected.
 - On error the form releases the callable it holds before returning. There is
   no flag-rejection error: every flag combination is forwarded, and `persist`
   only warns when the shape cannot serialize. An engine connect failure returns
@@ -302,20 +347,23 @@ informational.
 
 ### Generated engine signals
 
-Codegen emits one descriptor per engine class signal, inherited included:
+Codegen emits one descriptor per own engine class signal and an `Extends.<Name>`
+alias for each inherited signal:
 
 ```zig
-pub const ChildEnteredTree = signal.Signal("child_entered_tree", .{
+pub const ChildEnteredTree = signal_mod.Signal("child_entered_tree", .{
     .{ "node", ?*Node },
 });
 ```
 
-- The generated side carries data only: the engine name and resolved argument
-  declarations. `signal.zig` supplies `name`, `args`, `ConnectOptions`, marker
-  identity, typed emit, the connect forms and checks, the flag policy, and the
-  erased `Connection`; generated class files import it relatively. Generated
-  output contains no connect/emit policy or signal wrappers, so connect through
-  the descriptor forms or `Object.connect` directly. See
+- The generated side carries the resolved descriptor data: engine name and
+  argument declarations. `signal.zig` supplies `name`, `args`, `ConnectOptions`,
+  marker identity, typed emit, the connect forms and checks, the flag policy, and
+  the erased `Connection`; generated class files import it relatively. Codegen
+  also appends one shared `signal` method per class, the instance-bound handle
+  described in [Instance-bound handles](#instance-bound-handles), and no
+  per-signal wrappers or connect/emit policy. Connect through the descriptor
+  forms, the `signal` method, or `Object.connect` directly. See
   [architecture.md#what-is-generated](architecture.md#what-is-generated).
 - Argument types are the codegen spellings (`?*Node`, `builtins.String`, `i64`,
   `f64`, packed-array builtins, ...). An engine `float` argument is always
@@ -325,9 +373,10 @@ pub const ChildEnteredTree = signal.Signal("child_entered_tree", .{
   object-pointer handler parameters; the engine still passes the object, so a
   typed handler receives `?*Node` and delivery fills it.
   ([conversion.md](conversion.md#variant-and-ptrcall-consequences)).
-- The owner rule is the same as emit: `*T` or `*const T` engine or extension class
+- The owner rule is the same as emit: a mutable `*T` engine or extension class
   instance, resolved through the Base chain, so a descriptor inherited on a
-  derived class connects that derived instance.
+  derived class connects that derived instance. Connecting changes engine object
+  state, so a `*const T` owner is rejected.
 - Marker identity does not register a generated descriptor: discovery
   (`findSignals`) only scans extension classes, and Godot registers and emits its
   own engine signals. Typed emit and typed connect still work (see
@@ -505,6 +554,6 @@ exposes only read-only queries.
 - No per-unit connection tracking after a one-shot reference emission (see
   [`Connection`](#connection)).
 - No named/struct argument form; `emit` takes a positional tuple.
-- No generated per-signal connect policy or wrappers: codegen emits only the
-  `signal.Signal` descriptor call.
+- No generated per-signal connect policy or wrappers: codegen emits the
+  `signal_mod.Signal` descriptor call and one shared `signal` method per class.
 - No vararg signals (Godot signals have a fixed arity).

@@ -11,7 +11,7 @@ pub const ScanOptions = struct {
     patterns: []const []const u8 = &.{"**/*.zig"},
     /// Gitignore-style rules, relative to `sub_path`; replaces the default.
     /// Generated codegen classes also declare `Extends`, so exclude the
-    /// runtime layer when scanning the whole `src` tree.
+    /// hand-written layer when scanning the whole `src` tree.
     ignores: []const []const u8 = &.{"**/*.gen.zig"},
 };
 

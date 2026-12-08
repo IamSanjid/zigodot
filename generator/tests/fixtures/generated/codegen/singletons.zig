@@ -2,256 +2,256 @@
 
 pub const Performance = struct {
     pub inline fn get() *classes.core.Performance {
-        return @ptrCast(bindings.singletons.Performance.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.Performance.get(dispatcher.default()));
     }
 };
 
 pub const Engine = struct {
     pub inline fn get() *classes.core.Engine {
-        return @ptrCast(bindings.singletons.Engine.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.Engine.get(dispatcher.default()));
     }
 };
 
 pub const ProjectSettings = struct {
     pub inline fn get() *classes.core.ProjectSettings {
-        return @ptrCast(bindings.singletons.ProjectSettings.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.ProjectSettings.get(dispatcher.default()));
     }
 };
 
 pub const OS = struct {
     pub inline fn get() *classes.core.OS {
-        return @ptrCast(bindings.singletons.OS.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.OS.get(dispatcher.default()));
     }
 };
 
 pub const Time = struct {
     pub inline fn get() *classes.core.Time {
-        return @ptrCast(bindings.singletons.Time.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.Time.get(dispatcher.default()));
     }
 };
 
 pub const ClassDB = struct {
     pub inline fn get() *classes.core.ClassDB {
-        return @ptrCast(bindings.singletons.ClassDB.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.ClassDB.get(dispatcher.default()));
     }
 };
 
 pub const TextServerManager = struct {
     pub inline fn get() *classes.core.TextServerManager {
-        return @ptrCast(bindings.singletons.TextServerManager.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.TextServerManager.get(dispatcher.default()));
     }
 };
 
 pub const NavigationServer2DManager = struct {
     pub inline fn get() *classes.core.NavigationServer2DManager {
-        return @ptrCast(bindings.singletons.NavigationServer2DManager.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.NavigationServer2DManager.get(dispatcher.default()));
     }
 };
 
 pub const PhysicsServer2DManager = struct {
     pub inline fn get() *classes.core.PhysicsServer2DManager {
-        return @ptrCast(bindings.singletons.PhysicsServer2DManager.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.PhysicsServer2DManager.get(dispatcher.default()));
     }
 };
 
 pub const NavigationServer3DManager = struct {
     pub inline fn get() *classes.core.NavigationServer3DManager {
-        return @ptrCast(bindings.singletons.NavigationServer3DManager.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.NavigationServer3DManager.get(dispatcher.default()));
     }
 };
 
 pub const PhysicsServer3DManager = struct {
     pub inline fn get() *classes.core.PhysicsServer3DManager {
-        return @ptrCast(bindings.singletons.PhysicsServer3DManager.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.PhysicsServer3DManager.get(dispatcher.default()));
     }
 };
 
 pub const NavigationMeshGenerator = struct {
     pub inline fn get() *classes.core.NavigationMeshGenerator {
-        return @ptrCast(bindings.singletons.NavigationMeshGenerator.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.NavigationMeshGenerator.get(dispatcher.default()));
     }
 };
 
 pub const IP = struct {
     pub inline fn get() *classes.core.IP {
-        return @ptrCast(bindings.singletons.IP.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.IP.get(dispatcher.default()));
     }
 };
 
 pub const Geometry2D = struct {
     pub inline fn get() *classes.core.Geometry2D {
-        return @ptrCast(bindings.singletons.Geometry2D.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.Geometry2D.get(dispatcher.default()));
     }
 };
 
 pub const Geometry3D = struct {
     pub inline fn get() *classes.core.Geometry3D {
-        return @ptrCast(bindings.singletons.Geometry3D.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.Geometry3D.get(dispatcher.default()));
     }
 };
 
 pub const ResourceLoader = struct {
     pub inline fn get() *classes.core.ResourceLoader {
-        return @ptrCast(bindings.singletons.ResourceLoader.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.ResourceLoader.get(dispatcher.default()));
     }
 };
 
 pub const ResourceSaver = struct {
     pub inline fn get() *classes.core.ResourceSaver {
-        return @ptrCast(bindings.singletons.ResourceSaver.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.ResourceSaver.get(dispatcher.default()));
     }
 };
 
 pub const Marshalls = struct {
     pub inline fn get() *classes.core.Marshalls {
-        return @ptrCast(bindings.singletons.Marshalls.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.Marshalls.get(dispatcher.default()));
     }
 };
 
 pub const TranslationServer = struct {
     pub inline fn get() *classes.core.TranslationServer {
-        return @ptrCast(bindings.singletons.TranslationServer.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.TranslationServer.get(dispatcher.default()));
     }
 };
 
 pub const Input = struct {
     pub inline fn get() *classes.core.Input {
-        return @ptrCast(bindings.singletons.Input.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.Input.get(dispatcher.default()));
     }
 };
 
 pub const InputMap = struct {
     pub inline fn get() *classes.core.InputMap {
-        return @ptrCast(bindings.singletons.InputMap.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.InputMap.get(dispatcher.default()));
     }
 };
 
 pub const EngineDebugger = struct {
     pub inline fn get() *classes.core.EngineDebugger {
-        return @ptrCast(bindings.singletons.EngineDebugger.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.EngineDebugger.get(dispatcher.default()));
     }
 };
 
 pub const GDExtensionManager = struct {
     pub inline fn get() *classes.core.GDExtensionManager {
-        return @ptrCast(bindings.singletons.GDExtensionManager.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.GDExtensionManager.get(dispatcher.default()));
     }
 };
 
 pub const ResourceUID = struct {
     pub inline fn get() *classes.core.ResourceUID {
-        return @ptrCast(bindings.singletons.ResourceUID.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.ResourceUID.get(dispatcher.default()));
     }
 };
 
 pub const WorkerThreadPool = struct {
     pub inline fn get() *classes.core.WorkerThreadPool {
-        return @ptrCast(bindings.singletons.WorkerThreadPool.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.WorkerThreadPool.get(dispatcher.default()));
     }
 };
 
 pub const ThemeDB = struct {
     pub inline fn get() *classes.core.ThemeDB {
-        return @ptrCast(bindings.singletons.ThemeDB.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.ThemeDB.get(dispatcher.default()));
     }
 };
 
 pub const TextureStreaming = struct {
     pub inline fn get() *classes.core.TextureStreaming {
-        return @ptrCast(bindings.singletons.TextureStreaming.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.TextureStreaming.get(dispatcher.default()));
     }
 };
 
 pub const EditorInterface = struct {
     pub inline fn get() *classes.editor.EditorInterface {
-        return @ptrCast(bindings.singletons.EditorInterface.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.EditorInterface.get(dispatcher.default()));
     }
 };
 
 pub const GDScriptLanguageProtocol = struct {
     pub inline fn get() *classes.editor.GDScriptLanguageProtocol {
-        return @ptrCast(bindings.singletons.GDScriptLanguageProtocol.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.GDScriptLanguageProtocol.get(dispatcher.default()));
     }
 };
 
 pub const JavaClassWrapper = struct {
     pub inline fn get() *classes.core.JavaClassWrapper {
-        return @ptrCast(bindings.singletons.JavaClassWrapper.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.JavaClassWrapper.get(dispatcher.default()));
     }
 };
 
 pub const JavaScriptBridge = struct {
     pub inline fn get() *classes.core.JavaScriptBridge {
-        return @ptrCast(bindings.singletons.JavaScriptBridge.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.JavaScriptBridge.get(dispatcher.default()));
     }
 };
 
 pub const AccessibilityServer = struct {
     pub inline fn get() *classes.core.AccessibilityServer {
-        return @ptrCast(bindings.singletons.AccessibilityServer.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.AccessibilityServer.get(dispatcher.default()));
     }
 };
 
 pub const AudioServer = struct {
     pub inline fn get() *classes.core.AudioServer {
-        return @ptrCast(bindings.singletons.AudioServer.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.AudioServer.get(dispatcher.default()));
     }
 };
 
 pub const CameraServer = struct {
     pub inline fn get() *classes.core.CameraServer {
-        return @ptrCast(bindings.singletons.CameraServer.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.CameraServer.get(dispatcher.default()));
     }
 };
 
 pub const DisplayServer = struct {
     pub inline fn get() *classes.core.DisplayServer {
-        return @ptrCast(bindings.singletons.DisplayServer.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.DisplayServer.get(dispatcher.default()));
     }
 };
 
 pub const NativeMenu = struct {
     pub inline fn get() *classes.core.NativeMenu {
-        return @ptrCast(bindings.singletons.NativeMenu.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.NativeMenu.get(dispatcher.default()));
     }
 };
 
 pub const RenderingServer = struct {
     pub inline fn get() *classes.core.RenderingServer {
-        return @ptrCast(bindings.singletons.RenderingServer.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.RenderingServer.get(dispatcher.default()));
     }
 };
 
 pub const NavigationServer2D = struct {
     pub inline fn get() *classes.core.NavigationServer2D {
-        return @ptrCast(bindings.singletons.NavigationServer2D.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.NavigationServer2D.get(dispatcher.default()));
     }
 };
 
 pub const NavigationServer3D = struct {
     pub inline fn get() *classes.core.NavigationServer3D {
-        return @ptrCast(bindings.singletons.NavigationServer3D.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.NavigationServer3D.get(dispatcher.default()));
     }
 };
 
 pub const PhysicsServer2D = struct {
     pub inline fn get() *classes.core.PhysicsServer2D {
-        return @ptrCast(bindings.singletons.PhysicsServer2D.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.PhysicsServer2D.get(dispatcher.default()));
     }
 };
 
 pub const PhysicsServer3D = struct {
     pub inline fn get() *classes.core.PhysicsServer3D {
-        return @ptrCast(bindings.singletons.PhysicsServer3D.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.PhysicsServer3D.get(dispatcher.default()));
     }
 };
 
 pub const XRServer = struct {
     pub inline fn get() *classes.core.XRServer {
-        return @ptrCast(bindings.singletons.XRServer.get(runtime.dispatcher()));
+        return @ptrCast(bindings.singletons.XRServer.get(dispatcher.default()));
     }
 };
 
 const bindings = @import("bindings");
-const runtime = @import("runtime.zig");
+const dispatcher = @import("dispatcher.zig");
 const classes = @import("classes/classes.zig");
