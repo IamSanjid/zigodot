@@ -130,11 +130,10 @@ fn verifyClassMethodExposures(
     );
     var previous_ancestor: usize = 0;
     var saw_inherited = false;
-    var seen_names: std.ArrayList([]const u8) = .empty;
-    errdefer seen_names.deinit(resolver.arena);
+    var seen_names: std.StringHashMapUnmanaged(void) = .empty;
     for (class.methods) |method| {
         if (method.origin != .own) continue;
-        try seen_names.append(resolver.arena, method.name);
+        try seen_names.put(resolver.arena, method.name, {});
     }
     for (class.method_exposures) |exposure| {
         if (exposure.ancestor_index >= class.ancestors.len) {
@@ -225,15 +224,13 @@ fn verifyClassMethodExposures(
                 .{ class.name, owner_method.name, exposure.owner_has_docs, docs.hasText(owner_method.description) },
             );
         }
-        for (seen_names.items) |seen| {
-            if (std.mem.eql(u8, seen, owner_method.name)) {
-                return fail(
-                    "class {s} method exposure {s}: shadowed name is still exposed",
-                    .{ class.name, owner_method.name },
-                );
-            }
+        if (seen_names.contains(owner_method.name)) {
+            return fail(
+                "class {s} method exposure {s}: shadowed name is still exposed",
+                .{ class.name, owner_method.name },
+            );
         }
-        try seen_names.append(resolver.arena, owner_method.name);
+        try seen_names.put(resolver.arena, owner_method.name, {});
     }
 }
 
@@ -548,6 +545,7 @@ fn verifyClassShellFacts(
     }
 
     var expected_names: std.ArrayList([]const u8) = .empty;
+    var expected_seen: std.StringHashMapUnmanaged(void) = .empty;
     var current: ?*const type_resolver.Info = info;
     while (current) |class_info| {
         for (class_info.class.methods) |method| {
@@ -555,7 +553,8 @@ fn verifyClassShellFacts(
                 resolver.virtualName(info, method.name)
             else
                 try names.camel(resolver.arena, method.name);
-            if (containsName(expected_names.items, expected_name)) continue;
+            const entry = try expected_seen.getOrPut(resolver.arena, expected_name);
+            if (entry.found_existing) continue;
             try expected_names.append(resolver.arena, expected_name);
         }
         current = resolver.baseInfo(class_info);
@@ -573,12 +572,14 @@ fn verifyClassShellFacts(
             .{ class.name, planned_name, expected_name },
         );
     }
+    var reserved: std.StringHashMapUnmanaged(void) = .empty;
+    for (class.reserved_method_names) |name| try reserved.put(resolver.arena, name, {});
     for (class.virtuals) |virtual| {
-        if (containsName(class.reserved_method_names, virtual.zig_name)) continue;
+        if (reserved.contains(virtual.zig_name)) continue;
         return fail("class {s}: virtual `{s}` missing from the reserved names", .{ class.name, virtual.zig_name });
     }
     for (class.methods) |method| {
-        if (containsName(class.reserved_method_names, method.zig_name)) continue;
+        if (reserved.contains(method.zig_name)) continue;
         return fail("class {s}: wrapper `{s}` missing from the reserved names", .{ class.name, method.zig_name });
     }
 }
@@ -605,6 +606,12 @@ fn verifyClassImports(
         return fail(
             "class {s}: planned native import is {}, planned members require {}",
             .{ class.name, class.imports.native, expected.native },
+        );
+    }
+    if (class.imports.interface != expected.interface) {
+        return fail(
+            "class {s}: planned interface import is {}, planned members require {}",
+            .{ class.name, class.imports.interface, expected.interface },
         );
     }
     if (class.imports.entries.len != expected.entries.len) {
@@ -637,7 +644,6 @@ const defaults = @import("../../../model/defaults.zig");
 const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
 const model = @import("../../../model/Api.zig");
-const model_types = @import("../../../model/types.zig");
 const names = @import("../../../model/names.zig");
 const option_fields = @import("../../../model/options.zig");
 const shared_verify = @import("../../../model/plan_verify.zig");

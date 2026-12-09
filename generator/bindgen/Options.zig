@@ -10,6 +10,10 @@ cache_root: []const u8 = cache.default_root,
 
 custom_root: []const u8 = default_custom_root,
 
+/// Run-scoped custom-file cache; null reads the tree directly (tests that
+/// construct options without a run).
+custom_cache: ?*custom_code.Cache = null,
+
 pub const BindgenOptions = @This();
 
 pub const ApiOptions = api_options.ApiOptions;

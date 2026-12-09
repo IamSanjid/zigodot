@@ -1,10 +1,18 @@
 pub const Sections = shared.Sections;
 pub const Section = shared.Section;
+pub const Cache = shared.Reader;
 pub const writeRaw = text.writeRaw;
 pub const writeIndented = text.writeIndented;
 
-pub fn read(arena: Allocator, io: Io, relative_path: []const u8) !?Sections {
-    return shared.read(arena, io, "generator/codegen/custom", relative_path);
+pub fn read(
+    arena: Allocator,
+    io: Io,
+    relative_path: []const u8,
+    cache: ?*Cache,
+) !?Sections {
+    const root = "generator/codegen/custom";
+    if (cache) |reader| return reader.read(root, relative_path);
+    return shared.read(arena, io, root, relative_path);
 }
 
 pub fn warnUnsupportedArtifacts(arena: Allocator, io: Io) !void {

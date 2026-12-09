@@ -15,6 +15,9 @@ pub const Spelling = struct {
     base: Base,
 
     pointer_depth: u8,
+
+    /// A leading `const` on the C type applies to the innermost pointee.
+    is_const: bool = false,
 };
 
 pub const Base = union(enum) {
@@ -30,15 +33,16 @@ pub const Base = union(enum) {
 };
 
 pub fn split(raw: []const u8) Spelling {
-    const trimmed = trimSpelling(raw);
+    const declarator = c_type.Declarator.parse(raw);
     return .{
-        .base = classifyTrimmed(trimmed.name),
-        .pointer_depth = trimmed.pointer_depth,
+        .base = classifyTrimmed(declarator.base),
+        .pointer_depth = declarator.pointer_depth,
+        .is_const = declarator.is_const,
     };
 }
 
 pub fn classifyBase(raw: []const u8) Base {
-    return classifyTrimmed(trimSpelling(raw).name);
+    return classifyTrimmed(c_type.Declarator.parse(raw).base);
 }
 
 pub fn parseEnumRef(base: Base) ?EnumRef {
@@ -90,6 +94,13 @@ pub fn isTypePrimitiveName(name: []const u8) bool {
     return isBuiltinPrimitiveName(name) or std.mem.eql(u8, name, "void");
 }
 
+/// Alignment of a builtin storage slot: `Variant` is pointer-independent,
+/// every other builtin follows the target's pointer alignment.
+pub fn builtinAlignment(config: BuildConfiguration, name: []const u8) usize {
+    if (isVariantName(name)) return 8;
+    return config.pointerAlign();
+}
+
 pub fn primitivePointerType(name: []const u8) ?[]const u8 {
     const primitives = [_]struct { name: []const u8, zig: []const u8 }{
         .{ .name = "bool", .zig = "bool" },
@@ -129,39 +140,6 @@ pub fn primitivePointerName(spelling: Spelling) ?[]const u8 {
 
 pub fn primitivePointerTarget(spelling: Spelling) ?[]const u8 {
     return primitivePointerType(primitivePointerName(spelling) orelse return null);
-}
-
-pub const opaque_pointer_allowlist = [_][]const u8{
-    "const uint8_t **",
-    "const GDExtensionInitializationFunction*",
-};
-
-pub fn isAllowedOpaquePointer(raw: []const u8) bool {
-    const trimmed = std.mem.trim(u8, raw, " ");
-    for (opaque_pointer_allowlist) |allowed| {
-        if (std.mem.eql(u8, trimmed, allowed)) return true;
-    }
-    return false;
-}
-
-const Trimmed = struct {
-    name: []const u8,
-    pointer_depth: u8,
-};
-
-fn trimSpelling(raw: []const u8) Trimmed {
-    var name = std.mem.trim(u8, raw, " ");
-    if (std.mem.startsWith(u8, name, "const ")) {
-        name = std.mem.trim(u8, name["const ".len..], " ");
-    }
-
-    var pointer_depth: u8 = 0;
-    while (std.mem.endsWith(u8, name, "*")) {
-        pointer_depth += 1;
-        name = std.mem.trimEnd(u8, name[0 .. name.len - 1], " ");
-    }
-
-    return .{ .name = name, .pointer_depth = pointer_depth };
 }
 
 fn classifyTrimmed(name: []const u8) Base {
@@ -443,13 +421,7 @@ test "primitivePointerName keeps the C primitive spelling" {
     try std.testing.expect(primitivePointerName(split("uint8_t")) == null);
 }
 
-test "opaque pointer allowlist names real untyped pointer spellings" {
-    try std.testing.expect(isAllowedOpaquePointer("const uint8_t **"));
-    try std.testing.expect(isAllowedOpaquePointer(" const GDExtensionInitializationFunction* "));
-    try std.testing.expect(!isAllowedOpaquePointer("const uint8_t*"));
-    try std.testing.expect(!isAllowedOpaquePointer("void*"));
-    try std.testing.expect(!isAllowedOpaquePointer("Node*"));
-    try std.testing.expect(!isAllowedOpaquePointer("const MissingThing*"));
-}
-
 const std = @import("std");
+
+const c_type = @import("c_type.zig");
+const BuildConfiguration = @import("build_configuration.zig").BuildConfiguration;

@@ -69,6 +69,11 @@ Codegen does not generate `builtins/builtins.zig`, the hand-written
   `<out_dir>/callable.zig` as `../../callable.zig` (see
   [Hand-written callable aliases](#hand-written-callable-aliases)); no other
   generated builtin imports hand-written code.
+- `interface`: C spellings that leak out of `extension_api.json` resolve through
+  `gdextension_interface.json` when `--interface-json` is supplied. The shared
+  resolver renders them as `bindings.interface.<Type>` (the `bindings` import
+  already exists) and `[*c]` chains for raw multi-level pointers; an unknown C
+  type fails generation instead of being guessed.
 - `naming` supplies the shared naming policy; generated classes and builtins
   expose `GodotClassName`, used by `StringName.fromType`.
 
@@ -211,7 +216,7 @@ pub const ChildEnteredTree = signal_mod.Signal("child_entered_tree", .{
   method, and that import. Classes without signals emit none of them.
 - The canonical contract, registration caveat, and live coverage are in
   [signals.md#generated-engine-signals](../../../docs/more/signals.md#generated-engine-signals).
-- Generator tests (`zig build test-generator`) pin the descriptor shape, import,
+- Generator tests (`zig build test-gen`) pin the descriptor shape, import,
   shared `signal` method and its single occurrence for own-only and
   inherited-only classes, the absence of both for classes without signals, the
   `?*Node` object argument, the `f64` mapping of `float` arguments regardless of

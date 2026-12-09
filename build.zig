@@ -118,15 +118,18 @@ pub fn build(b: *std.Build) !void {
         .api = api_opts,
         .generator = generator_executable,
         .output_dir = gdext_codegen_output_dir,
+        .interface_json = gdext_interface_json,
     };
     const run_codegen = generator.runCodegen(b, codegen_opt);
-    run_codegen.step.dependOn(&run_bindgen.step);
+    // A standalone `codegen` request keeps its documented bindgen-first order.
+    // `gen` below depends on both runs directly, so the two backends (disjoint
+    // output subtrees, separate run locks) execute concurrently there.
     const codegen_step = b.step("codegen", "Generate the automatic-dispatch codegen layer");
     codegen_step.dependOn(&run_codegen.step);
 
-    const test_run = generator.buildAndRunTests(b, .{ .naming = naming });
-    const test_generator_step = b.step("test-generator", "Run all generator unit tests");
-    test_generator_step.dependOn(&test_run.step);
+    const test_gen_run = generator.buildAndRunTests(b, .{ .naming = naming });
+    const test_gen_step = b.step("test-gen", "Run all generator unit tests");
+    test_gen_step.dependOn(&test_gen_run.step);
 
     // The generated trees are gitignored build output, so drift from the plan
     // is checked right after generation: the filtered test is skipped on a tree
@@ -137,9 +140,11 @@ pub fn build(b: *std.Build) !void {
         .member_initialization = gdext_member_init,
         .strip_deprecation = gdext_strip_deprecation,
     });
+    generated_tree_check.step.dependOn(&run_bindgen.step);
     generated_tree_check.step.dependOn(&run_codegen.step);
 
     const gen_step = b.step("gen", "Generate bindings, codegen, and the scanned class namespace");
+    gen_step.dependOn(&run_bindgen.step);
     gen_step.dependOn(&run_codegen.step);
     gen_step.dependOn(&generated_tree_check.step);
 
@@ -147,14 +152,15 @@ pub fn build(b: *std.Build) !void {
     // reports medians and deterministic output budgets, then deletes the
     // generated trees (only the baseline file survives; `-- --keep` retains
     // them for inspection). Deliberately not reachable from `gen` or `test`.
-    const benchmark_generator = generator.benchmarkGenerator(b, .{
+    const gen_bench = generator.buildBenchmarkAndRun(b, .{
         .api = api_opts,
         .generator = generator_executable,
         .interface_json = gdext_interface_json,
+        .interface_import = gdext_interface_import,
         .cache_root = b.graph.path(.local_cache, ""),
     });
-    const benchmark_step = b.step("benchmark-generator", "Run the generation benchmark harness");
-    benchmark_step.dependOn(&benchmark_generator.step);
+    const gen_bench_step = b.step("gen-bench", "Run the generation benchmark harness");
+    gen_bench_step.dependOn(&gen_bench.step);
 
     const build_options = b.addOptions();
     build_options.addOption(InitializationLevel, "minimum_initialization_level", minimum_initialization_level);
@@ -188,7 +194,7 @@ pub fn build(b: *std.Build) !void {
         .naming = naming,
         .target = target,
         .optimize = optimize,
-        .codegen_step = &run_codegen.step,
+        .generated_steps = &.{ &run_bindgen.step, &run_codegen.step },
         .godot_bin = godot_bin,
     };
 
@@ -238,7 +244,7 @@ pub fn build(b: *std.Build) !void {
     test_step.dependOn(test_bindings_step);
 
     const lib = b.addLibrary(.{
-        .name = @tagName(build_zon.name),
+        .name = @tagName(build_zon.name) ++ "_example",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/entrypoint.zig"),
             .imports = &.{

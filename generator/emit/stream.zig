@@ -1,4 +1,4 @@
-pub const buffer_size = 4096;
+pub const buffer_size = 64 * 1024;
 
 pub const Stream = struct {
     buffer: [buffer_size]u8 = undefined,

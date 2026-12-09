@@ -39,7 +39,7 @@ pub const BuiltinCatalog = struct {
 fn hasCustom(arena: Allocator, io: Io, custom_root: []const u8, name: []const u8) !bool {
     const file_name = try std.mem.concat(arena, u8, &.{ try names.snake(arena, name), ".zig" });
     const relative_path = try std.fmt.allocPrint(arena, "builtins/{s}", .{file_name});
-    return (try custom_code.readForOutput(arena, io, custom_root, relative_path)) != null;
+    return (try custom_code.readForOutput(arena, io, custom_root, relative_path, null)) != null;
 }
 
 const std = @import("std");

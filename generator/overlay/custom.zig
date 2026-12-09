@@ -72,6 +72,15 @@ pub fn read(
     root: []const u8,
     relative_path: []const u8,
 ) !?Sections {
+    return readFile(arena, io, root, relative_path);
+}
+
+fn readFile(
+    arena: Allocator,
+    io: Io,
+    root: []const u8,
+    relative_path: []const u8,
+) !?Sections {
     const path = try std.fs.path.join(arena, &.{ root, relative_path });
     const raw_input = Io.Dir.cwd().readFileAlloc(io, path, arena, .unlimited) catch |err| switch (err) {
         error.FileNotFound => return null,
@@ -80,6 +89,28 @@ pub fn read(
     const raw = if (std.mem.startsWith(u8, raw_input, "\xEF\xBB\xBF")) raw_input[3..] else raw_input;
     return try parse(arena, raw);
 }
+
+/// Run-scoped memo over custom file reads. The custom tree is static for a
+/// run, so each path is read and parsed at most once; a missing file is cached
+/// too, since most class paths have no custom overlay.
+pub const Reader = struct {
+    arena: Allocator,
+    io: Io,
+    files: std.StringHashMapUnmanaged(?Sections) = .empty,
+
+    pub fn init(arena: Allocator, io: Io) Reader {
+        return .{ .arena = arena, .io = io };
+    }
+
+    pub fn read(self: *Reader, root: []const u8, relative_path: []const u8) !?Sections {
+        const key = try std.fs.path.join(self.arena, &.{ root, relative_path });
+        const entry = try self.files.getOrPut(self.arena, key);
+        if (!entry.found_existing) {
+            entry.value_ptr.* = try readFile(self.arena, self.io, root, relative_path);
+        }
+        return entry.value_ptr.*;
+    }
+};
 
 pub fn parse(arena: Allocator, raw: []const u8) !Sections {
     return fromSections(arena, try parseSections(arena, try scan(arena, raw)));

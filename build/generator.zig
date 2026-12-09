@@ -17,6 +17,9 @@ pub const RunCodegenOptions = struct {
     generator: *std.Build.Step.Compile,
     output_dir: []const u8,
     bindings_module: []const u8 = "bindings",
+    /// Interface declarations let codegen spell C types that leak into the
+    /// extension API; the generated code reaches them through `bindings`.
+    interface_json: []const u8,
 };
 
 pub const BuildTestOptions = struct {
@@ -37,6 +40,10 @@ pub const BenchmarkGeneratorOptions = struct {
     api: ApiOptions,
     generator: *std.Build.Step.Compile,
     interface_json: []const u8,
+    /// Import names the real generation runs use; the harness must forward them
+    /// or it would measure a different output shape.
+    interface_import: []const u8 = "godot_interface",
+    bindings_module: []const u8 = "bindings",
     /// Generator state root; the harness keeps its work roots and baseline under
     /// `<cache-root>/generator/benchmark/`.
     cache_root: std.Build.LazyPath,
@@ -83,6 +90,7 @@ pub fn runCodegen(b: *std.Build, opt: RunCodegenOptions) *std.Build.Step.Run {
     run.addArg(b.fmt("--extension-api-json={s}", .{opt.api.extension_api_json}));
     run.addArg(b.fmt("--out-dir={s}", .{opt.output_dir}));
     run.addArg(b.fmt("--bindings-module={s}", .{opt.bindings_module}));
+    run.addArg(b.fmt("--interface-json={s}", .{opt.interface_json}));
     run.addArg(b.fmt("--member-initialization={s}", .{@tagName(opt.api.member_initialization)}));
     run.addArg(b.fmt("--builtin-build-conf={s}", .{@tagName(opt.api.builtin_build_conf)}));
     run.addArg(b.fmt("--strip-deprecation={}", .{opt.api.strip_deprecation}));
@@ -121,7 +129,9 @@ pub fn buildAndRunGeneratedTreeCheck(
 
     const tests = b.addTest(.{
         .root_module = b.createModule(.{
-            .optimize = .debug,
+            // A production gate, not a debugging session: `.safe` keeps every
+            // check and rebuilds both plans much faster than `.debug`.
+            .optimize = .safe,
             .target = b.graph.host,
             .root_source_file = b.path("generator/checks.zig"),
             .imports = &.{
@@ -151,11 +161,13 @@ fn buildTests(b: *std.Build, opt: BuildTestOptions) *std.Build.Step.Compile {
     });
 }
 
+/// Host-side generator executable. `.safe` keeps every runtime check while
+/// running about 2.6x faster than `.debug`; the generated output is identical.
 pub fn buildGenerator(b: *std.Build, naming: *std.Build.Module) *std.Build.Step.Compile {
     return b.addExecutable(.{
         .name = "generator",
         .root_module = b.createModule(.{
-            .optimize = .debug,
+            .optimize = .safe,
             .target = b.graph.host,
             .root_source_file = b.path("generator/main.zig"),
             .imports = &.{
@@ -171,7 +183,7 @@ pub fn buildGenerator(b: *std.Build, naming: *std.Build.Module) *std.Build.Step.
 /// build only supplies the generator binary, the inputs, the state root, and
 /// the step name. Nothing here feeds `zig build gen` or the normal test steps,
 /// so the harness adds no cost unless the step is requested.
-pub fn benchmarkGenerator(b: *std.Build, opt: BenchmarkGeneratorOptions) *std.Build.Step.Run {
+pub fn buildBenchmarkAndRun(b: *std.Build, opt: BenchmarkGeneratorOptions) *std.Build.Step.Run {
     const tool = b.addExecutable(.{
         .name = "generator-benchmark",
         .root_module = b.createModule(.{
@@ -187,16 +199,20 @@ pub fn benchmarkGenerator(b: *std.Build, opt: BenchmarkGeneratorOptions) *std.Bu
     run.addArg("--generator");
     run.addFileArg(opt.generator.getEmittedBin());
     run.addArg(b.fmt("--interface-json={s}", .{opt.interface_json}));
+    run.addArg(b.fmt("--interface-import={s}", .{opt.interface_import}));
+    run.addArg(b.fmt("--bindings-module={s}", .{opt.bindings_module}));
     run.addArg(b.fmt("--extension-api-json={s}", .{opt.api.extension_api_json}));
     run.addArg(b.fmt("--builtin-build-conf={s}", .{@tagName(opt.api.builtin_build_conf)}));
     run.addArg(b.fmt("--member-initialization={s}", .{@tagName(opt.api.member_initialization)}));
     run.addArg(b.fmt("--strip-deprecation={}", .{opt.api.strip_deprecation}));
-    // One fingerprint per option identity: deterministic budgets are only
-    // comparable across runs with the same generated-output shape.
-    run.addArg(b.fmt("--fingerprint={s}/{s}/strip={}", .{
+    // One fingerprint per option identity: deterministic budgets and wall
+    // times are only comparable across runs with the same generated-output
+    // shape and the same generator optimization mode.
+    run.addArg(b.fmt("--fingerprint={s}/{s}/strip={}/opt={s}", .{
         @tagName(opt.api.builtin_build_conf),
         @tagName(opt.api.member_initialization),
         opt.api.strip_deprecation,
+        @tagName(opt.generator.root_module.optimize orelse .debug),
     }));
     run.addDirectoryArg2(opt.cache_root, .{ .prefix = "--cache-root=", .make_absolute = true });
     run.setCwd(b.path("."));

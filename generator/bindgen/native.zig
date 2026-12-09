@@ -21,7 +21,7 @@ pub fn generate(
         try writeStructure(writer, structure);
     }
 
-    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, "native.zig")) orelse custom_code.Sections{};
+    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, "native.zig", options.custom_cache)) orelse custom_code.Sections{};
     try custom_code.writeRaw(writer, sections.imports);
     try writer.writeAll("const builtins = @import(\"builtins/builtins.zig\");\n");
     try writer.writeAll("const classes = @import(\"classes/classes.zig\");\n");

@@ -61,8 +61,9 @@ pub fn isNormalFunction(comptime function: anytype) bool {
 /// True for `?*T` and `?*const T` pointer optionals.
 ///
 /// Only single-item pointer optionals qualify: optional many-pointers
-/// (`?[*]T`, `?[*:0]T`) and optional slices (`?[]T`) are not pointer optionals.
-pub fn isOptionalPointer(comptime T: type) bool {
+/// (`?[*]T`, `?[*:0]T`), optional C pointers (`?[*c]T`) and optional slices
+/// (`?[]T`) are not single-item pointer optionals.
+pub fn isOptionalSingleItemPointer(comptime T: type) bool {
     return switch (@typeInfo(T)) {
         .optional => |info| switch (@typeInfo(info.child)) {
             .pointer => |pointer| pointer.size == .one,
@@ -82,6 +83,16 @@ pub fn pointerChild(comptime T: type) ?type {
             else => null,
         },
         else => null,
+    };
+}
+
+/// True for C pointers (`[*c]T`), the shape translate-c gives raw C spellings.
+///
+/// Not recursive: an optional C pointer is an optional, not a C pointer.
+pub fn isCPointer(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .pointer => |pointer| pointer.size == .c,
+        else => false,
     };
 }
 

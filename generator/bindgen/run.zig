@@ -1,5 +1,7 @@
 pub fn run(arena: Allocator, io: Io, args: []const [:0]const u8) !void {
-    const options = try Options.parseFromArgs(args);
+    var options = try Options.parseFromArgs(args);
+    var custom_cache = custom_code.Cache.init(arena, io);
+    options.custom_cache = &custom_cache;
     std.debug.print("Parsed options: {f}\n", .{options});
 
     benchmark.mark("input load");
@@ -24,7 +26,16 @@ pub fn run(arena: Allocator, io: Io, args: []const [:0]const u8) !void {
     });
 
     const catalog = try BuiltinCatalog.init(arena, io, schema, options);
-    const api = try Api.init(arena, schema, options.api.builtin_build_conf, catalog.entries);
+    const api = try Api.initWithInterface(
+        arena,
+        schema,
+        options.api.builtin_build_conf,
+        catalog.entries,
+        .{
+            .names = .bindgen,
+            .interface = try interface_types.Types.init(arena, interface_json.types),
+        },
+    );
 
     try emit.run(arena, io, interface_json, &api, options);
 }
@@ -36,6 +47,8 @@ const Io = std.Io;
 const benchmark = @import("../benchmark.zig");
 const load = @import("../cli/load.zig");
 const Api = @import("../model/Api.zig").Api;
+const interface_types = @import("../model/interface_types.zig");
 const Options = @import("Options.zig");
 const BuiltinCatalog = @import("builtin_catalog.zig").BuiltinCatalog;
+const custom_code = @import("custom.zig");
 const emit = @import("emit.zig");

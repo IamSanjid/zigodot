@@ -81,7 +81,7 @@ test "shared builtin layout members project to their sibling spelling" {
     const arena = arena_state.allocator();
     var types: TypePool = .init(arena);
 
-    const resolver = try type_resolver.TypeResolver.init(
+    var resolver = try type_resolver.TypeResolver.init(
         arena,
         .{},
         "f64",

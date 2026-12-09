@@ -14,7 +14,9 @@ pub const PointerCounts = struct {
     class: usize = 0,
     native: usize = 0,
     primitive: usize = 0,
-    opaque_fallback: usize = 0,
+    /// Raw C spellings outside the Godot semantic model; the resolver renders
+    /// them as C types, not as opaque pointers.
+    raw_c: usize = 0,
     unresolved: usize = 0,
 };
 
@@ -25,23 +27,24 @@ pub const Report = struct {
 
     pointers: PointerCounts = .{},
 
-    opaque_spellings: []const []const u8 = &.{},
-
     unresolved: []const []const u8 = &.{},
 };
 
-pub fn analyze(arena: Allocator, api: ExtensionApiJson) !Report {
+pub fn analyze(
+    arena: Allocator,
+    api: ExtensionApiJson,
+    interface: interface_types.Types,
+) !Report {
     var walker = Walker{
         .arena = arena,
         .api = api,
+        .interface = interface,
         .report = .{},
-        .opaque_spellings = .empty,
         .unresolved = .empty,
     };
     try walker.walk();
 
     var report = walker.report;
-    report.opaque_spellings = try sortedUnique(arena, walker.opaque_spellings.items);
     report.unresolved = try sortedUnique(arena, walker.unresolved.items);
     return report;
 }
@@ -52,7 +55,7 @@ pub fn writeSummary(writer: *Io.Writer, report: Report) !void {
     try writer.print(
         "type coverage: spellings={d}; values[void={d} bool={d} int={d} float={d} variant={d} " ++
             "array={d} dictionary={d} enum={d} named={d}]; " ++
-            "pointers[class={d} native={d} primitive={d} opaque={d} unresolved={d}]",
+            "pointers[class={d} native={d} primitive={d} raw_c={d} unresolved={d}]",
         .{
             report.spellings,
             values.void,
@@ -67,7 +70,7 @@ pub fn writeSummary(writer: *Io.Writer, report: Report) !void {
             pointers.class,
             pointers.native,
             pointers.primitive,
-            pointers.opaque_fallback,
+            pointers.raw_c,
             pointers.unresolved,
         },
     );
@@ -80,15 +83,15 @@ pub fn log(report: Report) void {
     std.log.info("{s}", .{writer.buffered()});
 }
 
-pub fn logReport(arena: Allocator, api: ExtensionApiJson) !void {
-    log(try analyze(arena, api));
+pub fn logReport(arena: Allocator, api: ExtensionApiJson, interface: interface_types.Types) !void {
+    log(try analyze(arena, api, interface));
 }
 
 const Walker = struct {
     arena: Allocator,
     api: ExtensionApiJson,
+    interface: interface_types.Types,
     report: Report,
-    opaque_spellings: std.ArrayList([]const u8),
     unresolved: std.ArrayList([]const u8),
 
     fn walk(self: *Walker) !void {
@@ -170,9 +173,14 @@ const Walker = struct {
         }
 
         const trimmed = std.mem.trim(u8, raw, " ");
-        if (type_rules.isAllowedOpaquePointer(trimmed)) {
-            self.report.pointers.opaque_fallback += 1;
-            try self.opaque_spellings.append(self.arena, trimmed);
+        // Multi-level C pointers and named interface C types are C-level
+        // pointers, not Godot semantic types.
+        const interface_named = switch (spelling.base) {
+            .named => |name| self.interface.get(name) != null,
+            else => false,
+        };
+        if (spelling.pointer_depth >= 2 or interface_named) {
+            self.report.pointers.raw_c += 1;
             return;
         }
 
@@ -258,7 +266,7 @@ test "analyze counts every API model type source" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const parsed = try ExtensionApiJson.parse(arena, src);
-    const report = try analyze(arena, parsed.value);
+    const report = try analyze(arena, parsed.value, .{});
 
     try std.testing.expectEqual(@as(usize, 17), report.spellings);
     try std.testing.expectEqual(@as(usize, 0), report.values.void);
@@ -273,13 +281,12 @@ test "analyze counts every API model type source" {
     try std.testing.expectEqual(@as(usize, 2), report.pointers.class);
     try std.testing.expectEqual(@as(usize, 1), report.pointers.native);
     try std.testing.expectEqual(@as(usize, 1), report.pointers.primitive);
-    try std.testing.expectEqual(@as(usize, 0), report.pointers.opaque_fallback);
+    try std.testing.expectEqual(@as(usize, 0), report.pointers.raw_c);
     try std.testing.expectEqual(@as(usize, 0), report.pointers.unresolved);
-    try std.testing.expectEqual(@as(usize, 0), report.opaque_spellings.len);
     try std.testing.expectEqual(@as(usize, 0), report.unresolved.len);
 }
 
-test "analyze separates documented opaque and unresolved pointer spellings" {
+test "analyze separates raw C and unresolved pointer spellings" {
     const src =
         \\{
         \\  "classes": [
@@ -297,18 +304,15 @@ test "analyze separates documented opaque and unresolved pointer spellings" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
+    const interface_decls = [_]InterfaceJson.TypeDecl{
+        .{ .name = "GDExtensionInitializationFunction", .data = .{ .function = .{ .arguments = &.{} } } },
+    };
     const parsed = try ExtensionApiJson.parse(arena, src);
-    const report = try analyze(arena, parsed.value);
+    const report = try analyze(arena, parsed.value, try interface_types.Types.init(arena, &interface_decls));
 
     try std.testing.expectEqual(@as(usize, 4), report.spellings);
-    try std.testing.expectEqual(@as(usize, 2), report.pointers.opaque_fallback);
+    try std.testing.expectEqual(@as(usize, 2), report.pointers.raw_c);
     try std.testing.expectEqual(@as(usize, 2), report.pointers.unresolved);
-    try std.testing.expectEqual(@as(usize, 2), report.opaque_spellings.len);
-    try std.testing.expectEqualStrings(
-        "const GDExtensionInitializationFunction*",
-        report.opaque_spellings[0],
-    );
-    try std.testing.expectEqualStrings("const uint8_t **", report.opaque_spellings[1]);
     try std.testing.expectEqual(@as(usize, 1), report.unresolved.len);
     try std.testing.expectEqualStrings("const MissingThing*", report.unresolved[0]);
 }
@@ -325,7 +329,7 @@ test "summary is one deterministic counts-only line" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const parsed = try ExtensionApiJson.parse(arena, src);
-    const report = try analyze(arena, parsed.value);
+    const report = try analyze(arena, parsed.value, .{});
 
     var output: Io.Writer.Allocating = .init(std.testing.allocator);
     defer output.deinit();
@@ -334,7 +338,7 @@ test "summary is one deterministic counts-only line" {
     try std.testing.expectEqualStrings(
         "type coverage: spellings=2; values[void=0 bool=0 int=1 float=0 variant=0 " ++
             "array=0 dictionary=0 enum=0 named=0]; " ++
-            "pointers[class=1 native=0 primitive=0 opaque=0 unresolved=0]",
+            "pointers[class=1 native=0 primitive=0 raw_c=0 unresolved=0]",
         output.writer.buffered(),
     );
 }
@@ -360,6 +364,9 @@ test "native structure format members are classified best effort" {
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+
+const InterfaceJson = @import("../input/InterfaceJson.zig");
+const interface_types = @import("interface_types.zig");
 const Io = std.Io;
 
 const ExtensionApiJson = @import("../input/ExtensionApiJson.zig");

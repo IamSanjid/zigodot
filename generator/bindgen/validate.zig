@@ -33,7 +33,7 @@ fn validateBuiltin(
     options: Options,
 ) !void {
     const relative_path = try std.fmt.allocPrint(arena, "builtins/{s}.zig", .{try names.snake(arena, builtin.name)});
-    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, relative_path)) orelse custom_code.Sections{};
+    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, relative_path, options.custom_cache)) orelse custom_code.Sections{};
 
     const active = try templates.*.filtered(arena, .builtin, builtin.name, &.{});
     var template_names: std.ArrayList([]const u8) = .empty;
@@ -74,7 +74,7 @@ fn validateClass(
     templates: *const template_mod.Set,
     options: Options,
 ) !void {
-    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, class.custom_path)) orelse custom_code.Sections{};
+    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, class.custom_path, options.custom_cache)) orelse custom_code.Sections{};
 
     for (sections.replacements) |section| {
         if (classReplacementUsed(class, section.name)) continue;

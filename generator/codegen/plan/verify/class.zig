@@ -113,10 +113,9 @@ fn verifyClassMethodExposures(plan: *const Plan, api: *const Api, class: Class) 
     );
     var previous_ancestor: usize = 0;
     var saw_inherited = false;
-    var seen_names: std.ArrayList([]const u8) = .empty;
-    errdefer seen_names.deinit(resolver.arena);
+    var seen_names: std.StringHashMapUnmanaged(void) = .empty;
     for (class.methods) |method| {
-        try seen_names.append(resolver.arena, method.name);
+        try seen_names.put(resolver.arena, method.name, {});
     }
     for (class.method_exposures) |exposure| {
         if (exposure.ancestor_index >= class.ancestors.len) {
@@ -202,15 +201,13 @@ fn verifyClassMethodExposures(plan: *const Plan, api: *const Api, class: Class) 
                 .{ class.name, owner_method.name, exposure.owner_has_docs, docs.hasText(owner_method.description) },
             );
         }
-        for (seen_names.items) |seen| {
-            if (std.mem.eql(u8, seen, owner_method.name)) {
-                return fail(
-                    "class {s} method exposure {s}: shadowed name is still exposed",
-                    .{ class.name, owner_method.name },
-                );
-            }
+        if (seen_names.contains(owner_method.name)) {
+            return fail(
+                "class {s} method exposure {s}: shadowed name is still exposed",
+                .{ class.name, owner_method.name },
+            );
         }
-        try seen_names.append(resolver.arena, owner_method.name);
+        try seen_names.put(resolver.arena, owner_method.name, {});
     }
 }
 

@@ -12,8 +12,10 @@ pub const Options = struct {
     naming: *std.Build.Module,
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
-    /// Generation step the probes and the layer test binary depend on.
-    codegen_step: *std.Build.Step,
+    /// Generation steps the probes and the layer test binary depend on: a test
+    /// compiles both generated trees, so it needs bindgen and codegen even
+    /// though the `codegen` step alone does not run bindgen.
+    generated_steps: []const *std.Build.Step,
     /// Godot executable for the live step; PATH is searched when null.
     godot_bin: ?[]const u8,
 };
@@ -56,13 +58,17 @@ pub fn compileErrorProbes(b: *std.Build, options: Options) []const *std.Build.St
             }),
         });
         probe_test.expect_errors = .{ .contains = probe.expected };
-        probe_test.step.dependOn(options.codegen_step);
+        dependOnGenerated(&probe_test.step, options);
         if (index >= probe_parallelism) {
             probe_test.step.dependOn(&probe_steps[index - probe_parallelism].step);
         }
         probe_steps[index] = probe_test;
     }
     return probe_steps;
+}
+
+fn dependOnGenerated(step: *std.Build.Step, options: Options) void {
+    for (options.generated_steps) |generated| step.dependOn(generated);
 }
 
 fn discoverCompileErrorProbes(b: *std.Build, layer_root: []const u8) []const Probe {
@@ -139,8 +145,8 @@ pub fn godotTests(b: *std.Build, options: Options) *std.Build.Step {
     // Cross-target test binaries cannot always run on the host; still compile
     // and semantically analyze them for the requested target.
     run.skip_foreign_checks = true;
-    godot_tests.step.dependOn(options.codegen_step);
-    run.step.dependOn(options.codegen_step);
+    dependOnGenerated(&godot_tests.step, options);
+    dependOnGenerated(&run.step, options);
     return &run.step;
 }
 
@@ -151,8 +157,8 @@ pub fn bindingsTests(b: *std.Build, options: Options) *std.Build.Step {
     });
     const run = b.addRunArtifact(bindings_test);
     run.skip_foreign_checks = true;
-    bindings_test.step.dependOn(options.codegen_step);
-    run.step.dependOn(options.codegen_step);
+    dependOnGenerated(&bindings_test.step, options);
+    dependOnGenerated(&run.step, options);
     return &run.step;
 }
 

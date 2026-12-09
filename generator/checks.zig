@@ -11,6 +11,7 @@ test "output ownership manifests match the generated trees" {
     const cache_root = try cache_mod.resolveRoot(arena, io, generated.cache_root);
 
     const schema = try load.loadExtensionApi(arena, io, extension_api_path);
+    const interface_json = try load.loadInterface(arena, io, interface_json_path);
     const builtin_build_conf = std.meta.stringToEnum(
         BuildConfiguration,
         generated.builtin_build_conf,
@@ -31,7 +32,16 @@ test "output ownership manifests match the generated trees" {
         .output_dir = bindgen_root,
     };
     const bindgen_builtins = try bindgen_catalog.BuiltinCatalog.init(arena, io, schema, bindgen_opts);
-    const bindgen_api = try Api.init(arena, schema, builtin_build_conf, bindgen_builtins.entries);
+    const bindgen_api = try Api.initWithInterface(
+        arena,
+        schema,
+        builtin_build_conf,
+        bindgen_builtins.entries,
+        .{
+            .names = .bindgen,
+            .interface = try interface_types.Types.init(arena, interface_json.types),
+        },
+    );
     const bindgen_planned = try bindgen_plan_build.build(arena, bindgen_api, bindgen_opts);
     try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api);
     const bindgen_set = try bindgen_output.plannedArtifacts(arena, &bindgen_planned);
@@ -56,7 +66,16 @@ test "output ownership manifests match the generated trees" {
         .output_dir = codegen_root,
     };
     const codegen_builtins = try model_catalog.collect(arena, schema, builtin_build_conf);
-    const codegen_api = try Api.init(arena, schema, builtin_build_conf, codegen_builtins);
+    const codegen_api = try Api.initWithInterface(
+        arena,
+        schema,
+        builtin_build_conf,
+        codegen_builtins,
+        .{
+            .names = .codegen,
+            .interface = try interface_types.Types.init(arena, interface_json.types),
+        },
+    );
     const codegen_planned = try codegen_plan_build.build(arena, codegen_api, codegen_opts);
     try codegen_plan_verify.verify(&codegen_planned, &codegen_api);
     const codegen_set = try codegen_output.plannedArtifacts(arena, &codegen_planned);
@@ -140,6 +159,7 @@ const load = @import("cli/load.zig");
 const Api = @import("model/Api.zig").Api;
 const model_catalog = @import("model/builtin_catalog.zig");
 const BuildConfiguration = @import("model/build_configuration.zig").BuildConfiguration;
+const interface_types = @import("model/interface_types.zig");
 
 const MemberInitialization = @import("cli/api_options.zig").MemberInitialization;
 const bindgen_options = @import("bindgen/Options.zig");

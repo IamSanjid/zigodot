@@ -148,7 +148,7 @@ fn verifyBuiltin(
     if (builtin.size != entry.size) {
         return fail("builtin {s}: planned size {d}, catalog size {d}", .{ entry.name, builtin.size, entry.size });
     }
-    const expected_alignment = model_types.builtinAlignment(api.config, entry.name);
+    const expected_alignment = type_rules.builtinAlignment(api.config, entry.name);
     if (builtin.alignment != expected_alignment) {
         return fail(
             "builtin {s}: planned alignment {d}, build configuration {s} requires {d}",
@@ -488,7 +488,6 @@ const defaults = @import("../../../model/defaults.zig");
 const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
 const model = @import("../../../model/Api.zig");
-const model_types = @import("../../../model/types.zig");
 const names = @import("../../../model/names.zig");
 const option_fields = @import("../../../model/options.zig");
 const shared_verify = @import("../../../model/plan_verify.zig");
@@ -543,3 +542,5 @@ const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 
 const plan_class = @import("class.zig");
 const verifyClass = plan_class.verifyClass;
+
+const type_rules = @import("../../../model/type_rules.zig");

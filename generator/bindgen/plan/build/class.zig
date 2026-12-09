@@ -2,6 +2,7 @@ pub fn buildClasses(
     arena: Allocator,
     types: *TypePool,
     api: *const Api,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     shared: []const lowered.Class,
 ) ![]const Class {
@@ -10,7 +11,7 @@ pub fn buildClasses(
     var cache: ProjectionCache = .{};
 
     for (api.resolver.infos, 0..) |*info, index| {
-        classes[index] = try buildClass(arena, types, api, real_name, info, shared, index, &cache);
+        classes[index] = try buildClass(arena, types, resolver, real_name, info, shared, index, &cache);
     }
     for (api.resolver.infos, 0..) |*info, index| {
         classes[index].constant_exposures = try buildConstantExposures(
@@ -33,7 +34,7 @@ pub fn buildClasses(
         );
         classes[index].virtual_exposures = try buildVirtualExposures(
             arena,
-            &api.resolver,
+            resolver,
             info,
             shared,
             index,
@@ -41,7 +42,7 @@ pub fn buildClasses(
         );
         classes[index].method_exposures = try buildMethodExposures(
             arena,
-            &api.resolver,
+            resolver,
             info,
             shared,
             index,
@@ -57,7 +58,7 @@ pub fn buildClasses(
 fn buildClass(
     arena: Allocator,
     types: *TypePool,
-    api: *const Api,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
@@ -65,7 +66,6 @@ fn buildClass(
     cache: *ProjectionCache,
 ) !Class {
     const shared = shared_classes[class_index];
-    const resolver = &api.resolver;
     const planned: Class = .{
         .name = shared.name,
         .zig_class_name = shared.zig_class_name,
@@ -83,7 +83,7 @@ fn buildClass(
         .ancestors = shared.ancestors,
         .template_ancestry = shared.template_ancestry,
         .api_method_names = try buildApiMethodNames(arena, info),
-        .reserved_method_names = try buildReservedMethodNames(arena, resolver, info),
+        .reserved_method_names = try buildReservedMethodNames(arena, resolver, info, cache),
         .constants = try projectClassConstants(arena, shared_classes, class_index),
         .enums = shared.enums,
         .properties = try projectClassProperties(arena, types, resolver, real_name, shared_classes, class_index),
@@ -97,7 +97,7 @@ fn buildClass(
 
 fn buildAncestorCustomPaths(
     arena: Allocator,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     info: *const type_resolver.Info,
 ) ![]const []const u8 {
     var paths: std.ArrayList([]const u8) = .empty;
@@ -117,23 +117,34 @@ fn buildApiMethodNames(arena: Allocator, info: *const type_resolver.Info) ![]con
 
 fn buildReservedMethodNames(
     arena: Allocator,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     info: *const type_resolver.Info,
+    cache: *ProjectionCache,
 ) ![]const []const u8 {
     var names_list: std.ArrayList([]const u8) = .empty;
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
     var current: ?*const type_resolver.Info = info;
     while (current) |class_info| {
         for (class_info.class.methods) |method| {
+            // Virtual spellings are class-context dependent (collision
+            // suffixes), so only the plain conversion is memoized.
             const name = if (method.is_virtual)
                 resolver.virtualName(info, method.name)
             else
-                try names.camel(arena, method.name);
-            if (containsName(names_list.items, name)) continue;
+                try cachedCamel(arena, cache, method.name);
+            const entry = try seen.getOrPut(arena, name);
+            if (entry.found_existing) continue;
             try names_list.append(arena, name);
         }
         current = resolver.baseInfo(class_info);
     }
     return names_list.toOwnedSlice(arena);
+}
+
+fn cachedCamel(arena: Allocator, cache: *ProjectionCache, raw: []const u8) ![]const u8 {
+    const entry = try cache.camel_names.getOrPut(arena, raw);
+    if (!entry.found_existing) entry.value_ptr.* = try names.camel(arena, raw);
+    return entry.value_ptr.*;
 }
 
 fn projectClassConstants(
@@ -177,7 +188,7 @@ fn buildConstantExposures(
 fn projectClassProperties(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     shared_classes: []const lowered.Class,
     class_index: usize,
@@ -213,7 +224,7 @@ fn buildPropertyExposures(
 
 fn projectClassProperty(
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     property: lowered.ClassProperty,
 ) !ClassProperty {
@@ -266,7 +277,6 @@ const ClassImportBuilder = shared_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
-const containsName = shared_build.containsName;
 const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 
 const plan_mod = @import("../../plan.zig");

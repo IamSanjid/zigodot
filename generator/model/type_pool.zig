@@ -41,6 +41,7 @@ const Context = struct {
         hashOptionalString(&hasher, resolved.import_class);
         hasher.update(&.{@as(u8, @intFromBool(resolved.import_native))});
         hasher.update(&.{@as(u8, @intFromBool(resolved.import_enums))});
+        hasher.update(&.{@as(u8, @intFromBool(resolved.import_interface))});
         hasher.update(&.{@as(u8, @intFromBool(resolved.use_classes))});
         return hasher.final();
     }
@@ -51,6 +52,7 @@ const Context = struct {
             eqlOptionalString(a.import_class, b.import_class) and
             a.import_native == b.import_native and
             a.import_enums == b.import_enums and
+            a.import_interface == b.import_interface and
             a.use_classes == b.use_classes;
     }
 };

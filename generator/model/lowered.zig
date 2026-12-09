@@ -225,7 +225,7 @@ pub fn lower(
     schema: Schema,
     config: BuildConfiguration,
     catalog: []const builtin_catalog.Entry,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
 ) !Lowered {
     return .{
@@ -243,7 +243,7 @@ fn buildBuiltins(
     schema: Schema,
     config: BuildConfiguration,
     catalog: []const builtin_catalog.Entry,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
 ) ![]const Builtin {
     const offsets = schema.offsetsFor(@tagName(config));
@@ -268,7 +268,7 @@ fn buildBuiltins(
             .docs = .{ .brief = class.brief_description, .description = class.description },
             .has_destructor = class.has_destructor,
             .size = entry.size,
-            .alignment = model_types.builtinAlignment(config, class.name),
+            .alignment = type_rules.builtinAlignment(config, class.name),
             .is_opaque = member_offsets == null,
             .members = try buildBuiltinMembers(arena, resolver, semantic, class, member_offsets orelse &.{}),
             .methods = try buildBuiltinMethods(arena, resolver, semantic, class.name, class.methods),
@@ -288,7 +288,7 @@ fn buildBuiltinEnums(arena: Allocator, decls: []const model.GlobalEnum) ![]const
 
 fn buildBuiltinMethods(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     owner: []const u8,
     decls: []const model.Method,
@@ -312,7 +312,7 @@ fn buildBuiltinMethods(
 
 fn buildBuiltinConstructors(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     owner: []const u8,
     decls: []const model.Constructor,
@@ -330,7 +330,7 @@ fn buildBuiltinConstructors(
 
 fn buildBuiltinOperators(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     owner: []const u8,
     decls: []const model.Operator,
@@ -353,7 +353,7 @@ fn buildBuiltinOperators(
 
 fn buildBuiltinArguments(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     owner: []const u8,
     decls: []const model.Argument,
@@ -372,7 +372,7 @@ fn buildBuiltinArguments(
 }
 
 fn lowerBuiltinTypeUse(
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     owner: []const u8,
     raw: []const u8,
@@ -393,7 +393,7 @@ fn lowerBuiltinTypeUse(
 
 fn lowerClassSemanticId(
     semantic: *SemanticTypes,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     owner: []const u8,
     raw: []const u8,
     position: TypePosition,
@@ -409,7 +409,7 @@ fn lowerClassSemanticId(
 
 fn buildBuiltinMembers(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     class: model.BuiltinClass,
     decls: []const model.MemberOffset,
@@ -444,7 +444,7 @@ fn findBuiltinMemberDoc(class: model.BuiltinClass, name: []const u8) ?model.Memb
 
 pub fn internBuiltinMemberType(
     types: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     scope: type_resolver.Scope,
     member: BuiltinMember,
 ) !?TypeId {
@@ -469,7 +469,7 @@ fn unresolvedBuiltinMember(member: BuiltinMember) error{UnresolvedBuiltinMember}
 
 pub fn projectBuiltinTypeUse(
     types: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     scope: type_resolver.Scope,
     use: BuiltinTypeUse,
 ) !ProjectedTypeUse {
@@ -478,7 +478,7 @@ pub fn projectBuiltinTypeUse(
 
 pub fn projectUtilityTypeUse(
     types: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     use: TypeUse,
 ) !ProjectedTypeUse {
     var resolved = try resolver.resolveFor(use.raw, use.position, .utility_file);
@@ -503,7 +503,7 @@ pub fn projectUtilityTypeUse(
 
 pub fn projectClassTypeUse(
     types: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     scope: type_resolver.Scope,
     raw: []const u8,
     position: TypePosition,
@@ -729,7 +729,7 @@ pub const ClassMethod = struct {
 fn buildClasses(
     arena: Allocator,
     schema: Schema,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
 ) ![]const Class {
     const infos = resolver.infos;
@@ -788,7 +788,7 @@ fn buildClasses(
 
 fn buildAncestorNames(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     info: *const type_resolver.Info,
 ) ![]const []const u8 {
     var ancestors: std.ArrayList([]const u8) = .empty;
@@ -843,7 +843,7 @@ fn buildClassConstants(
 
 fn buildClassProperties(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     info: *const type_resolver.Info,
 ) ![]const ClassProperty {
@@ -873,7 +873,7 @@ pub fn isMultiTypeProperty(raw: []const u8) bool {
 
 fn buildClassSignals(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     info: *const type_resolver.Info,
 ) ![]const ClassSignal {
@@ -887,7 +887,7 @@ fn buildClassSignals(
 
 fn buildClassSignal(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     owner: []const u8,
     decl: model.ClassSignal,
@@ -911,7 +911,7 @@ fn buildClassSignal(
 
 fn buildClassVirtuals(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     info: *const type_resolver.Info,
 ) ![]const ClassVirtual {
@@ -925,7 +925,7 @@ fn buildClassVirtuals(
 
 fn buildClassVirtual(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     info: *const type_resolver.Info,
     owner: []const u8,
@@ -946,7 +946,7 @@ fn buildClassVirtual(
 
 fn buildClassMethodArguments(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     owner: []const u8,
     decls: []const model.Argument,
@@ -965,7 +965,7 @@ fn buildClassMethodArguments(
 }
 
 fn classTypeSpec(
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     owner: []const u8,
     decl: ?model.ReturnSpec,
@@ -983,7 +983,7 @@ fn classTypeSpec(
 
 fn buildClassMethods(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     info: *const type_resolver.Info,
 ) ![]const ClassMethod {
@@ -1017,13 +1017,13 @@ fn buildInheritedRefs(
     comptime surface: []const u8,
 ) ![]const InheritedRef {
     var refs: std.ArrayList(InheritedRef) = .empty;
-    var seen: std.ArrayList([]const u8) = .empty;
-    for (@field(class, surface)) |member| try seen.append(arena, member.name);
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    for (@field(class, surface)) |member| try seen.put(arena, member.name, {});
     for (class.ancestor_indices, 0..) |owner_index, ancestor_index| {
         const owner = classes[owner_index];
         for (@field(owner, surface), 0..) |member, member_index| {
-            if (containsName(seen.items, member.name)) continue;
-            try seen.append(arena, member.name);
+            const entry = try seen.getOrPut(arena, member.name);
+            if (entry.found_existing) continue;
             try refs.append(arena, .{
                 .ancestor_index = std.math.cast(u32, ancestor_index) orelse return error.ExposureIndexOverflow,
                 .member_index = std.math.cast(u32, member_index) orelse return error.ExposureIndexOverflow,
@@ -1035,7 +1035,7 @@ fn buildInheritedRefs(
 
 fn buildClassMethod(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     info: *const type_resolver.Info,
     owner: []const u8,
@@ -1058,7 +1058,7 @@ fn buildClassMethod(
 
 fn generatedMethodName(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     info: *const type_resolver.Info,
     decl: model.ClassMethod,
 ) ![]const u8 {
@@ -1089,13 +1089,6 @@ fn buildClassEnum(arena: Allocator, decl: model.GlobalEnum) !ClassEnum {
         .is_bitfield = decl.is_bitfield,
         .values = values,
     };
-}
-
-fn containsName(names_list: []const []const u8, name: []const u8) bool {
-    for (names_list) |existing| {
-        if (std.mem.eql(u8, existing, name)) return true;
-    }
-    return false;
 }
 
 fn buildGlobals(
@@ -1134,7 +1127,7 @@ fn buildGlobals(
 fn buildNativeStructures(
     arena: Allocator,
     schema: Schema,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
 ) ![]const NativeStructure {
     const structures = try arena.alloc(NativeStructure, schema.native_structures.len);
@@ -1150,7 +1143,7 @@ fn buildNativeStructures(
 fn buildNativeMembers(
     arena: Allocator,
     schema: Schema,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     semantic: *SemanticTypes,
     format: []const u8,
 ) ![]const NativeMember {
@@ -1198,7 +1191,7 @@ pub fn countNativeMembers(format: []const u8) usize {
 
 fn classifyNativeMember(
     schema: Schema,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     decl: NativeMemberDecl,
 ) !NativeMemberType {
     if (decl.pointer) {
@@ -1302,7 +1295,7 @@ fn nativePrimitiveType(raw_type: []const u8) ?[]const u8 {
 
 fn buildSingletons(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     decls: []const model.Singleton,
 ) ![]const Singleton {
     var planned: std.ArrayList(Singleton) = .empty;
@@ -1319,7 +1312,7 @@ fn buildSingletons(
 fn buildUtilityFunctions(
     arena: Allocator,
     semantic: *SemanticTypes,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     decls: []const model.UtilityFunction,
 ) ![]const UtilityFunction {
     const functions = try arena.alloc(UtilityFunction, decls.len);
@@ -1353,7 +1346,7 @@ fn buildUtilityFunctions(
 
 fn lowerUtilityTypeUse(
     semantic: *SemanticTypes,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     owner: []const u8,
     raw: []const u8,
     position: TypePosition,
@@ -1434,7 +1427,7 @@ test "builtins lower in catalog order with layout facts" {
 
     const parsed = try Schema.parse(arena, src);
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_32);
-    const resolver = try TypeResolver.init(arena, parsed.value, "f32", try builtin_catalog.names(arena, catalog));
+    var resolver = try TypeResolver.init(arena, parsed.value, "f32", try builtin_catalog.names(arena, catalog));
     var types: TypePool = .init(arena);
 
     const shared = try lower(arena, parsed.value, .float_32, catalog, &resolver, &types.semantic);
@@ -1476,7 +1469,7 @@ test "builtin member types project per backend spelling scope" {
     const arena = arena_state.allocator();
     var types: TypePool = .init(arena);
 
-    const resolver = try TypeResolver.init(
+    var resolver = try TypeResolver.init(
         arena,
         .{},
         "f64",
@@ -1592,7 +1585,7 @@ test "builtin signatures lower once with resolved semantic uses" {
 
     const parsed = try Schema.parse(arena, src);
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_32);
-    const resolver = try TypeResolver.init(arena, parsed.value, "f32", try builtin_catalog.names(arena, catalog));
+    var resolver = try TypeResolver.init(arena, parsed.value, "f32", try builtin_catalog.names(arena, catalog));
     var types: TypePool = .init(arena);
     const shared = try lower(arena, parsed.value, .float_32, catalog, &resolver, &types.semantic);
 
@@ -1737,7 +1730,7 @@ test "classes lower once in resolver order with inherited shell facts" {
 
     const parsed = try Schema.parse(arena, src);
     var types: TypePool = .init(arena);
-    const resolver = try TypeResolver.init(arena, parsed.value, "f32", &.{});
+    var resolver = try TypeResolver.init(arena, parsed.value, "f32", &.{});
     const shared = try lower(arena, parsed.value, .float_32, &.{}, &resolver, &types.semantic);
 
     try std.testing.expectEqual(@as(usize, 3), shared.classes.len);
@@ -2019,7 +2012,7 @@ test "distinct lowered references match the semantic table count" {
 
     const parsed = try Schema.parse(arena, src);
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_32);
-    const resolver = try TypeResolver.init(arena, parsed.value, "f32", try builtin_catalog.names(arena, catalog));
+    var resolver = try TypeResolver.init(arena, parsed.value, "f32", try builtin_catalog.names(arena, catalog));
     var types: TypePool = .init(arena);
     const shared = try lower(arena, parsed.value, .float_32, catalog, &resolver, &types.semantic);
 
@@ -2119,4 +2112,3 @@ const type_resolver = @import("type_resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const TypePosition = type_resolver.TypePosition;
 const type_rules = @import("type_rules.zig");
-const model_types = @import("types.zig");

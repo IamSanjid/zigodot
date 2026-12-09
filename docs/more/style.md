@@ -224,7 +224,7 @@ the hand-written modules, not re-exported by the facade.
   never edited to make a test pass.
 - Generator tests mirror the concern-level layout under `generator/tests/`;
   `generator/tests.zig` is a thin root over them, and
-  `zig build test-generator` builds and runs the suite. The plan projection and
+  `zig build test-gen` builds and runs the suite. The plan projection and
   verification tests live in
   `tests/{bindgen,codegen}_plan_{build,verify}.zig`.
 

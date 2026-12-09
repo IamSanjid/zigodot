@@ -15,6 +15,18 @@ pub const Api = struct {
         config: BuildConfiguration,
         catalog: []const BuiltinCatalog.Entry,
     ) !Api {
+        return initWithInterface(arena, schema, config, catalog, .{});
+    }
+
+    /// `resolver_config` supplies the backend's import namespace and the C
+    /// declarations of `gdextension_interface.json`.
+    pub fn initWithInterface(
+        arena: Allocator,
+        schema: Schema,
+        config: BuildConfiguration,
+        catalog: []const BuiltinCatalog.Entry,
+        resolver_config: TypeResolver.Config,
+    ) !Api {
         const header_report = api_version.validate(schema.header, config, true) catch |err| {
             diagnostics.emit(.{
                 .code = .header_rejected,
@@ -33,17 +45,18 @@ pub const Api = struct {
             return err;
         };
         api_version.warnIfUntested(schema.header, header_report);
-        try type_coverage.logReport(arena, schema);
+        try type_coverage.logReport(arena, schema, resolver_config.interface);
 
         return .{
             .schema = schema,
             .config = config,
             .catalog = catalog,
-            .resolver = try TypeResolver.init(
+            .resolver = try TypeResolver.initFor(
                 arena,
                 schema,
                 config.realTypeName(),
                 try BuiltinCatalog.names(arena, catalog),
+                resolver_config,
             ),
             .header_report = header_report,
         };

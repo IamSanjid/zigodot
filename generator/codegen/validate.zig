@@ -3,15 +3,21 @@ pub fn validate(
     io: Io,
     planned: *const plan.Plan,
     templates: *const template_mod.Set,
+    cache: ?*custom_code.Cache,
 ) !void {
     try validatePackedArrayBuiltins(planned.builtins);
-    for (planned.builtins) |*builtin| try validateBuiltin(arena, io, builtin, templates);
-    for (planned.classes) |*class| try validateClass(arena, io, class, templates);
-    try validateUtility(arena, io, planned);
+    for (planned.builtins) |*builtin| try validateBuiltin(arena, io, builtin, templates, cache);
+    for (planned.classes) |*class| try validateClass(arena, io, class, templates, cache);
+    try validateUtility(arena, io, planned, cache);
 }
 
-fn readCustomSections(arena: Allocator, io: Io, relative_path: []const u8) !custom_code.Sections {
-    const sections = (try custom_code.read(arena, io, relative_path)) orelse return .{};
+fn readCustomSections(
+    arena: Allocator,
+    io: Io,
+    relative_path: []const u8,
+    cache: ?*custom_code.Cache,
+) !custom_code.Sections {
+    const sections = (try custom_code.read(arena, io, relative_path, cache)) orelse return .{};
     if (sections.extensions.len != 0) return error.UnsupportedCustomPlacement;
     return sections;
 }
@@ -21,10 +27,11 @@ fn validateBuiltin(
     io: Io,
     builtin: *const plan.Builtin,
     templates: *const template_mod.Set,
+    cache: ?*custom_code.Cache,
 ) !void {
     const file_name = try std.mem.concat(arena, u8, &.{ try names.snake(arena, builtin.name), ".zig" });
     const custom_relative = try std.fmt.allocPrint(arena, "builtins/{s}", .{file_name});
-    const sections = readCustomSections(arena, io, custom_relative) catch |err| return err;
+    const sections = readCustomSections(arena, io, custom_relative, cache) catch |err| return err;
 
     var emitted: std.ArrayList([]const u8) = .empty;
     for (builtin.methods) |method| try emitted.append(arena, try names.camel(arena, method.name));
@@ -92,8 +99,9 @@ fn validateClass(
     io: Io,
     class: *const plan.Class,
     templates: *const template_mod.Set,
+    cache: ?*custom_code.Cache,
 ) !void {
-    const sections = readCustomSections(arena, io, class.custom_path) catch |err| return err;
+    const sections = readCustomSections(arena, io, class.custom_path, cache) catch |err| return err;
 
     for (sections.replacements) |section| {
         if (classReplacementUsed(class, section.name)) continue;
@@ -147,7 +155,12 @@ fn classReplacementUsed(class: *const plan.Class, name: []const u8) bool {
     return false;
 }
 
-fn validateUtility(arena: Allocator, io: Io, planned: *const plan.Plan) !void {
+fn validateUtility(
+    arena: Allocator,
+    io: Io,
+    planned: *const plan.Plan,
+    cache: ?*custom_code.Cache,
+) !void {
     var categories: std.ArrayList([]const u8) = .empty;
     for (planned.utility_functions) |function| {
         if (imports_mod.contains(categories.items, function.category)) continue;
@@ -157,7 +170,7 @@ fn validateUtility(arena: Allocator, io: Io, planned: *const plan.Plan) !void {
     for (categories.items) |category| {
         const file_name = try names.snake(arena, category);
         const relative_path = try std.fmt.allocPrint(arena, "utility/{s}.zig", .{file_name});
-        const sections = readCustomSections(arena, io, relative_path) catch |err| return err;
+        const sections = readCustomSections(arena, io, relative_path, cache) catch |err| return err;
 
         var emitted: std.ArrayList([]const u8) = .empty;
         for (planned.utility_functions) |function| {

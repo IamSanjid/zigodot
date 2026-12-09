@@ -1,7 +1,7 @@
 pub fn buildClasses(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     shared: []const lowered.Class,
 ) ![]const Class {
@@ -42,7 +42,7 @@ pub fn buildClasses(
 fn buildClass(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
@@ -89,7 +89,7 @@ fn buildClass(
 
 fn buildClassEnums(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     shared_classes: []const lowered.Class,
     class_index: usize,
 ) ![]const ClassEnum {
@@ -156,7 +156,7 @@ fn buildConstantExposures(
 fn projectClassProperties(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     shared_classes: []const lowered.Class,
     class_index: usize,
@@ -192,7 +192,7 @@ fn buildPropertyExposures(
 
 fn projectClassProperty(
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     property: lowered.ClassProperty,
 ) !ClassProperty {

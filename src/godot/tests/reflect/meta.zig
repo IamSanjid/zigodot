@@ -1,16 +1,17 @@
 //! Coverage for the generic `godot.reflect` meta helpers.
 
-test "isOptionalPointer accepts single-item pointer optionals only" {
-    try std.testing.expect(reflect.isOptionalPointer(?*u32));
-    try std.testing.expect(reflect.isOptionalPointer(?*const u32));
-    try std.testing.expect(reflect.isOptionalPointer(?*anyopaque));
-    try std.testing.expect(!reflect.isOptionalPointer(*u32));
-    try std.testing.expect(!reflect.isOptionalPointer(*const u32));
-    try std.testing.expect(!reflect.isOptionalPointer(u32));
-    try std.testing.expect(!reflect.isOptionalPointer(?u32));
-    try std.testing.expect(!reflect.isOptionalPointer(?[*]u32));
-    try std.testing.expect(!reflect.isOptionalPointer(?[*:0]u32));
-    try std.testing.expect(!reflect.isOptionalPointer(?[]u32));
+test "isOptionalSingleItemPointer accepts single-item pointer optionals only" {
+    try std.testing.expect(reflect.isOptionalSingleItemPointer(?*u32));
+    try std.testing.expect(reflect.isOptionalSingleItemPointer(?*const u32));
+    try std.testing.expect(reflect.isOptionalSingleItemPointer(?*anyopaque));
+    try std.testing.expect(!reflect.isOptionalSingleItemPointer(*u32));
+    try std.testing.expect(!reflect.isOptionalSingleItemPointer(*const u32));
+    try std.testing.expect(!reflect.isOptionalSingleItemPointer(u32));
+    try std.testing.expect(!reflect.isOptionalSingleItemPointer(?u32));
+    try std.testing.expect(!reflect.isOptionalSingleItemPointer(?[*]u32));
+    try std.testing.expect(!reflect.isOptionalSingleItemPointer(?[*:0]u32));
+    try std.testing.expect(!reflect.isOptionalSingleItemPointer(?[*c]u32));
+    try std.testing.expect(!reflect.isOptionalSingleItemPointer(?[]u32));
 }
 
 const std = @import("std");

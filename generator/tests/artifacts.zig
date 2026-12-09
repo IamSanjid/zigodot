@@ -145,7 +145,16 @@ test "mid-render failure through the real bindgen run discards staging and prese
         .output_dir = bindgen_root,
     };
     const catalog = try bindgen_catalog.BuiltinCatalog.init(arena, io, schema, fixture_options);
-    const api = try Api.init(arena, schema, .float_64, catalog.entries);
+    const api = try Api.initWithInterface(
+        arena,
+        schema,
+        .float_64,
+        catalog.entries,
+        .{
+            .names = .bindgen,
+            .interface = try interface_types.Types.init(arena, interface_json.types),
+        },
+    );
 
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -422,13 +431,23 @@ test "codegen whole-file artifacts render byte-identically twice and match the g
     const arena = arena_state.allocator();
     const io = std.testing.io;
 
+    const interface_json = try load.loadInterface(arena, io, interface_json_path);
     const schema = try load.loadExtensionApi(arena, io, extension_api_path);
     const options: codegen_options = .{
         .api = .{ .extension_api_json = extension_api_path, .builtin_build_conf = .float_64 },
         .output_dir = codegen_root,
     };
     const builtins = try model_catalog.collect(arena, schema, .float_64);
-    const api = try Api.init(arena, schema, .float_64, builtins);
+    const api = try Api.initWithInterface(
+        arena,
+        schema,
+        .float_64,
+        builtins,
+        .{
+            .names = .codegen,
+            .interface = try interface_types.Types.init(arena, interface_json.types),
+        },
+    );
     const planned = try codegen_plan_build.build(arena, api, options);
     try codegen_plan_verify.verify(&planned, &api);
     try std.testing.expect(planned.globals.constants.len > 0);
@@ -471,6 +490,7 @@ test "class and builtin fixture renders are idempotent and match the golden arti
     const arena = arena_state.allocator();
     const io = std.testing.io;
 
+    const interface_json = try load.loadInterface(arena, io, interface_json_path);
     const schema = try load.loadExtensionApi(arena, io, extension_api_path);
 
     var tmp = std.testing.tmpDir(.{});
@@ -483,7 +503,16 @@ test "class and builtin fixture renders are idempotent and match the golden arti
         .output_dir = bindgen_root,
     };
     const bindgen_catalog_entries = try bindgen_catalog.BuiltinCatalog.init(arena, io, schema, bindgen_opts);
-    const bindgen_api = try Api.init(arena, schema, .float_64, bindgen_catalog_entries.entries);
+    const bindgen_api = try Api.initWithInterface(
+        arena,
+        schema,
+        .float_64,
+        bindgen_catalog_entries.entries,
+        .{
+            .names = .bindgen,
+            .interface = try interface_types.Types.init(arena, interface_json.types),
+        },
+    );
     const bindgen_planned = try bindgen_plan_build.build(arena, bindgen_api, bindgen_opts);
     try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api);
     const bindgen_fixture = try fixturePlan(
@@ -527,7 +556,16 @@ test "class and builtin fixture renders are idempotent and match the golden arti
         .output_dir = codegen_root,
     };
     const codegen_catalog_entries = try model_catalog.collect(arena, schema, .float_64);
-    const codegen_api = try Api.init(arena, schema, .float_64, codegen_catalog_entries);
+    const codegen_api = try Api.initWithInterface(
+        arena,
+        schema,
+        .float_64,
+        codegen_catalog_entries,
+        .{
+            .names = .codegen,
+            .interface = try interface_types.Types.init(arena, interface_json.types),
+        },
+    );
     const codegen_planned = try codegen_plan_build.build(arena, codegen_api, codegen_opts);
     try codegen_plan_verify.verify(&codegen_planned, &codegen_api);
     const codegen_fixture = try fixturePlan(
@@ -568,6 +606,7 @@ test "planned artifact sets cover the generated trees exactly" {
     const arena = arena_state.allocator();
     const io = std.testing.io;
 
+    const interface_json = try load.loadInterface(arena, io, interface_json_path);
     const schema = try load.loadExtensionApi(arena, io, extension_api_path);
 
     const bindgen_opts: bindgen_options = .{
@@ -576,7 +615,16 @@ test "planned artifact sets cover the generated trees exactly" {
         .output_dir = bindgen_root,
     };
     const bindgen_builtins = try bindgen_catalog.BuiltinCatalog.init(arena, io, schema, bindgen_opts);
-    const bindgen_api = try Api.init(arena, schema, .float_64, bindgen_builtins.entries);
+    const bindgen_api = try Api.initWithInterface(
+        arena,
+        schema,
+        .float_64,
+        bindgen_builtins.entries,
+        .{
+            .names = .bindgen,
+            .interface = try interface_types.Types.init(arena, interface_json.types),
+        },
+    );
     const bindgen_planned = try bindgen_plan_build.build(arena, bindgen_api, bindgen_opts);
     try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api);
     const bindgen_set = try bindgen_output.plannedArtifacts(arena, &bindgen_planned);
@@ -587,7 +635,16 @@ test "planned artifact sets cover the generated trees exactly" {
         .output_dir = codegen_root,
     };
     const codegen_builtins = try model_catalog.collect(arena, schema, .float_64);
-    const codegen_api = try Api.init(arena, schema, .float_64, codegen_builtins);
+    const codegen_api = try Api.initWithInterface(
+        arena,
+        schema,
+        .float_64,
+        codegen_builtins,
+        .{
+            .names = .codegen,
+            .interface = try interface_types.Types.init(arena, interface_json.types),
+        },
+    );
     const codegen_planned = try codegen_plan_build.build(arena, codegen_api, codegen_opts);
     try codegen_plan_verify.verify(&codegen_planned, &codegen_api);
     const codegen_set = try codegen_output.plannedArtifacts(arena, &codegen_planned);
@@ -1172,5 +1229,6 @@ const faults = @import("../faults.zig");
 const manifest_mod = @import("../manifest.zig");
 const Api = @import("../model/Api.zig").Api;
 const model_catalog = @import("../model/builtin_catalog.zig");
+const interface_types = @import("../model/interface_types.zig");
 const names = @import("../model/names.zig");
 const staging_mod = @import("../staging.zig");

@@ -48,6 +48,7 @@ test "generator layer boundaries follow input/overlay/emit/cli/model/backends" {
         @embedFile("../emit/defaults.zig"),
         @embedFile("../emit/docs.zig"),
         @embedFile("../emit/imports.zig"),
+        @embedFile("../emit/name_cache.zig"),
         @embedFile("../emit/stream.zig"),
         @embedFile("../emit/text.zig"),
         @embedFile("../emit/member_type.zig"),
@@ -73,7 +74,6 @@ test "generator layer boundaries follow input/overlay/emit/cli/model/backends" {
         @embedFile("../model/options.zig"),
         @embedFile("../model/type_resolver.zig"),
         @embedFile("../model/type_pool.zig"),
-        @embedFile("../model/types.zig"),
         @embedFile("../model/defaults.zig"),
         @embedFile("../model/type_coverage.zig"),
         @embedFile("../model/plan_verify.zig"),
@@ -195,7 +195,7 @@ test "model layering keeps CLI options out of the schema and type helpers" {
     try std.testing.expect(std.mem.indexOf(u8, schema, "../cli/") == null);
 
     const helpers = [_][]const u8{
-        @embedFile("../model/types.zig"),
+        @embedFile("../model/type_rules.zig"),
         @embedFile("../model/builtin_catalog.zig"),
     };
     for (helpers) |source| {

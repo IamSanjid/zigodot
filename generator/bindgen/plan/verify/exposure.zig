@@ -2,9 +2,8 @@ pub fn verifyClassConstantExposures(plan: *const Plan, api: *const Api, class: C
     const resolver = &api.resolver;
     var previous_ancestor: usize = 0;
     var saw_inherited = false;
-    var seen_names: std.ArrayList([]const u8) = .empty;
-    errdefer seen_names.deinit(resolver.arena);
-    for (class.constants) |constant| try seen_names.append(resolver.arena, constant.name);
+    var seen_names: std.StringHashMapUnmanaged(void) = .empty;
+    for (class.constants) |constant| try seen_names.put(resolver.arena, constant.name, {});
     for (class.constant_exposures) |exposure| {
         if (exposure.ancestor_index >= class.ancestors.len) {
             shared_verify.report(
@@ -54,15 +53,13 @@ pub fn verifyClassConstantExposures(plan: *const Plan, api: *const Api, class: C
                 .{ class.name, owner_constant.name, exposure.owner_has_docs, docs.hasText(owner_constant.description) },
             );
         }
-        for (seen_names.items) |seen| {
-            if (std.mem.eql(u8, seen, owner_constant.name)) {
-                return fail(
-                    "class {s} constant exposure {s}: shadowed name is still exposed",
-                    .{ class.name, owner_constant.name },
-                );
-            }
+        if (seen_names.contains(owner_constant.name)) {
+            return fail(
+                "class {s} constant exposure {s}: shadowed name is still exposed",
+                .{ class.name, owner_constant.name },
+            );
         }
-        try seen_names.append(resolver.arena, owner_constant.name);
+        try seen_names.put(resolver.arena, owner_constant.name, {});
     }
 }
 
@@ -70,9 +67,8 @@ pub fn verifyClassPropertyExposures(plan: *const Plan, api: *const Api, class: C
     const resolver = &api.resolver;
     var previous_ancestor: usize = 0;
     var saw_inherited = false;
-    var seen_names: std.ArrayList([]const u8) = .empty;
-    errdefer seen_names.deinit(resolver.arena);
-    for (class.properties) |property| try seen_names.append(resolver.arena, property.name);
+    var seen_names: std.StringHashMapUnmanaged(void) = .empty;
+    for (class.properties) |property| try seen_names.put(resolver.arena, property.name, {});
     for (class.property_exposures) |exposure| {
         if (exposure.ancestor_index >= class.ancestors.len) {
             shared_verify.report(
@@ -122,15 +118,13 @@ pub fn verifyClassPropertyExposures(plan: *const Plan, api: *const Api, class: C
                 .{ class.name, owner_property.name, exposure.owner_has_docs, docs.hasText(owner_property.description) },
             );
         }
-        for (seen_names.items) |seen| {
-            if (std.mem.eql(u8, seen, owner_property.name)) {
-                return fail(
-                    "class {s} property exposure {s}: shadowed name is still exposed",
-                    .{ class.name, owner_property.name },
-                );
-            }
+        if (seen_names.contains(owner_property.name)) {
+            return fail(
+                "class {s} property exposure {s}: shadowed name is still exposed",
+                .{ class.name, owner_property.name },
+            );
         }
-        try seen_names.append(resolver.arena, owner_property.name);
+        try seen_names.put(resolver.arena, owner_property.name, {});
     }
 }
 
@@ -139,9 +133,8 @@ pub fn verifyClassSignalExposures(plan: *const Plan, api: *const Api, class: Cla
     const expected_is_object = std.mem.eql(u8, class.name, "Object");
     var previous_ancestor: usize = 0;
     var saw_inherited = false;
-    var seen_names: std.ArrayList([]const u8) = .empty;
-    errdefer seen_names.deinit(resolver.arena);
-    for (class.signals) |signal| try seen_names.append(resolver.arena, signal.name);
+    var seen_names: std.StringHashMapUnmanaged(void) = .empty;
+    for (class.signals) |signal| try seen_names.put(resolver.arena, signal.name, {});
     for (class.signal_exposures) |exposure| {
         if (exposure.ancestor_index >= class.ancestors.len) {
             shared_verify.report(
@@ -203,15 +196,13 @@ pub fn verifyClassSignalExposures(plan: *const Plan, api: *const Api, class: Cla
                 .{ class.name, owner_signal.name, exposure.owner_has_docs, docs.hasText(owner_signal.description) },
             );
         }
-        for (seen_names.items) |seen| {
-            if (std.mem.eql(u8, seen, owner_signal.name)) {
-                return fail(
-                    "class {s} signal exposure {s}: shadowed name is still exposed",
-                    .{ class.name, owner_signal.name },
-                );
-            }
+        if (seen_names.contains(owner_signal.name)) {
+            return fail(
+                "class {s} signal exposure {s}: shadowed name is still exposed",
+                .{ class.name, owner_signal.name },
+            );
         }
-        try seen_names.append(resolver.arena, owner_signal.name);
+        try seen_names.put(resolver.arena, owner_signal.name, {});
     }
 }
 
@@ -223,9 +214,8 @@ pub fn verifyClassVirtualExposures(plan: *const Plan, api: *const Api, class: Cl
     );
     var previous_ancestor: usize = 0;
     var saw_inherited = false;
-    var seen_names: std.ArrayList([]const u8) = .empty;
-    errdefer seen_names.deinit(resolver.arena);
-    for (class.virtuals) |virtual| try seen_names.append(resolver.arena, virtual.name);
+    var seen_names: std.StringHashMapUnmanaged(void) = .empty;
+    for (class.virtuals) |virtual| try seen_names.put(resolver.arena, virtual.name, {});
     for (class.virtual_exposures) |exposure| {
         if (exposure.ancestor_index >= class.ancestors.len) {
             shared_verify.report(
@@ -293,15 +283,13 @@ pub fn verifyClassVirtualExposures(plan: *const Plan, api: *const Api, class: Cl
                 .{ class.name, owner_virtual.name, exposure.owner_has_docs, docs.hasText(owner_virtual.description) },
             );
         }
-        for (seen_names.items) |seen| {
-            if (std.mem.eql(u8, seen, owner_virtual.name)) {
-                return fail(
-                    "class {s} virtual exposure {s}: shadowed name is still exposed",
-                    .{ class.name, owner_virtual.name },
-                );
-            }
+        if (seen_names.contains(owner_virtual.name)) {
+            return fail(
+                "class {s} virtual exposure {s}: shadowed name is still exposed",
+                .{ class.name, owner_virtual.name },
+            );
         }
-        try seen_names.append(resolver.arena, owner_virtual.name);
+        try seen_names.put(resolver.arena, owner_virtual.name, {});
     }
 }
 
@@ -433,7 +421,6 @@ const defaults = @import("../../../model/defaults.zig");
 const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
 const model = @import("../../../model/Api.zig");
-const model_types = @import("../../../model/types.zig");
 const names = @import("../../../model/names.zig");
 const option_fields = @import("../../../model/options.zig");
 const shared_verify = @import("../../../model/plan_verify.zig");
@@ -483,5 +470,4 @@ const ClassImportBuilder = shared_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
-const containsName = shared_build.containsName;
 const writeSingletonClassPath = shared_build.writeSingletonClassPath;

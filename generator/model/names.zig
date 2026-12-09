@@ -99,6 +99,23 @@ pub fn writeArgName(writer: *Io.Writer, raw_name: []const u8, index: usize) !voi
     }
 }
 
+/// `writeArgName` through a memoizing converter. `cache` is any value with
+/// `convert(comptime Case, comptime @EnumLiteral(), []const u8) ![]const u8`,
+/// such as the generator's name cache; the naming policy stays here.
+pub fn writeArgNameCached(cache: anytype, writer: *Io.Writer, raw_name: []const u8, index: usize) !void {
+    if (raw_name.len == 0) {
+        try writer.print("arg{d}", .{index});
+        return;
+    }
+    // Validate the combined identifier, exactly like the prefix-then-convert
+    // path in `writeArgName`.
+    var buf: [160]u8 = undefined;
+    var fixed: Io.Writer = .fixed(&buf);
+    if (!std.mem.startsWith(u8, raw_name, "p_")) try fixed.writeAll("p_");
+    try fixed.writeAll(try cache.convert(.zig, .argument, raw_name));
+    try writeRawIdent(writer, fixed.buffered());
+}
+
 pub fn writePrefixedIdent(writer: *Io.Writer, prefix: []const u8, raw_name: []const u8) !void {
     var buf: [160]u8 = undefined;
     var fixed: Io.Writer = .fixed(&buf);
@@ -142,19 +159,24 @@ fn writeConverted(
         else => return err,
     };
 
-    const converted = std.mem.trim(u8, fixed.buffered(), "_");
-    if (converted.len == 0) {
-        try writer.writeAll("_");
-        return;
-    }
-    for (converted) |c| {
-        if (c == '"' or c == '\\' or c == '\n' or c == '\r') return error.InvalidIdentifier;
-    }
+    const converted = try convertedIdent(fixed.buffered());
     if (std.zig.isValidId(converted)) {
         try writer.writeAll(converted);
     } else {
         try writer.print("@\"{s}\"", .{converted});
     }
+}
+
+/// Trims casez padding and rejects unquotable bytes. Callers choose their
+/// quoting: plain identifiers, or `writeRawIdent` when primitive names must be
+/// escaped.
+fn convertedIdent(raw: []const u8) ![]const u8 {
+    const converted = std.mem.trim(u8, raw, "_");
+    if (converted.len == 0) return "_";
+    for (converted) |c| {
+        if (c == '"' or c == '\\' or c == '\n' or c == '\r') return error.InvalidIdentifier;
+    }
+    return converted;
 }
 
 fn convert(

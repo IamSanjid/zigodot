@@ -117,6 +117,7 @@ pub const Imports = struct {
     classes: bool = false,
     enums: bool = false,
     native: bool = false,
+    interface: bool = false,
 };
 
 pub const Member = struct {
@@ -347,6 +348,8 @@ pub const ClassImports = struct {
     entries: []const ClassImport,
 
     native: bool = false,
+
+    interface: bool = false,
 };
 
 pub const ClassImport = struct {

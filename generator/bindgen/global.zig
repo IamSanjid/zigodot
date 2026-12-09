@@ -27,7 +27,7 @@ fn writeConstants(
     const writer = stream.writer();
 
     try emitConstants(writer, arena, constants);
-    try appendNamespace(writer, arena, io, options.custom_root, "constants.zig");
+    try appendNamespace(writer, arena, io, options.custom_root, "constants.zig", options.custom_cache);
 }
 
 fn writeEnums(
@@ -48,7 +48,7 @@ fn writeEnums(
     defer stream.flushAndLog(path, "enums file");
     const writer = stream.writer();
 
-    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, "enums.zig")) orelse custom_code.Sections{};
+    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, "enums.zig", options.custom_cache)) orelse custom_code.Sections{};
     try emitEnums(writer, arena, enums, sections);
     if (sections.imports.len != 0) {
         try writer.writeAll("\n");
@@ -79,8 +79,15 @@ fn emitEnums(
     }
 }
 
-fn appendNamespace(writer: *Io.Writer, arena: Allocator, io: Io, custom_root: []const u8, relative_path: []const u8) !void {
-    const sections = (try custom_code.readForOutput(arena, io, custom_root, relative_path)) orelse custom_code.Sections{};
+fn appendNamespace(
+    writer: *Io.Writer,
+    arena: Allocator,
+    io: Io,
+    custom_root: []const u8,
+    relative_path: []const u8,
+    cache: ?*custom_code.Cache,
+) !void {
+    const sections = (try custom_code.readForOutput(arena, io, custom_root, relative_path, cache)) orelse custom_code.Sections{};
     if (sections.imports.len != 0) {
         try writer.writeAll("\n");
         try custom_code.writeRaw(writer, sections.imports);

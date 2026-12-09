@@ -53,7 +53,7 @@ fn writeInlineDefaultLiteral(
 
 pub fn resolveSignalTypeUse(
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     raw: []const u8,
     semantic_id: SemanticTypeId,
@@ -69,7 +69,7 @@ pub fn resolveSignalTypeUse(
 
 pub fn resolveClassTypeUse(
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     raw: []const u8,
     position: type_resolver.TypePosition,

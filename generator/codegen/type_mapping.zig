@@ -3,7 +3,7 @@ pub const TypePosition = resolver.TypePosition;
 pub const Scope = resolver.Scope;
 
 pub fn resolve(
-    type_resolver: *const resolver.TypeResolver,
+    type_resolver: *resolver.TypeResolver,
     raw: []const u8,
     context: TypePosition,
 ) !ResolvedType {
@@ -11,7 +11,7 @@ pub fn resolve(
 }
 
 pub fn resolveBuiltin(
-    type_resolver: *const resolver.TypeResolver,
+    type_resolver: *resolver.TypeResolver,
     raw: []const u8,
     context: TypePosition,
 ) !ResolvedType {
@@ -37,7 +37,7 @@ pub fn writeArg(writer: *Io.Writer, resolved: ResolvedType, expr: []const u8) !v
         .native_primitive,
         .object_id,
         .primitive_ptr,
-        .opaque_ptr,
+        .c_ptr,
         => try writer.writeAll(expr),
     }
 }
@@ -59,7 +59,7 @@ pub fn writeSelfOptionValue(
 
 pub fn writeDefaultValue(
     writer: *Io.Writer,
-    type_resolver: *const resolver.TypeResolver,
+    type_resolver: *resolver.TypeResolver,
     raw_type: []const u8,
     parsed: defaults.ParsedDefault,
     scope: Scope,
@@ -118,7 +118,7 @@ pub fn writeReturn(writer: *Io.Writer, resolved: ResolvedType, expr: []const u8)
         .native_primitive,
         .object_id,
         .primitive_ptr,
-        .opaque_ptr,
+        .c_ptr,
         => try writer.writeAll(expr),
     }
 }

@@ -39,8 +39,10 @@ generator/
     builtin_catalog.zig
     builtin_member.zig
     builtin_names.zig
+    c_type.zig           # shared C declarator subset
     decl.zig             # declaration categories and emission order
     defaults.zig
+    interface_types.zig  # gdextension_interface.json declaration lookup
     lowered.zig          # shared lowered declaration form
     lowered_verify.zig   # structural verification of the lowered form
     names.zig
@@ -48,11 +50,11 @@ generator/
     plan_verify.zig      # shared plan invariant checks
     semantic_types.zig   # per-run semantic type identity table
     type_coverage.zig
+    type_names.zig       # module roots per backend
     type_pool.zig
     type_ref.zig
     type_resolver.zig
     type_rules.zig
-    types.zig
   overlay/               # custom-section and template grammar
     custom.zig
     templates.zig
@@ -60,6 +62,7 @@ generator/
     aggregator.zig       # aggregator module scaffolding
     defaults.zig
     docs.zig
+    name_cache.zig       # memo over naming conversions
     imports.zig
     member_type.zig
     stream.zig           # generated-file streaming writer and flush handling
@@ -227,9 +230,11 @@ reference line per inherited declaration.
 `build/generator.zig` owns `buildGenerator`, `runBindgen`, `runCodegen`,
 `buildAndRunTests`, `buildAndRunGeneratedTreeCheck`, and `benchmarkGenerator`.
 The run helpers return their starting `*std.Build.Step.Run` and do not take or
-mutate top-level steps; `build.zig` wires the codegen run dependency onto
-bindgen and makes `gen` depend on codegen, the example class-namespace scan, and
-the generated-tree check.
+mutate top-level steps. The requestable `codegen` step runs codegen only; the
+test steps depend on both runs because they compile both generated trees.
+`gen` attaches both runs directly: the backends write disjoint output subtrees
+and take separate run locks, so they execute concurrently, and the
+generated-tree check follows both.
 
 Generator run steps use inherited stdio so stderr diagnostics are not build
 failures; only a non-zero exit code fails the step.
@@ -275,15 +280,26 @@ renames must stay on one filesystem.
 ### Benchmark
 
 `benchmarkGenerator` builds `build/tools/generator_benchmark.zig` behind
-`zig build benchmark-generator`. The harness clears its cache-owned work root,
-runs bindgen and codegen for each iteration (3 by default) into
-`<cache-root>/generator/benchmark/run-N/`, reports per-run and median wall time
-plus deterministic file, byte, and newline budgets, and compares or writes
-`<cache-root>/generator/benchmark-baseline.txt`. The work tree is removed after
-every run, successful or not; `-- --keep` retains it, `-- --update-baseline`
-accepts a budget change, and `-- --iterations=N` changes the loop. Timing is
-advisory. The generator also takes an opt-in `--benchmark` flag that prints a
-per-phase table and the arena high-water mark; a normal run does neither.
+`zig build gen-bench`. The harness holds
+`<cache-root>/generator/benchmark.lock` for its whole run (a second invocation
+fails fast), clears its cache-owned work root, runs bindgen and codegen for each
+iteration (3 by default) into `<cache-root>/generator/benchmark/run-N/`, and
+reports per-backend and total wall time (median, min, max) plus deterministic
+file, byte, newline, and tree SHA-256 budgets. Runs must agree on the full
+digest, not just the counts, and a mismatch names the first differing file. The
+baseline at `<cache-root>/generator/benchmark-baseline.txt` is compared or
+written under the same lock; its fingerprint covers the API options, the run
+mode, and the generator optimization mode.
+
+By default every iteration gets a fresh output root (cold). `-- --warm` reuses
+one root so the re-run path a normal `zig build gen` takes is measured too:
+previous manifest read, previous tree moved aside, stale owned files deleted.
+The baseline records the mode, so cold and warm budgets never compare. The work
+tree is removed after every run, successful or not; `-- --keep` retains it,
+`-- --update-baseline` accepts a budget change, and `-- --iterations=N` changes
+the loop. Timing is advisory. The generator also takes an opt-in `--benchmark`
+flag that prints a per-phase table and the arena high-water mark; a normal run
+does neither.
 
 The executable and `translate-c` are built for the host; the translated header
 module is built for the requested target, and bindgen output imports that
@@ -296,14 +312,14 @@ Root steps:
 zig build gen
 zig build bindgen
 zig build codegen
-zig build test-generator
-zig build benchmark-generator
+zig build test-gen
+zig build gen-bench
 ```
 
-`gen` runs bindgen, codegen, the example class-namespace scan, and the
-generated-tree check; `codegen` depends on bindgen, and both remain requestable
-on their own. `test-generator` runs the generator unit tests from
-`generator/tests.zig`. `benchmark-generator` runs the opt-in harness and is not
+`gen` runs bindgen and codegen concurrently, the example class-namespace scan,
+and the generated-tree check; `bindgen` and `codegen` remain requestable on
+their own, and `codegen` does not run bindgen. `test-gen` runs the generator unit tests from
+`generator/tests.zig`. `gen-bench` runs the opt-in harness and is not
 a dependency of `gen` or `test`. Default outputs are `src/godot/bindings` for
 bindgen and `src/godot` for codegen.
 

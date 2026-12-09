@@ -10,6 +10,28 @@ pub const TypePosition = enum {
     return_value,
 };
 
+/// Memo key: resolution is pure in the declared spelling, position, and file
+/// scope (provenance only affects diagnostics on failure).
+pub const ResolveKey = struct {
+    raw: []const u8,
+    context: TypePosition,
+    scope: Scope,
+};
+
+pub const ResolveKeyContext = struct {
+    pub fn hash(_: ResolveKeyContext, key: ResolveKey) u64 {
+        var hasher = std.hash.Wyhash.init(0);
+        hasher.update(std.mem.asBytes(&key.context));
+        hasher.update(std.mem.asBytes(&key.scope));
+        hasher.update(key.raw);
+        return hasher.final();
+    }
+
+    pub fn eql(_: ResolveKeyContext, a: ResolveKey, b: ResolveKey) bool {
+        return a.context == b.context and a.scope == b.scope and std.mem.eql(u8, a.raw, b.raw);
+    }
+};
+
 pub const ResolvedType = struct {
     ref: type_ref.TypeRef,
     zig: []const u8,
@@ -17,6 +39,7 @@ pub const ResolvedType = struct {
     import_class: ?[]const u8 = null,
     import_native: bool = false,
     import_enums: bool = false,
+    import_interface: bool = false,
     use_classes: bool = false,
 };
 
@@ -31,52 +54,92 @@ pub const VirtualName = struct {
     zig: []const u8,
 };
 
-const Rename = struct {
-    name: []const u8,
-    alias: []const u8,
-};
-
 pub const TypeResolver = struct {
     api: ExtensionApiJson,
     arena: Allocator,
     infos: []Info,
     builtin_classes: []const ExtensionApiJson.BuiltinClass,
     real_type: []const u8,
-    renames: []const Rename,
+    renames: std.hash_map.String([]const u8),
     builtin_names: []const []const u8,
+    names: TypeNames = .{},
+    /// C declarations of `gdextension_interface.json`, used to spell raw C
+    /// types that leak into `extension_api.json`.
+    interface: interface_types.Types = .{},
+    /// Successful resolutions, keyed by spelling, position, and scope. Only
+    /// `resolve*` mutates it, which is why those take `*TypeResolver`. A copy
+    /// of the resolver shares this map's backing allocation, so resolve through
+    /// one copy only; copies are made before resolution starts.
+    memo: std.hash_map.Custom(
+        ResolveKey,
+        ResolvedType,
+        ResolveKeyContext,
+        std.hash_map.default_max_load_percentage,
+    ) = .empty,
+
+    /// Everything the resolver needs beyond the schema itself: the backend's
+    /// import namespace and the interface declaration lookup.
+    pub const Config = struct {
+        names: TypeNames = .{},
+        interface: interface_types.Types = .{},
+    };
 
     pub fn init(arena: Allocator, api: ExtensionApiJson, real_type: []const u8, builtin_names: []const []const u8) !TypeResolver {
+        return initFor(arena, api, real_type, builtin_names, .{});
+    }
+
+    pub fn initFor(
+        arena: Allocator,
+        api: ExtensionApiJson,
+        real_type: []const u8,
+        builtin_names: []const []const u8,
+        config: Config,
+    ) !TypeResolver {
         const infos = try arena.alloc(Info, api.classes.len);
         for (api.classes, 0..) |class, index| {
             const class_copy = try arena.create(ExtensionApiJson.Class);
             class_copy.* = class;
 
             const methods = try arena.alloc(ExtensionApiJson.ClassMethod, class.methods.len);
-            for (class.methods, 0..) |method, method_index| {
-                methods[method_index] = method;
-            }
-            for (methods) |*method| {
-                const description = method.description orelse continue;
+            class_copy.methods = methods;
+            for (class.methods, methods) |method_orig, *method| {
+                method.* = method_orig;
                 if (method.arguments.len == 0) continue;
+                // Copy every argument list: inference rewrites argument types,
+                // and the resolver must never share mutable slices with the
+                // caller's schema.
                 const arguments = try arena.alloc(ExtensionApiJson.Argument, method.arguments.len);
-                for (method.arguments, 0..) |argument, argument_index| {
-                    arguments[argument_index] = argument;
-                }
-                for (arguments) |*argument| {
-                    if (try inferEnumArgument(arena, api, class_copy, argument, description)) |inferred| {
-                        argument.type = inferred;
+                if (method.description) |description| {
+                    for (method.arguments, arguments) |argument_orig, *argument| {
+                        argument.* = argument_orig;
+                        if (try inferEnumArgument(arena, api, class_copy, argument, description)) |inferred| {
+                            argument.type = inferred;
+                        }
+                    }
+                } else {
+                    for (method.arguments, arguments) |argument_orig, *argument| {
+                        argument.* = argument_orig;
                     }
                 }
                 method.arguments = arguments;
             }
-            class_copy.methods = methods;
             infos[index] = .{ .class = class_copy };
         }
-        std.mem.sort(Info, infos, {}, lessThanInfo);
+        std.mem.sortUnstable(Info, infos, {}, lessThanInfo);
 
         for (infos) |*info| {
             if (info.class.inherits) |base_name| {
                 info.base = indexOf(infos, base_name);
+            }
+        }
+        // The ancestry walks below assume a terminating chain. A malformed
+        // schema with an inheritance cycle must fail, not spin.
+        for (infos) |*info| {
+            var steps: usize = 0;
+            var current: ?*const Info = info;
+            while (current) |node| : (steps += 1) {
+                if (steps > infos.len) return error.InheritanceCycle;
+                current = if (node.base) |base_index| &infos[base_index] else null;
             }
         }
         for (infos) |*info| {
@@ -118,55 +181,52 @@ pub const TypeResolver = struct {
             .real_type = real_type,
             .renames = try buildRenames(arena, api),
             .builtin_names = builtin_names,
+            .names = config.names,
+            .interface = config.interface,
         };
     }
 
-    pub fn classInfo(self: TypeResolver, name: []const u8) ?*const Info {
-        for (self.infos) |*info| {
-            if (std.mem.eql(u8, info.class.name, name)) return info;
-        }
-        return null;
+    pub fn classInfo(self: *const TypeResolver, name: []const u8) ?*const Info {
+        // `infos` is sorted by class name; reuse the binary search.
+        return self.get(name);
     }
 
-    pub fn isRefCountedClass(self: TypeResolver, name: []const u8) bool {
+    pub fn isRefCountedClass(self: *const TypeResolver, name: []const u8) bool {
         const info = self.classInfo(name) orelse return false;
         return info.class.is_refcounted;
     }
-    pub fn builtinClass(self: TypeResolver, name: []const u8) ?*const ExtensionApiJson.BuiltinClass {
+    pub fn builtinClass(self: *const TypeResolver, name: []const u8) ?*const ExtensionApiJson.BuiltinClass {
         for (self.builtin_classes) |*builtin| {
             if (std.mem.eql(u8, builtin.name, name)) return builtin;
         }
         return null;
     }
 
-    pub fn isBuiltin(self: TypeResolver, name: []const u8) bool {
+    pub fn isBuiltin(self: *const TypeResolver, name: []const u8) bool {
         for (self.builtin_names) |builtin_name| {
             if (std.mem.eql(u8, builtin_name, name)) return true;
         }
         return false;
     }
 
-    pub fn zigClassName(self: TypeResolver, name: []const u8) []const u8 {
-        for (self.renames) |rename| {
-            if (std.mem.eql(u8, rename.name, name)) return rename.alias;
-        }
-        return name;
+    pub inline fn zigClassName(self: *const TypeResolver, name: []const u8) []const u8 {
+        return self.renames.get(name) orelse return name;
     }
 
-    pub fn get(self: TypeResolver, name: []const u8) ?*const Info {
+    pub fn get(self: *const TypeResolver, name: []const u8) ?*const Info {
         return if (indexOf(self.infos, name)) |index| &self.infos[index] else null;
     }
 
-    pub fn baseInfo(self: TypeResolver, info: *const Info) ?*const Info {
+    pub fn baseInfo(self: *const TypeResolver, info: *const Info) ?*const Info {
         const base_index = info.base orelse return null;
         return &self.infos[base_index];
     }
 
-    pub fn isNative(self: TypeResolver, name: []const u8) bool {
+    pub fn isNative(self: *const TypeResolver, name: []const u8) bool {
         return self.api.hasNativeStructure(name);
     }
 
-    pub fn virtualName(self: TypeResolver, info: *const Info, raw: []const u8) []const u8 {
+    pub fn virtualName(self: *const TypeResolver, info: *const Info, raw: []const u8) []const u8 {
         _ = self;
         for (info.virtual_names) |entry| {
             if (std.mem.eql(u8, entry.raw, raw)) return entry.zig;
@@ -174,13 +234,13 @@ pub const TypeResolver = struct {
         return raw;
     }
 
-    pub fn path(self: TypeResolver, arena: Allocator, info: *const Info) ![]const u8 {
+    pub fn path(self: *const TypeResolver, arena: Allocator, info: *const Info) ![]const u8 {
         _ = self;
         return classPath(arena, info.class, "classes");
     }
 
     pub fn classImportPath(
-        self: TypeResolver,
+        self: *const TypeResolver,
         arena: Allocator,
         from_api_type: ?[]const u8,
         to_name: []const u8,
@@ -190,7 +250,7 @@ pub const TypeResolver = struct {
     }
 
     fn relativeClassImport(
-        self: TypeResolver,
+        self: *const TypeResolver,
         arena: Allocator,
         from_api_type: ?[]const u8,
         to: *const Info,
@@ -214,22 +274,39 @@ pub const TypeResolver = struct {
         return std.fmt.allocPrint(arena, "{s}.zig", .{to_file});
     }
 
-    pub fn rootPrefix(self: TypeResolver, arena: Allocator, info: *const Info) ![]const u8 {
+    pub fn rootPrefix(self: *const TypeResolver, arena: Allocator, info: *const Info) ![]const u8 {
         _ = self;
         _ = arena;
         return if (info.class.api_type == null) "../" else "../../";
     }
 
-    pub fn resolve(self: TypeResolver, raw: []const u8, context: TypePosition) !ResolvedType {
+    pub fn resolve(self: *TypeResolver, raw: []const u8, context: TypePosition) !ResolvedType {
         return self.resolveFor(raw, context, .class_file);
     }
 
-    pub fn resolveFor(self: TypeResolver, raw: []const u8, context: TypePosition, scope: Scope) !ResolvedType {
+    pub fn resolveFor(self: *TypeResolver, raw: []const u8, context: TypePosition, scope: Scope) !ResolvedType {
         return self.resolveForSite(raw, context, scope, .{});
     }
 
     pub fn resolveForSite(
-        self: TypeResolver,
+        self: *TypeResolver,
+        raw: []const u8,
+        context: TypePosition,
+        scope: Scope,
+        site: diagnostics.Provenance,
+    ) !ResolvedType {
+        const key: ResolveKey = .{ .raw = raw, .context = context, .scope = scope };
+        if (self.memo.get(key)) |cached| return cached;
+
+        const resolved = try self.resolveUncached(raw, context, scope, site);
+        try self.memo.put(self.arena, key, resolved);
+        return resolved;
+    }
+
+    /// The actual resolution. `raw` must outlive the resolver: successful
+    /// results (and the memo key) keep slices of it.
+    fn resolveUncached(
+        self: *const TypeResolver,
         raw: []const u8,
         context: TypePosition,
         scope: Scope,
@@ -283,7 +360,7 @@ pub const TypeResolver = struct {
     }
 
     fn resolvePointer(
-        self: TypeResolver,
+        self: *const TypeResolver,
         raw: []const u8,
         spelling: type_rules.Spelling,
         context: TypePosition,
@@ -296,10 +373,13 @@ pub const TypeResolver = struct {
                 }
                 if (self.isNative(name)) {
                     const zig = if (context == .return_value)
-                        try std.fmt.allocPrint(self.arena, "?*native.{s}", .{name})
+                        try std.fmt.allocPrint(self.arena, "?*{s}.{s}", .{ self.names.native, name })
                     else
-                        try std.fmt.allocPrint(self.arena, "*native.{s}", .{name});
+                        try std.fmt.allocPrint(self.arena, "*{s}.{s}", .{ self.names.native, name });
                     return .{ .ref = .{ .native_ptr = name }, .zig = zig, .import_native = true };
+                }
+                if (self.interface.get(name)) |entry| {
+                    return self.interfacePointer(raw, spelling, entry);
                 }
             },
             else => {},
@@ -312,17 +392,74 @@ pub const TypeResolver = struct {
                 try std.fmt.allocPrint(self.arena, "*{s}", .{primitive});
             return .{ .ref = .{ .primitive_ptr = primitive_name }, .zig = zig };
         }
-        if (type_rules.isAllowedOpaquePointer(raw)) {
-            return .{
-                .ref = .{ .opaque_ptr = std.mem.trim(u8, raw, " ") },
-                .zig = "?*anyopaque",
-            };
+        // Multi-level C pointers have no Godot semantic type; mirror the C
+        // declarator with Zig C pointers instead of guessing a class.
+        if (spelling.pointer_depth >= 2) {
+            if (try self.cPointer(raw, spelling, scope)) |resolved| return resolved;
         }
         return error.UnresolvedType;
     }
 
+    /// Renders an interface C type (for example
+    /// `const GDExtensionInitializationFunction*`) with the same pointer policy
+    /// the interface wrapper uses: `?*` for struct/function declarations,
+    /// `[*c]` otherwise. The outer pointer stays optional because the JSON does
+    /// not promise non-null; a nullable pointer still accepts every valid call
+    /// and is ABI-identical to the C pointer. The pointee keeps its own
+    /// declaration, so a pointer to a function-pointer typedef stays two
+    /// levels (`?*const InitializationFunction`).
+    fn interfacePointer(
+        self: *const TypeResolver,
+        raw: []const u8,
+        spelling: type_rules.Spelling,
+        entry: interface_types.Entry,
+    ) !ResolvedType {
+        var buffer: Io.Writer.Allocating = .init(self.arena);
+        const writer = &buffer.writer;
+        for (1..spelling.pointer_depth) |_| try writer.writeAll("[*c]");
+        try interface_types.writePointer(writer, self.names.interface, entry.zig, entry.kind, spelling.is_const);
+        return .{
+            .ref = .{ .c_ptr = std.mem.trim(u8, raw, " ") },
+            .zig = buffer.written(),
+            .import_interface = true,
+        };
+    }
+
+    /// Multi-level C pointer whose base names no interface type: keep the exact
+    /// C shape (`[*c]...[ *c]const T`) when the base has a known Zig spelling.
+    fn cPointer(self: *const TypeResolver, raw: []const u8, spelling: type_rules.Spelling, scope: Scope) !?ResolvedType {
+        const base = try self.cPointerBase(spelling, scope) orelse return null;
+        var buffer: Io.Writer.Allocating = .init(self.arena);
+        const writer = &buffer.writer;
+        for (0..spelling.pointer_depth) |_| try writer.writeAll("[*c]");
+        if (spelling.is_const) try writer.writeAll("const ");
+        try writer.writeAll(base);
+        return .{
+            .ref = .{ .c_ptr = std.mem.trim(u8, raw, " ") },
+            .zig = buffer.written(),
+        };
+    }
+
+    fn cPointerBase(self: *const TypeResolver, spelling: type_rules.Spelling, scope: Scope) !?[]const u8 {
+        return switch (spelling.base) {
+            .void => "anyopaque",
+            .boolean => "bool",
+            .int => "i64",
+            .float => self.real_type,
+            .variant => try self.builtinRef(scope, "Variant"),
+            .typed_array => try self.builtinRef(scope, "Array"),
+            .typed_dictionary => try self.builtinRef(scope, "Dictionary"),
+            .enum_ref => null,
+            .named => |name| blk: {
+                if (type_rules.primitivePointerType(name)) |zig| break :blk zig;
+                if (self.isBuiltin(name)) break :blk try self.builtinRef(scope, name);
+                break :blk null;
+            },
+        };
+    }
+
     fn logUnresolvedPointer(
-        self: TypeResolver,
+        self: *const TypeResolver,
         provenance: diagnostics.Provenance,
         raw: []const u8,
         spelling: type_rules.Spelling,
@@ -341,7 +478,7 @@ pub const TypeResolver = struct {
     }
 
     fn reportUnresolved(
-        self: TypeResolver,
+        self: *const TypeResolver,
         provenance: diagnostics.Provenance,
         code: diagnostics.Code,
         detail: []const u8,
@@ -351,7 +488,7 @@ pub const TypeResolver = struct {
     }
 
     fn unresolvedPointerMessage(
-        self: TypeResolver,
+        self: *const TypeResolver,
         raw: []const u8,
         spelling: type_rules.Spelling,
         context: TypePosition,
@@ -370,19 +507,19 @@ pub const TypeResolver = struct {
         );
     }
 
-    fn builtinRef(self: TypeResolver, scope: Scope, name: []const u8) ![]const u8 {
+    fn builtinRef(self: *const TypeResolver, scope: Scope, name: []const u8) ![]const u8 {
         if (scope == .builtin_file) return name;
-        return std.fmt.allocPrint(self.arena, "builtins.{s}", .{name});
+        return std.fmt.allocPrint(self.arena, "{s}.{s}", .{ self.names.builtins, name });
     }
 
-    fn zigClassPath(self: TypeResolver, info: *const Info) ![]const u8 {
+    fn zigClassPath(self: *const TypeResolver, info: *const Info) ![]const u8 {
         if (info.class.api_type) |api_type| {
-            return std.fmt.allocPrint(self.arena, "classes.{s}.{s}", .{ api_type, info.class.name });
+            return std.fmt.allocPrint(self.arena, "{s}.{s}.{s}", .{ self.names.classes, api_type, info.class.name });
         }
-        return std.fmt.allocPrint(self.arena, "classes.{s}", .{info.class.name});
+        return std.fmt.allocPrint(self.arena, "{s}.{s}", .{ self.names.classes, info.class.name });
     }
 
-    fn classPointer(self: TypeResolver, scope: Scope, info: *const Info, context: TypePosition) !ResolvedType {
+    fn classPointer(self: *const TypeResolver, scope: Scope, info: *const Info, context: TypePosition) !ResolvedType {
         const ref: type_ref.TypeRef = .{ .class_ptr = .{
             .name = info.class.name,
             .nullable = context == .return_value,
@@ -403,7 +540,7 @@ pub const TypeResolver = struct {
         return .{ .ref = ref, .zig = zig, .use_classes = true };
     }
 
-    fn classEnum(self: TypeResolver, scope: Scope, info: *const Info, enum_name: []const u8, class_enum: ExtensionApiJson.GlobalEnum) !ResolvedType {
+    fn classEnum(self: *const TypeResolver, scope: Scope, info: *const Info, enum_name: []const u8, class_enum: ExtensionApiJson.GlobalEnum) !ResolvedType {
         const zig_enum_name = try names.pascal(self.arena, enum_name);
         const bits = bitfieldBits(class_enum.values);
         const ref: type_ref.TypeRef = .{ .enum_ref = .{
@@ -429,7 +566,7 @@ pub const TypeResolver = struct {
     }
 
     fn resolveEnum(
-        self: TypeResolver,
+        self: *const TypeResolver,
         provenance: diagnostics.Provenance,
         raw: []const u8,
         enum_ref: type_rules.EnumRef,
@@ -457,7 +594,7 @@ pub const TypeResolver = struct {
                         const zig = if (scope == .builtin_file)
                             try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ class_name, zig_enum_name })
                         else
-                            try std.fmt.allocPrint(self.arena, "builtins.{s}.{s}", .{ class_name, zig_enum_name });
+                            try std.fmt.allocPrint(self.arena, "{s}.{s}.{s}", .{ self.names.builtins, class_name, zig_enum_name });
                         return .{
                             .ref = ref,
                             .zig = zig,
@@ -477,7 +614,7 @@ pub const TypeResolver = struct {
                     .bitfield = global_enum.is_bitfield,
                     .bitfield_bits = bits,
                 } },
-                .zig = try std.fmt.allocPrint(self.arena, "enums.{s}", .{zig_name}),
+                .zig = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ self.names.enums, zig_name }),
                 .import_enums = true,
             };
         }
@@ -728,35 +865,29 @@ fn classHasEnum(class: *const ExtensionApiJson.Class, name: []const u8) bool {
 }
 
 fn buildVirtualNames(arena: Allocator, infos: []const Info, info: *const Info) ![]const VirtualName {
-    var used: std.ArrayList([]const u8) = .empty;
+    var used: std.StringHashMapUnmanaged(void) = .empty;
     var entries: std.ArrayList(VirtualName) = .empty;
+    var entry_names: std.StringHashMapUnmanaged(void) = .empty;
 
     for (info.class.methods) |method| {
         if (method.is_virtual) continue;
-        const camel = try names.camel(arena, method.name);
-        try used.append(arena, camel);
+        try used.put(arena, try names.camel(arena, method.name), {});
     }
 
     var current: ?*const Info = info;
     while (current) |class_info| {
         for (class_info.class.methods) |method| {
             if (!method.is_virtual) continue;
-            var already = false;
-            for (entries.items) |entry| {
-                if (std.mem.eql(u8, entry.raw, method.name)) {
-                    already = true;
-                    break;
-                }
-            }
-            if (already) continue;
+            const entry = try entry_names.getOrPut(arena, method.name);
+            if (entry.found_existing) continue;
 
             const camel = try names.camel(arena, method.name);
             var candidate = try std.fmt.allocPrint(arena, "_{s}", .{camel});
-            while (isUsed(used.items, candidate)) {
+            while (used.contains(candidate)) {
                 candidate = try std.fmt.allocPrint(arena, "{s}V", .{candidate});
             }
 
-            try used.append(arena, candidate);
+            try used.put(arena, candidate, {});
             try entries.append(arena, .{ .raw = method.name, .zig = candidate });
         }
         current = if (class_info.base) |base_index| &infos[base_index] else null;
@@ -765,14 +896,7 @@ fn buildVirtualNames(arena: Allocator, infos: []const Info, info: *const Info) !
     return entries.toOwnedSlice(arena);
 }
 
-fn isUsed(used: []const []const u8, name: []const u8) bool {
-    for (used) |existing| {
-        if (std.mem.eql(u8, existing, name)) return true;
-    }
-    return false;
-}
-
-fn buildRenames(arena: Allocator, api: ExtensionApiJson) ![]const Rename {
+fn buildRenames(arena: Allocator, api: ExtensionApiJson) !std.hash_map.String([]const u8) {
     var signal_total: usize = 0;
     for (api.classes) |class| signal_total += class.signals.len;
     const signal_names = try arena.alloc([]const u8, signal_total);
@@ -784,20 +908,21 @@ fn buildRenames(arena: Allocator, api: ExtensionApiJson) ![]const Rename {
         }
     }
 
-    const renames = try arena.alloc(Rename, api.classes.len);
-    var rename_count: usize = 0;
+    // api.classes.len hopefully won't be > std.math.maxInt(u32), @intCast asserts.
+    var renames: std.hash_map.String([]const u8) = try .initEnsureCapacity(arena, @intCast(api.classes.len));
     for (api.classes) |class| {
         for (signal_names[0..signal_count]) |signal_name| {
             if (!std.mem.eql(u8, class.name, signal_name)) continue;
-            renames[rename_count] = .{
-                .name = class.name,
-                .alias = try std.fmt.allocPrint(arena, "{s}Class", .{class.name}),
-            };
-            rename_count += 1;
+            // Duplicate class names are rejected by lowered verification;
+            // here the map only needs the final alias per name.
+            renames.putAssumeCapacity(
+                class.name,
+                try std.fmt.allocPrint(arena, "{s}Class", .{class.name}),
+            );
             break;
         }
     }
-    return renames[0..rename_count];
+    return renames;
 }
 
 fn bitfieldBits(values: []const ExtensionApiJson.GlobalEnumMember) u8 {
@@ -824,7 +949,7 @@ test "pointer resolution keeps primitive, class and native pointers" {
 
     const classes = [_]ExtensionApiJson.Class{.{ .name = "Node" }};
     const natives = [_]ExtensionApiJson.NativeStructure{.{ .name = "AudioFrame", .format = "" }};
-    const resolver = try TypeResolver.init(
+    var resolver = try TypeResolver.init(
         arena,
         .{ .classes = &classes, .native_structures = &natives },
         "f32",
@@ -883,7 +1008,7 @@ test "every resolution path populates the semantic ref" {
             .{ .name = "RIGHT", .value = 8589934592 },
         } },
     };
-    const resolver = try TypeResolver.init(arena, .{
+    var resolver = try TypeResolver.init(arena, .{
         .classes = &classes,
         .native_structures = &natives,
         .builtin_classes = &builtins,
@@ -941,7 +1066,7 @@ test "every resolution path populates the semantic ref" {
     try std.testing.expect(!class_argument.ref.class_ptr.nullable);
 
     const opaque_ref = try resolver.resolve("const uint8_t **", .argument);
-    try std.testing.expectEqualStrings("const uint8_t **", opaque_ref.ref.opaque_ptr);
+    try std.testing.expectEqualStrings("const uint8_t **", opaque_ref.ref.c_ptr);
 }
 
 test "class paths group by api type and snake-case the file name" {
@@ -966,7 +1091,7 @@ test "unknown pointer types fail closed with a precise diagnostic" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const resolver = try TypeResolver.init(arena, .{}, "f32", &.{});
+    var resolver = try TypeResolver.init(arena, .{}, "f32", &.{});
     const raw = "const MissingThing*";
     const spelling = type_rules.split(raw);
 
@@ -985,7 +1110,7 @@ test "unresolved type diagnostics carry logical provenance" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const resolver = try TypeResolver.init(arena, .{}, "f32", &.{});
+    var resolver = try TypeResolver.init(arena, .{}, "f32", &.{});
     var sink: diagnostics.Sink = .{};
     diagnostics.captureInto(&sink);
     defer diagnostics.captureInto(null);
@@ -1008,27 +1133,124 @@ test "unresolved type diagnostics carry logical provenance" {
     try std.testing.expectEqualStrings("const MissingThing*", emitted.provenance.spelling.?);
 }
 
-test "documented opaque pointer spellings keep their anyopaque fallback" {
+test "raw C pointers mirror their C declarator" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const resolver = try TypeResolver.init(arena, .{}, "f32", &.{});
+    var resolver = try TypeResolver.init(arena, .{}, "f32", &.{});
 
     const packet_buffer = try resolver.resolve("const uint8_t **", .argument);
-    try std.testing.expectEqualStrings("?*anyopaque", packet_buffer.zig);
-    try std.testing.expectEqualStrings("const uint8_t **", packet_buffer.ref.opaque_ptr);
+    try std.testing.expectEqualStrings("[*c][*c]const u8", packet_buffer.zig);
+    try std.testing.expectEqualStrings("const uint8_t **", packet_buffer.ref.c_ptr);
 
-    const init_function = try resolver.resolve("const GDExtensionInitializationFunction*", .argument);
-    try std.testing.expectEqualStrings("?*anyopaque", init_function.zig);
-    try std.testing.expectEqualStrings("const GDExtensionInitializationFunction*", init_function.ref.opaque_ptr);
+    const plain = try resolver.resolve("uint16_t **", .argument);
+    try std.testing.expectEqualStrings("[*c][*c]u16", plain.zig);
+
+    // Without the interface declarations there is no honest spelling for a
+    // named C type: fail closed instead of erasing it.
+    try std.testing.expectError(
+        error.UnresolvedType,
+        resolver.resolve("const GDExtensionInitializationFunction*", .argument),
+    );
+}
+
+test "interface C types resolve through their generated wrappers" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const interface_decls = [_]InterfaceJson.TypeDecl{
+        .{
+            .name = "GDExtensionInitializationFunction",
+            .data = .{ .function = .{ .arguments = &.{} } },
+        },
+        .{
+            .name = "GDExtensionConstTypePtr",
+            .data = .{ .handle = .{} },
+        },
+    };
+
+    var bindgen_resolver = try TypeResolver.initFor(
+        arena,
+        .{},
+        "f32",
+        &.{},
+        .{
+            .names = .bindgen,
+            .interface = try interface_types.Types.init(arena, &interface_decls),
+        },
+    );
+    const init_function = try bindgen_resolver.resolve("const GDExtensionInitializationFunction*", .argument);
+    try std.testing.expectEqualStrings("?*const interface.InitializationFunction", init_function.zig);
+    try std.testing.expect(init_function.import_interface);
+    try std.testing.expectEqualStrings(
+        "const GDExtensionInitializationFunction*",
+        init_function.ref.c_ptr,
+    );
+
+    const handle = try bindgen_resolver.resolve("GDExtensionConstTypePtr*", .argument);
+    try std.testing.expectEqualStrings("[*c]interface.ConstTypePtr", handle.zig);
+
+    var codegen_resolver = try TypeResolver.initFor(
+        arena,
+        .{},
+        "f32",
+        &.{},
+        .{
+            .names = .codegen,
+            .interface = try interface_types.Types.init(arena, &interface_decls),
+        },
+    );
+    const codegen_init = try codegen_resolver.resolve("GDExtensionInitializationFunction*", .argument);
+    try std.testing.expectEqualStrings("?*bindings.interface.InitializationFunction", codegen_init.zig);
+}
+
+test "repeated resolutions share one memoized result" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    var resolver = try TypeResolver.init(arena_state.allocator(), .{}, "f32", &.{"Vector2"});
+    const first = try resolver.resolve("uint8_t*", .argument);
+    const second = try resolver.resolve("uint8_t*", .argument);
+    try std.testing.expectEqualStrings("*u8", first.zig);
+    try std.testing.expectEqual(first.zig.ptr, second.zig.ptr);
+
+    // Position and scope are part of the key, so they never alias.
+    const as_return = try resolver.resolve("uint8_t*", .return_value);
+    try std.testing.expectEqualStrings("?*u8", as_return.zig);
+
+    const in_builtin = try resolver.resolveFor("Vector2", .argument, .builtin_file);
+    const in_class = try resolver.resolveFor("Vector2", .argument, .class_file);
+    try std.testing.expectEqualStrings("Vector2", in_builtin.zig);
+    try std.testing.expectEqualStrings("builtins.Vector2", in_class.zig);
+}
+
+test "inheritance cycles fail instead of spinning" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const classes = [_]ExtensionApiJson.Class{
+        .{ .name = "A", .inherits = "B" },
+        .{ .name = "B", .inherits = "A" },
+    };
+    try std.testing.expectError(
+        error.InheritanceCycle,
+        TypeResolver.init(arena_state.allocator(), .{ .classes = &classes }, "f32", &.{}),
+    );
 }
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
 const ExtensionApiJson = @import("../input/ExtensionApiJson.zig");
+const InterfaceJson = @import("../input/InterfaceJson.zig");
+const interface_types = @import("interface_types.zig");
 const names = @import("names.zig");
+const type_names = @import("type_names.zig");
 const type_ref = @import("type_ref.zig");
 const type_rules = @import("type_rules.zig");
+
+const TypeNames = type_names.TypeNames;

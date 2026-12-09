@@ -31,7 +31,7 @@ pub fn build(
     const procs = try arena.alloc(Proc, functions.len);
     for (functions, 0..) |function, index| procs[index] = try planProc(arena, registry, function);
 
-    const custom = (try custom_code.readForOutput(arena, io, options.custom_root, "interface.zig")) orelse overlay.Sections{};
+    const custom = (try custom_code.readForOutput(arena, io, options.custom_root, "interface.zig", options.custom_cache)) orelse overlay.Sections{};
 
     return .{
         .registry = registry,
@@ -226,7 +226,7 @@ fn planDeprecated(
 fn plannedReplacement(arena: Allocator, registry: Registry, raw: []const u8) ![]const u8 {
     if (registry.get(raw)) |entry| return entry.zig;
     const buffer = try arena.dupe(u8, raw);
-    return buffer[0..Registry.mangleInPlace(buffer, &.{ "GDExtension", "GD" })];
+    return buffer[0..Registry.mangleInPlace(buffer, &interface_types.default_removals)];
 }
 
 fn validateEnumValues(raw_name: []const u8, enum_type: InterfaceJson.EnumType) !void {
@@ -603,7 +603,7 @@ fn verifyOverlay(
 ) !void {
     try expectCopyright(plan.copyright, interface_json._copyright);
 
-    const loaded = (try custom_code.readForOutput(arena, io, custom_root, "interface.zig")) orelse overlay.Sections{};
+    const loaded = (try custom_code.readForOutput(arena, io, custom_root, "interface.zig", null)) orelse overlay.Sections{};
     try expectSameSections(plan.custom, loaded);
 }
 
@@ -1197,6 +1197,7 @@ const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
 const InterfaceJson = @import("../input/InterfaceJson.zig");
+const interface_types = @import("../model/interface_types.zig");
 const plan_verify = @import("../model/plan_verify.zig");
 const overlay = @import("../overlay/custom.zig");
 const Options = @import("Options.zig");

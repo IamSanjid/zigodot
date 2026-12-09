@@ -8,15 +8,16 @@ pub fn build(
 
     var pool: TypePool = .init(arena);
     benchmark.mark("lowering");
-    const shared = try lowered.lower(arena, api.schema, config, api.catalog, &api.resolver, &pool.semantic);
+    var resolver = api.resolver;
+    const shared = try lowered.lower(arena, api.schema, config, api.catalog, &resolver, &pool.semantic);
 
     benchmark.mark("structural verify");
     try lowered_verify.verify(&shared, &pool.semantic);
     benchmark.mark("plan projection");
-    const builtins = try projectBuiltins(arena, &pool, &api.resolver, shared.builtins);
+    const builtins = try projectBuiltins(arena, &pool, &resolver, shared.builtins);
     const singletons = try projectSingletons(arena, shared.singletons);
-    const utility_functions = try projectUtilityFunctions(arena, &pool, &api.resolver, shared.utility_functions);
-    const classes = try buildClasses(arena, &pool, &api.resolver, real_name, shared.classes);
+    const utility_functions = try projectUtilityFunctions(arena, &pool, &resolver, shared.utility_functions);
+    const classes = try buildClasses(arena, &pool, &resolver, real_name, shared.classes);
     const native_structures = shared.native_structures;
     const globals = shared.globals;
     const declarations = try declaration.buildList(arena, Declaration, .{
@@ -43,7 +44,7 @@ pub fn build(
 fn projectBuiltins(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     shared: []const lowered.Builtin,
 ) ![]const Builtin {
     const builtins = try arena.alloc(Builtin, shared.len);
@@ -55,7 +56,7 @@ fn projectBuiltins(
 
 fn projectBuiltinUse(
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     scope: type_resolver.Scope,
     shared: lowered.BuiltinTypeUse,
 ) !TypeUse {
@@ -73,7 +74,7 @@ fn projectBuiltinUse(
 fn projectUtilityFunctions(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     shared: []const lowered.UtilityFunction,
 ) ![]const UtilityFunction {
     const functions = try arena.alloc(UtilityFunction, shared.len);
@@ -101,7 +102,7 @@ fn projectUtilityFunctions(
 
 fn projectUtilityUse(
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     shared: lowered.TypeUse,
 ) !TypeUse {
     const projected = try lowered.projectUtilityTypeUse(pool, resolver, shared);
@@ -118,7 +119,7 @@ fn projectUtilityUse(
 fn projectBuiltin(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     shared: lowered.Builtin,
 ) !Builtin {
     const top_level = isHandwritten(shared.name);
@@ -206,7 +207,7 @@ fn projectBuiltin(
 pub fn projectBuiltinMembers(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     shared: []const lowered.BuiltinMember,
 ) ![]const Member {
     const members = try arena.alloc(Member, shared.len);
@@ -226,7 +227,7 @@ pub fn projectBuiltinMembers(
 fn projectArguments(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     shared: []const lowered.BuiltinArgument,
 ) ![]const Argument {
     const arguments = try arena.alloc(Argument, shared.len);

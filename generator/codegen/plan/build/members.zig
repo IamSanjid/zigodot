@@ -8,7 +8,7 @@ pub const ProjectionCache = struct {
 pub fn projectClassMethods(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     shared_classes: []const lowered.Class,
     class_index: usize,
@@ -31,7 +31,7 @@ pub fn projectClassMethods(
 
 pub fn buildMethodExposures(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
     class_index: usize,
@@ -69,7 +69,7 @@ pub fn buildMethodExposures(
 fn projectClassMethod(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     method: *const lowered.ClassMethod,
     cache: *ProjectionCache,
@@ -107,7 +107,7 @@ fn projectClassReturn(
     arena: Allocator,
     cache: *ProjectionCache,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     method: *const lowered.ClassMethod,
 ) !*const ClassReturn {
@@ -137,7 +137,7 @@ fn projectClassReturn(
 }
 
 fn inheritedVirtualName(
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     class: lowered.Class,
     ref: lowered.InheritedRef,
     raw_name: []const u8,
@@ -156,7 +156,7 @@ fn inheritedVirtualName(
 fn buildOptionFields(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     decls: []const lowered.ClassMethodArgument,
 ) ![]const OptionField {
@@ -202,7 +202,7 @@ fn buildOptionFields(
 pub fn projectClassSignals(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     shared_classes: []const lowered.Class,
     class_index: usize,
@@ -219,7 +219,7 @@ pub fn projectClassSignals(
 fn buildClassSignal(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     shared: lowered.ClassSignal,
     cache: *ProjectionCache,
@@ -260,7 +260,7 @@ fn projectClassSignalArguments(
     arena: Allocator,
     cache: *ProjectionCache,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     decls: []const lowered.ClassSignalArgument,
 ) ![]const ClassSignalArgument {
@@ -290,7 +290,7 @@ fn projectClassSignalArguments(
 pub fn projectClassVirtuals(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
@@ -316,7 +316,7 @@ pub fn projectClassVirtuals(
 fn projectClassVirtual(
     arena: Allocator,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     entry: *const lowered.ClassVirtual,
     cache: *ProjectionCache,
@@ -342,7 +342,7 @@ fn projectClassVirtual(
 
 pub fn buildVirtualExposures(
     arena: Allocator,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
     class_index: usize,
@@ -370,7 +370,7 @@ fn projectClassVirtualReturn(
     arena: Allocator,
     cache: *ProjectionCache,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     entry: *const lowered.ClassVirtual,
 ) !*const TypeUse {
@@ -394,7 +394,7 @@ fn projectClassArguments(
     arena: Allocator,
     cache: *ProjectionCache,
     pool: *TypePool,
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     real_name: []const u8,
     decls: []const lowered.ClassMethodArgument,
 ) ![]const ClassArgument {
@@ -422,7 +422,7 @@ fn projectClassArguments(
 }
 
 fn baseVirtualName(
-    resolver: *const TypeResolver,
+    resolver: *TypeResolver,
     info: *const type_resolver.Info,
     class: lowered.Class,
     raw_name: []const u8,

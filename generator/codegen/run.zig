@@ -1,11 +1,19 @@
 pub fn run(arena: Allocator, io: Io, args: []const [:0]const u8) !void {
-    const options = try Options.parseFromArgs(args);
+    var options = try Options.parseFromArgs(args);
+    var custom_cache = custom_code.Cache.init(arena, io);
+    options.custom_cache = &custom_cache;
     std.debug.print("Parsed options: {f}\n", .{options});
 
     const cache_root = try cache_mod.resolveRoot(arena, io, options.cache_root);
 
     benchmark.mark("input load");
     const schema = try load.loadExtensionApi(arena, io, options.api.extension_api_json);
+    // Interface declarations let the shared resolver spell C types that leak
+    // into the extension API; generated code reaches them through `bindings`.
+    const interface_lookup = if (options.interface_json) |path|
+        try interface_types.Types.init(arena, (try load.loadInterface(arena, io, path)).types)
+    else
+        interface_types.Types{};
     benchmark.mark("catalog/Api");
     std.debug.print("Parsed extension API JSON: builtin classes: {}, classes: {}, singletons: {}, native: {}, global constants: {}, global enums: {}\n", .{
         schema.builtin_classes.len,
@@ -17,7 +25,13 @@ pub fn run(arena: Allocator, io: Io, args: []const [:0]const u8) !void {
     });
 
     const catalog = try builtin_catalog.collect(arena, schema, options.api.builtin_build_conf);
-    const api = try Api.init(arena, schema, options.api.builtin_build_conf, catalog);
+    const api = try Api.initWithInterface(
+        arena,
+        schema,
+        options.api.builtin_build_conf,
+        catalog,
+        .{ .names = .codegen, .interface = interface_lookup },
+    );
 
     const templates = try template_mod.load(arena, io);
     try templates.validate(api.schema);
@@ -26,7 +40,7 @@ pub fn run(arena: Allocator, io: Io, args: []const [:0]const u8) !void {
     benchmark.mark("plan verify");
     try codegen_plan_verify.verify(&planned, &api);
 
-    try validate.validate(arena, io, &planned, &templates);
+    try validate.validate(arena, io, &planned, &templates, options.custom_cache);
 
     try custom_code.warnUnsupportedArtifacts(arena, io);
 
@@ -45,6 +59,7 @@ pub fn run(arena: Allocator, io: Io, args: []const [:0]const u8) !void {
 
     try dispatch.render(arena, io, &planned, staged_options, &templates);
 
+    benchmark.mark("stage verify");
     try artifact_set.verifyStaged(arena, io, staging.root, &artifacts);
     benchmark.mark("commit");
     try staging.commit(&output.owned_subtrees, &output.owned_files);
@@ -62,6 +77,7 @@ const cache_mod = @import("../cache.zig");
 const load = @import("../cli/load.zig");
 const Api = @import("../model/Api.zig").Api;
 const builtin_catalog = @import("../model/builtin_catalog.zig");
+const interface_types = @import("../model/interface_types.zig");
 const manifest_mod = @import("../manifest.zig");
 const staging_mod = @import("../staging.zig");
 const Options = @import("Options.zig");

@@ -15,6 +15,7 @@ test {
     _ = @import("emit/defaults.zig");
     _ = @import("emit/docs.zig");
     _ = @import("emit/imports.zig");
+    _ = @import("emit/name_cache.zig");
     _ = @import("emit/stream.zig");
     _ = @import("emit/text.zig");
     _ = @import("emit/member_type.zig");
@@ -34,7 +35,6 @@ test {
     _ = @import("model/lowered.zig");
     _ = @import("model/options.zig");
     _ = @import("model/names.zig");
-    _ = @import("model/types.zig");
     _ = @import("model/type_rules.zig");
     _ = @import("model/type_ref.zig");
     _ = @import("model/semantic_types.zig");

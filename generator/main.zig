@@ -35,12 +35,16 @@ fn writeUsage() !void {
     std.debug.print(
         \\Usage:
         \\  generator bindgen --interface-json=<path> --extension-api-json=<path> --output-dir=<path> [--cache-root=<path>]
-        \\  generator codegen --extension-api-json=<path> --out-dir=<path> [--cache-root=<path>]
+        \\  generator codegen --extension-api-json=<path> --out-dir=<path> [--interface-json=<path>] [--cache-root=<path>]
         \\
         \\Shared options:
         \\  --benchmark           Print a per-phase wall-time table and the process
         \\                        arena high-water mark on stderr. Off by default;
         \\                        no allocation or output when absent.
+        \\  --interface-json=<path>
+        \\                        GDExtension interface declarations. Bindgen requires
+        \\                        it; codegen uses it to spell raw C types as
+        \\                        `bindings.interface.<Type>` and fails closed otherwise.
         \\  --cache-root=<path>   Generator state root. The run lock and the
         \\                        ownership manifest live under
         \\                        <cache-root>/generator/{{locks,manifests}}/

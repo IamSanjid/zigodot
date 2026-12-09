@@ -21,7 +21,7 @@ pub fn generate(
         try writeAlias(writer, singleton);
     }
 
-    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, "singletons.zig")) orelse custom_code.Sections{};
+    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, "singletons.zig", options.custom_cache)) orelse custom_code.Sections{};
     try custom_code.writeRaw(writer, sections.imports);
     try writeImports(writer);
 }

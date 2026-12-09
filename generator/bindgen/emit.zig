@@ -52,6 +52,7 @@ pub fn run(
     interface_wrapper.close(io);
     wrapper_open = false;
 
+    benchmark.mark("stage verify");
     try artifact_set.verifyStaged(arena, io, staging.root, &artifacts);
     benchmark.mark("commit");
     try staging.commit(&output.owned_subtrees, &output.owned_files);

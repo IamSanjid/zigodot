@@ -3,12 +3,15 @@ pub const ProjectionCache = struct {
     signal_arguments: std.AutoHashMapUnmanaged(usize, []const ClassSignalArgument) = .empty,
     class_returns: std.AutoHashMapUnmanaged(usize, *const ClassReturn) = .empty,
     virtual_returns: std.AutoHashMapUnmanaged(usize, *const TypeUse) = .empty,
+    /// Engine method name -> camelCase spelling. The same ancestor methods are
+    /// projected for every derived class, so convert each raw name once.
+    camel_names: std.StringHashMapUnmanaged([]const u8) = .empty,
 };
 
 pub fn projectClassSignals(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
@@ -26,7 +29,7 @@ pub fn projectClassSignals(
 fn buildClassSignal(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     info: *const type_resolver.Info,
     shared: lowered.ClassSignal,
@@ -73,7 +76,7 @@ fn projectClassSignalArguments(
     arena: Allocator,
     cache: *ProjectionCache,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     decls: []const lowered.ClassSignalArgument,
 ) ![]const ClassSignalArgument {
@@ -103,7 +106,7 @@ fn projectClassSignalArguments(
 pub fn projectClassVirtuals(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
@@ -129,7 +132,7 @@ pub fn projectClassVirtuals(
 fn projectClassVirtual(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     entry: *const lowered.ClassVirtual,
     cache: *ProjectionCache,
@@ -155,7 +158,7 @@ fn projectClassVirtual(
 
 pub fn buildVirtualExposures(
     arena: Allocator,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
     class_index: usize,
@@ -182,7 +185,7 @@ fn projectClassVirtualReturn(
     arena: Allocator,
     cache: *ProjectionCache,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     entry: *const lowered.ClassVirtual,
 ) !*const TypeUse {
@@ -207,7 +210,7 @@ fn projectClassArguments(
     arena: Allocator,
     cache: *ProjectionCache,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     decls: []const lowered.ClassMethodArgument,
 ) ![]const ClassArgument {
@@ -254,7 +257,7 @@ fn projectClassArguments(
 pub fn projectClassMethods(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     shared_classes: []const lowered.Class,
     class_index: usize,
@@ -277,7 +280,7 @@ pub fn projectClassMethods(
 
 pub fn buildMethodExposures(
     arena: Allocator,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
     class_index: usize,
@@ -315,7 +318,7 @@ pub fn buildMethodExposures(
 fn projectClassMethod(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     method: *const lowered.ClassMethod,
     cache: *ProjectionCache,
@@ -348,7 +351,7 @@ fn projectClassReturn(
     arena: Allocator,
     cache: *ProjectionCache,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     method: *const lowered.ClassMethod,
 ) !*const ClassReturn {
@@ -425,7 +428,7 @@ fn verifyVarargMethod(
 }
 
 fn inheritedVirtualName(
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     class: lowered.Class,
     ref: lowered.InheritedRef,
     raw_name: []const u8,
@@ -444,7 +447,7 @@ fn inheritedVirtualName(
 pub fn buildMethod(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     class_name: []const u8,
     shared: lowered.BuiltinMethod,
@@ -507,7 +510,7 @@ pub fn buildMethod(
 pub fn buildArguments(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     shared: []const lowered.BuiltinArgument,
 ) ![]const Argument {

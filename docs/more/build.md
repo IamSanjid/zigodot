@@ -32,10 +32,10 @@ build contract.
 | `zig build template` | the `-Doutdir` tree | Generates a new project copy from this checkout: copies `build/`, `gd_interface/`, `generator/`, and `src/`, writes the root template files, writes no `.gdextension`, and never copies generated output. See [Project generation](#project-generation). |
 | `zig build gen` | bindgen + codegen output + example class namespaces | The normal source-generation step. Also runs the post-generation check: the persisted ownership manifests must match the plans and the generated trees. |
 | `zig build bindgen` | raw generated bindings | Uses `gdext_bindgen_output_dir`. |
-| `zig build codegen` | codegen output | Depends on bindgen; uses `gdext_codegen_output_dir`. |
+| `zig build codegen` | codegen output | Runs codegen only (no bindgen); uses `gdext_codegen_output_dir`. `zig build gen` runs both backends. |
 | `zig build scan` | example class namespaces | Example scaffold; two scans configured in `build.zig`. |
-| `zig build test-generator` | generator test binary | Host-side generator tests. |
-| `zig build benchmark-generator` | cache-owned work roots | Opt-in generator harness: runs bindgen and codegen for three iterations, reports median wall time plus deterministic output budgets, and compares or writes a stored baseline. The work tree is deleted after every run; `-- --keep` retains it, `-- --update-baseline` accepts a budget change, and `-- --iterations=N` changes the loop. Not part of `gen` or `test`. |
+| `zig build test-gen` | generator test binary | Host-side generator tests. |
+| `zig build gen-bench` | cache-owned work roots | Opt-in generator harness: holds a run lock, runs bindgen and codegen for three iterations, reports per-backend and total wall time (median/min/max) plus deterministic output budgets (files, bytes, lines, tree hash), and compares or writes a stored baseline. `-- --warm` reuses one output root to measure the re-run path; the work tree is otherwise deleted after every run; `-- --keep` retains it, `-- --update-baseline` accepts a budget change, and `-- --iterations=N` changes the loop. Not part of `gen` or `test`. |
 | `zig build test-bindings` | bindings test binary | Hand-written bindings-layer tests: `src/godot/bindings/tests.zig` is the test root (imported by the hand-written `bindings.zig` hook) and covers the atomic lazy entry-point helpers in `lazy.zig`. It regenerates bindings/codegen first. Kept separate from `test-godot` because the bindings module is a separate Zig module. The action is built by `build/tests.zig`. |
 | `zig build test-godot` | test binary | Hand-written layer tests: regenerates first, then builds and runs `src/godot/tests.zig` (which imports `tests/all.zig`) and analyzes generated modules. The action is built by `build/tests.zig`. |
 | `zig build test-compile-errors` | nothing (analysis only) | Compiles one probe root per pinned diagnostic under `src/godot/tests/compile_errors/` with `expect_errors`; passes only when the expected text matches. Step defined in `build.zig`; probes built by `build/tests.zig`. |
@@ -54,7 +54,7 @@ appears in the project tree. `zig build gen` also runs the manifest check.
 
 Test layout and roots are in [style.md](style.md#tests). The build-side contract
 is that `zig build test` depends on `test-godot` and `test-bindings`;
-`test-generator` is the template-only generator suite, and
+`test-gen` is the template-only generator suite, and
 `test-compile-errors` plus the three `test-godot-live*` steps are opt-in
 template self-tests that `test` and `test-godot` never depend on. The test root
 follows `gdext_codegen_output_dir` and the bindings root
@@ -444,7 +444,7 @@ options) from the same Godot version, then run:
 
 ```console
 zig build gen
-zig build test-generator
+zig build test-gen
 zig build test-bindings
 zig build test-godot
 ```

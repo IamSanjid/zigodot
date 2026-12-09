@@ -2,13 +2,7 @@ const Registry = @This();
 
 entries: []const Entry,
 
-pub const Kind = enum {
-    @"enum",
-    handle,
-    alias,
-    @"struct",
-    function,
-};
+pub const Kind = interface_types.Kind;
 
 pub const Entry = struct {
     raw: []const u8,
@@ -96,55 +90,16 @@ fn isStripped(t: InterfaceJson.TypeDecl, strip_deprecation: bool) bool {
     return strip_deprecation and t.deprecated != null;
 }
 
-pub fn kindOf(data: InterfaceJson.TypeDecl.Data) Kind {
-    return switch (data) {
-        .@"enum" => .@"enum",
-        .handle => .handle,
-        .alias => .alias,
-        .@"struct" => .@"struct",
-        .function => .function,
-    };
-}
+pub const kindOf = interface_types.kindOf;
 
-pub fn removalsFor(kind: Kind) []const []const u8 {
-    return switch (kind) {
-        .@"enum" => &.{"GDExtension"},
-        else => &.{ "GDExtension", "GD" },
-    };
-}
+pub const removalsFor = interface_types.removalsFor;
 
-pub fn mangleInPlace(buf: []u8, removals: []const []const u8) usize {
-    var len = buf.len;
-    for (removals) |needle| {
-        len = removeAll(buf[0..len], needle);
-    }
-    return len;
-}
-
-fn removeAll(buf: []u8, needle: []const u8) usize {
-    std.debug.assert(needle.len > 0);
-    var src: usize = 0;
-    var dst: usize = 0;
-    while (src + needle.len <= buf.len) {
-        if (std.mem.eql(u8, buf[src..][0..needle.len], needle)) {
-            src += needle.len;
-        } else {
-            buf[dst] = buf[src];
-            dst += 1;
-            src += 1;
-        }
-    }
-    while (src < buf.len) : (src += 1) {
-        buf[dst] = buf[src];
-        dst += 1;
-    }
-    return dst;
-}
+pub const mangleInPlace = interface_types.mangleInPlace;
 
 pub fn mangleToBuf(name: []const u8, buf: []u8) error{NameTooLong}![]const u8 {
     if (buf.len < name.len) return error.NameTooLong;
     @memcpy(buf[0..name.len], name);
-    return buf[0..mangleInPlace(buf[0..name.len], &.{ "GDExtension", "GD" })];
+    return buf[0..mangleInPlace(buf[0..name.len], &interface_types.default_removals)];
 }
 
 test "mangling drops the C prefix" {
@@ -206,3 +161,4 @@ const Allocator = std.mem.Allocator;
 
 const diagnostics = @import("../diagnostics.zig");
 const InterfaceJson = @import("../input/InterfaceJson.zig");
+const interface_types = @import("../model/interface_types.zig");

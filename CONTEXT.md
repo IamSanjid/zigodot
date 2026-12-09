@@ -226,7 +226,7 @@ src/godot/                hand-written layer plus generated subtrees
       live_virtual_take_effect.zig   LiveVirtualTakeEffect take-tag fixture class
 build/                    build helpers, example scan wiring, and template support
   godot.zig               reusable GDExtension bundle (addBundle) and Godot run (addRun) helper
-  generator.zig           bindgen/codegen wiring, generator tests, tree check, benchmark
+  generator.zig           bindgen/codegen wiring (`gen` runs both concurrently; `codegen` alone does not run bindgen), generator tests, tree check, benchmark
   tests.zig               test actions: layer tests, compile probes, live Godot fixture
   class_files.zig
   template.zig            template step wiring; embeds the copied root files

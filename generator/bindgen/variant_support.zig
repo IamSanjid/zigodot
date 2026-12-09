@@ -6,7 +6,7 @@ pub fn supportsFixedArgument(resolved: type_resolver.ResolvedType) bool {
         .floatValue,
         .boolean,
         .primitive_ptr,
-        .opaque_ptr,
+        .c_ptr,
         .enum_ref,
         => true,
         .builtin => |name| isSupportedInlineBuiltin(name),

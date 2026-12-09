@@ -23,7 +23,8 @@ pub fn decodeDirectPtr(comptime T: type, raw: ?*const anyopaque) T {
 /// pointer, or an explicit contract failure for any other type.
 fn nullSlotValue(comptime T: type) T {
     if (comptime T == builtins.Variant) return builtins.Variant.nil;
-    if (comptime reflect.isOptionalPointer(T)) return null;
+    if (comptime reflect.isOptionalSingleItemPointer(T)) return null;
+    if (comptime reflect.isCPointer(T)) return null;
     @panic("ptrcall: engine passed a null argument slot for non-optional type " ++ @typeName(T));
 }
 
@@ -77,7 +78,7 @@ fn decodeRefCountedPtr(comptime T: type, raw: ?*const anyopaque) T {
     const ref: interface.ConstRefPtr = @ptrCast(@alignCast(raw));
     const object = dispatcher.dispatch(.ref_get_object, .{ref});
 
-    if (comptime reflect.isOptionalPointer(T)) {
+    if (comptime reflect.isOptionalSingleItemPointer(T)) {
         return if (object) |value| @ptrCast(value) else null;
     }
     return @ptrCast(object orelse @panic(
@@ -89,7 +90,7 @@ fn decodeRefCountedPtr(comptime T: type, raw: ?*const anyopaque) T {
 /// reference that slot owns. Only valid for slots the ABI declares as RefCounted
 /// storage; never write a raw object pointer into one.
 fn encodeRefCountedPtr(comptime T: type, value: T, raw: ?*anyopaque) void {
-    const object: interface.ObjectPtr = if (comptime reflect.isOptionalPointer(T))
+    const object: interface.ObjectPtr = if (comptime reflect.isOptionalSingleItemPointer(T))
         if (value) |item| @ptrCast(item) else null
     else
         @ptrCast(value);

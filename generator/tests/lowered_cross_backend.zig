@@ -276,7 +276,7 @@ test "both plans project the same lowered declaration facts" {
         "builtins.Vector2",
         codegen_planned.types.resolved(codegen_dot_argument.type_use.type_id).zig,
     );
-    try std.testing.expect(std.meta.eql(
+    try std.testing.expect(type_ref.eql(
         bindgen_planned.types.resolved(bindgen_dot_argument.type_use.type_id).ref,
         codegen_planned.types.resolved(codegen_dot_argument.type_use.type_id).ref,
     ));
@@ -310,7 +310,7 @@ test "both plans project the same lowered declaration facts" {
         "builtins.Vector2",
         codegen_planned.types.resolved(codegen_normalized.returns.type_id).zig,
     );
-    try std.testing.expect(std.meta.eql(
+    try std.testing.expect(type_ref.eql(
         bindgen_planned.types.resolved(bindgen_normalized.returns.type_id).ref,
         codegen_planned.types.resolved(codegen_normalized.returns.type_id).ref,
     ));
@@ -344,7 +344,7 @@ test "both plans project the same lowered declaration facts" {
         "builtins.Vector3",
         codegen_planned.types.resolved(codegen_constructor.arguments[0].type_use.type_id).zig,
     );
-    try std.testing.expect(std.meta.eql(
+    try std.testing.expect(type_ref.eql(
         bindgen_planned.types.resolved(bindgen_constructor.arguments[0].type_use.type_id).ref,
         codegen_planned.types.resolved(codegen_constructor.arguments[0].type_use.type_id).ref,
     ));
@@ -370,7 +370,7 @@ test "both plans project the same lowered declaration facts" {
         "builtins.AABB",
         codegen_planned.types.resolved(codegen_operator.right.?.type_id).zig,
     );
-    try std.testing.expect(std.meta.eql(
+    try std.testing.expect(type_ref.eql(
         bindgen_planned.types.resolved(bindgen_operator.right.?.type_id).ref,
         codegen_planned.types.resolved(codegen_operator.right.?.type_id).ref,
     ));
@@ -431,7 +431,7 @@ test "both plans project the same lowered declaration facts" {
             try std.testing.expectEqual(bindgen_property.type_use == null, codegen_property.type_use == null);
             if (bindgen_property.type_use) |bindgen_use| {
                 const codegen_use = codegen_property.type_use.?;
-                try std.testing.expect(std.meta.eql(
+                try std.testing.expect(type_ref.eql(
                     bindgen_planned.types.resolved(bindgen_use.type_id).ref,
                     codegen_planned.types.resolved(codegen_use.type_id).ref,
                 ));
@@ -468,7 +468,7 @@ test "both plans project the same lowered declaration facts" {
             try std.testing.expectEqual(bindgen_signal.arguments.len, codegen_signal.arguments.len);
             for (bindgen_signal.arguments, codegen_signal.arguments) |bindgen_argument, codegen_argument| {
                 try std.testing.expectEqualStrings(bindgen_argument.name, codegen_argument.name);
-                try std.testing.expect(std.meta.eql(
+                try std.testing.expect(type_ref.eql(
                     bindgen_planned.types.resolved(bindgen_argument.type_use.type_id).ref,
                     codegen_planned.types.resolved(codegen_argument.type_use.type_id).ref,
                 ));

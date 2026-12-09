@@ -22,15 +22,19 @@ pub fn write(
 }
 
 pub fn markdownText(arena: Allocator, text: []const u8) ![]const u8 {
+    // Most descriptions carry no markup: hand them back without a copy.
+    if (std.mem.indexOfScalar(u8, text, '[') == null) return text;
+
     var aw: Io.Writer.Allocating = .init(arena);
 
     var index: usize = 0;
     while (index < text.len) {
-        if (text[index] != '[') {
-            try aw.writer.writeByte(text[index]);
-            index += 1;
-            continue;
-        }
+        const open = std.mem.indexOfScalarPos(u8, text, index, '[') orelse {
+            try aw.writer.writeAll(text[index..]);
+            break;
+        };
+        try aw.writer.writeAll(text[index..open]);
+        index = open;
 
         const close = std.mem.indexOfScalar(u8, text[index + 1 ..], ']') orelse {
             try aw.writer.writeAll(text[index..]);
@@ -108,13 +112,14 @@ test "markdown tags ignore attributes" {
 }
 
 fn writeLine(writer: *Io.Writer, line: []const u8) !void {
-    for (line) |c| {
-        if (c == '\t') {
-            try writer.writeAll("    ");
-        } else {
-            try writer.writeByte(c);
-        }
+    var start: usize = 0;
+    for (line, 0..) |c, index| {
+        if (c != '\t') continue;
+        try writer.writeAll(line[start..index]);
+        try writer.writeAll("    ");
+        start = index + 1;
     }
+    try writer.writeAll(line[start..]);
 }
 
 const std = @import("std");

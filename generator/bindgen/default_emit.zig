@@ -61,7 +61,7 @@ pub fn writeClassDefault(
         .native_primitive,
         .object_id,
         .primitive_ptr,
-        .opaque_ptr,
+        .c_ptr,
         => {
             try writer.writeAll(defaults.spelling(parsed) orelse default.value);
             return true;

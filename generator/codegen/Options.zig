@@ -3,7 +3,15 @@ output_dir: []const u8,
 
 bindings_module: []const u8 = "bindings",
 
+/// Interface declarations used to spell C types that leak into the extension
+/// API; absent means those spellings fail closed.
+interface_json: ?[]const u8 = null,
+
 cache_root: []const u8 = cache.default_root,
+
+/// Run-scoped custom-file cache; null reads the tree directly (tests that
+/// construct options without a run).
+custom_cache: ?*custom_code.Cache = null,
 
 pub const CodegenOptions = @This();
 
@@ -20,6 +28,12 @@ pub fn parseFromArgs(args: []const [:0]const u8) !CodegenOptions {
             &.{ "--bindings-module", "--bindings_module" },
             "bindings",
         ),
+        .interface_json = try cli.parseOptional(
+            ?[]const u8,
+            args,
+            &.{ "--interface-json", "--interface_json" },
+            null,
+        ),
         .cache_root = try cli.parseOptional(
             []const u8,
             args,
@@ -35,6 +49,7 @@ pub fn format(self: CodegenOptions, writer: *Io.Writer) void {
     writer.print("  --output-dir={s}\n", .{self.output_dir}) catch {};
     writer.print("  --cache-root={s}\n", .{self.cache_root}) catch {};
     writer.print("  --bindings-module={s}\n", .{self.bindings_module}) catch {};
+    if (self.interface_json) |path| writer.print("  --interface-json={s}\n", .{path}) catch {};
     writer.print("  --builtin-build-conf={s}\n", .{@tagName(self.api.builtin_build_conf)}) catch {};
     writer.print("  --member-initialization={s}\n", .{@tagName(self.api.member_initialization)}) catch {};
     writer.print("  --strip-deprecation={}\n", .{self.api.strip_deprecation}) catch {};
@@ -67,3 +82,4 @@ const Io = std.Io;
 const api_options = @import("../cli/api_options.zig");
 const cache = @import("../cache.zig");
 const cli = @import("../cli/cli.zig");
+const custom_code = @import("custom.zig");

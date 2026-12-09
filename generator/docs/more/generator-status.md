@@ -8,8 +8,8 @@ staging tree, commits transactionally, and records ownership in a persisted
 manifest. Each backend's `plan/` directory splits projection from verification,
 and the plan tests live under `generator/tests/`. The emitter cleanup removed
 the unchecked fixed-capacity arrays, the duplicated aggregator scaffolds, and
-the repeated streaming-writer setup. Remaining cleanup is the custom tree double
-parse, tracked below with the other gaps.
+the repeated streaming-writer setup; the custom tree is now read once per run
+through a shared reader.
 
 ## Implemented
 
@@ -65,7 +65,10 @@ parse, tracked below with the other gaps.
 - `zig build gen` post-generation check (`checks.zig`): both plans are rebuilt
   with the build options, their manifests must match the persisted manifests and
   the files on disk, and a missing manifest fails with a regenerate instruction
-- benchmark harness: `zig build benchmark-generator` runs generation repeatedly
+- run-scoped caches: `overlay/custom.Reader` reads each custom path once per
+  run (misses included) through each backend's `Options.custom_cache`, and
+  `emit/name_cache.zig` memoizes naming conversions per render
+- benchmark harness: `zig build gen-bench` runs generation repeatedly
   under the build cache, reports median wall time and deterministic output
   budgets, and compares or writes a stored baseline; `--benchmark` adds a
   per-phase table and arena high-water mark to a direct run
@@ -129,15 +132,6 @@ API `int` metadata selects the public Zig width while ptrcall stays canonical
 
 ## Known gaps
 
-### Custom tree parsing
-
-`model/defaults.zig` parses every shipped default literal once into
-`ParsedDefault` facts, and the plans, emitters and verifiers read those facts.
-The custom tree is still read twice per run (validation and rendering). Sharing
-one parse needs run-scoped pipeline state threaded through the renderers, which
-is not worth the churn for the small committed custom trees. The raw literal
-stays on the plan for diagnostics and provenance.
-
 ### Backend helper overlap
 
 The two class renderers still own their aggregator drivers and five per-file
@@ -153,7 +147,7 @@ collector's bounded buffers, and the math-constructor arity cap in
 
 ### Benchmark residuals
 
-`zig build benchmark-generator` reports wall time and deterministic output
+`zig build gen-bench` reports wall time and deterministic output
 budgets. Peak process RSS is not measured: the generator reports arena
 high-water only, and portable peak-RSS measurement needs host-specific tooling.
 Generated-tree compile time is not measured either, and timing is advisory and

@@ -40,7 +40,7 @@ test "shared builtin layout members project through the builtins aggregate" {
     const arena = arena_state.allocator();
     var pool: TypePool = .init(arena);
 
-    const resolver = try TypeResolver.init(
+    var resolver = try TypeResolver.init(
         arena,
         .{},
         "f64",
@@ -101,7 +101,7 @@ test "builtin without an offsets entry plans as opaque from its catalog size" {
         .output_dir = "out",
     };
 
-    const planned = try build(arena, planTestApi(schema, resolver, catalog), options);
+    const planned = try build(arena, planTestApi(schema, &resolver, catalog), options);
     try std.testing.expectEqual(@as(usize, 1), planned.builtins.len);
     try std.testing.expectEqual(@as(?usize, 8), planned.builtins[0].size);
     try std.testing.expect(planned.builtins[0].layout == null);
@@ -148,7 +148,7 @@ test "build plans own and inherited class signals with Variant transport types" 
         .output_dir = "out",
     };
 
-    const planned = try build(arena, planTestApi(schema, resolver, &.{}), options);
+    const planned = try build(arena, planTestApi(schema, &resolver, &.{}), options);
     try std.testing.expectEqual(@as(usize, 3), planned.classes.len);
 
     const example = planned.classes[1];
@@ -236,7 +236,7 @@ test "build plans own and inherited class constants, properties and enums" {
         .output_dir = "out",
     };
 
-    const planned = try build(arena, planTestApi(schema, resolver, &.{}), options);
+    const planned = try build(arena, planTestApi(schema, &resolver, &.{}), options);
     try std.testing.expectEqual(@as(usize, 2), planned.classes.len);
 
     const derived = planned.classes[1];
@@ -451,7 +451,7 @@ test "build resolves layout, self-type, defaults, enum facts, imports and global
         .output_dir = "out",
     };
 
-    const planned = try build(arena, planTestApi(parsed.value, resolver, catalog), options);
+    const planned = try build(arena, planTestApi(parsed.value, &resolver, catalog), options);
     try std.testing.expectEqual(@as(usize, 4), planned.builtins.len);
     try std.testing.expectEqual(@as(usize, 1), planned.globals.constants.len);
     try std.testing.expectEqualStrings("uint8_max", planned.globals.constants[0].name);
@@ -577,7 +577,7 @@ test "build resolves native structures, singletons and utility signatures" {
         .output_dir = "out",
     };
 
-    const planned = try build(arena, planTestApi(parsed.value, resolver, &.{}), options);
+    const planned = try build(arena, planTestApi(parsed.value, &resolver, &.{}), options);
 
     try std.testing.expectEqual(@as(usize, 1), planned.native_structures.len);
     const audio_frame = planned.native_structures[0];
@@ -706,7 +706,7 @@ test "build plans class shells, ordered wrappers, options and resolved class typ
         .output_dir = "out",
     };
 
-    const planned = try build(arena, planTestApi(parsed.value, resolver, &.{}), options);
+    const planned = try build(arena, planTestApi(parsed.value, &resolver, &.{}), options);
     try std.testing.expectEqual(@as(usize, 3), planned.classes.len);
     try std.testing.expectEqualStrings("Node", planned.classes[0].name);
     try std.testing.expectEqualStrings("RefCounted", planned.classes[1].name);
@@ -812,12 +812,12 @@ test "build plans class shells, ordered wrappers, options and resolved class typ
     try std.testing.expect(load_options.fields[2].inline_zig == null);
 }
 
-pub fn planTestApi(schema: Schema, resolver: TypeResolver, catalog: []const builtin_catalog.Entry) Api {
+pub fn planTestApi(schema: Schema, resolver: *const TypeResolver, catalog: []const builtin_catalog.Entry) Api {
     return .{
         .schema = schema,
         .config = .float_32,
         .catalog = catalog,
-        .resolver = resolver,
+        .resolver = resolver.*,
         .header_report = .{},
     };
 }

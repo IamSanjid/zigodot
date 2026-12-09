@@ -69,7 +69,9 @@ pub const TypeRef = union(enum) {
 
     primitive_ptr: []const u8,
 
-    opaque_ptr: []const u8,
+    /// Raw C pointer spelling; the Zig spelling is derived per scope. The raw
+    /// text is the semantic identity.
+    c_ptr: []const u8,
 
     pub fn isVoid(self: TypeRef) bool {
         return switch (self) {
@@ -124,7 +126,7 @@ pub fn hashInto(hasher: *std.hash.Wyhash, ref: TypeRef) void {
         .native_primitive => |spelling| hashStringInto(hasher, spelling),
         .object_id => {},
         .primitive_ptr => |name| hashStringInto(hasher, name),
-        .opaque_ptr => |spelling| hashStringInto(hasher, spelling),
+        .c_ptr => |spelling| hashStringInto(hasher, spelling),
     }
 }
 
@@ -149,7 +151,7 @@ pub fn eql(a: TypeRef, b: TypeRef) bool {
         .native_primitive => |spelling| std.mem.eql(u8, spelling, b.native_primitive),
         .object_id => true,
         .primitive_ptr => |name| std.mem.eql(u8, name, b.primitive_ptr),
-        .opaque_ptr => |spelling| std.mem.eql(u8, spelling, b.opaque_ptr),
+        .c_ptr => |spelling| std.mem.eql(u8, spelling, b.c_ptr),
     };
 }
 
@@ -192,7 +194,7 @@ test "TypeRef tags and payloads" {
         .{ .native_primitive = "u64" },
         .object_id,
         .{ .primitive_ptr = "uint8_t" },
-        .{ .opaque_ptr = "const uint8_t **" },
+        .{ .c_ptr = "const uint8_t **" },
     };
     const expected_tags = [_]std.meta.Tag(TypeRef){
         .void,
@@ -211,7 +213,7 @@ test "TypeRef tags and payloads" {
         .native_primitive,
         .object_id,
         .primitive_ptr,
-        .opaque_ptr,
+        .c_ptr,
     };
     for (refs, expected_tags) |ref, expected| {
         try std.testing.expectEqual(expected, std.meta.activeTag(ref));
@@ -239,7 +241,7 @@ test "TypeRef tags and payloads" {
     try std.testing.expectEqualStrings("GDExtensionInterface", refs[12].native_structure);
     try std.testing.expectEqualStrings("u64", refs[13].native_primitive);
     try std.testing.expectEqualStrings("uint8_t", refs[15].primitive_ptr);
-    try std.testing.expectEqualStrings("const uint8_t **", refs[16].opaque_ptr);
+    try std.testing.expectEqualStrings("const uint8_t **", refs[16].c_ptr);
 }
 
 test "EnumInfo and ClassRef defaults" {

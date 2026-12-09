@@ -11,39 +11,24 @@ pub fn writeType(writer: *Io.Writer, registry: Registry, raw_type: []const u8) !
         return;
     }
 
-    var base = raw;
-    var is_const = false;
-    if (std.mem.startsWith(u8, base, "const ")) {
-        is_const = true;
-        base = base["const ".len..];
-    }
-
-    var pointer_depth: usize = 0;
-    while (std.mem.endsWith(u8, base, "*")) {
-        pointer_depth += 1;
-        base = std.mem.trimEnd(u8, base[0 .. base.len - 1], " ");
-    }
-
-    if (pointer_depth == 0) {
-        if (resolveBase(registry, base)) |resolved| {
+    const declarator = c_type.Declarator.parse(raw);
+    if (declarator.pointer_depth == 0) {
+        if (resolveBase(registry, declarator.base)) |resolved| {
             try writer.writeAll(resolved.name);
         } else {
-            try writeGdiFallback(writer, base);
+            try writeGdiFallback(writer, declarator.base);
         }
         return;
     }
 
-    var level: usize = 1;
-    while (level < pointer_depth) : (level += 1) {
-        try writer.writeAll("[*c]");
-    }
+    try c_type.writeOuterPointers(writer, declarator.pointer_depth);
 
-    const resolved = resolveBase(registry, base);
+    const resolved = resolveBase(registry, declarator.base);
     if (resolved) |r| {
-        try writePointer(writer, r, is_const);
+        try writePointer(writer, r, declarator.is_const);
     } else {
-        try writer.writeAll(if (is_const) "[*c]const " else "[*c]");
-        try writeGdiFallback(writer, base);
+        try writer.writeAll(if (declarator.is_const) "[*c]const " else "[*c]");
+        try writeGdiFallback(writer, declarator.base);
     }
 }
 
@@ -73,15 +58,7 @@ fn resolveBase(registry: Registry, base: []const u8) ?Resolved {
 }
 
 fn writePointer(writer: *Io.Writer, resolved: Resolved, is_const: bool) !void {
-    switch (resolved.kind) {
-        .@"struct", .function => {
-            try writer.writeAll(if (is_const) "?*const " else "?*");
-        },
-        else => {
-            try writer.writeAll(if (is_const) "[*c]const " else "[*c]");
-        },
-    }
-    try writer.writeAll(resolved.name);
+    try interface_types.writePointer(writer, "", resolved.name, resolved.kind, is_const);
 }
 
 pub const c_aliases = std.StaticStringMap([]const u8).initComptime(.{
@@ -166,4 +143,6 @@ const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
 const InterfaceJson = @import("../input/InterfaceJson.zig");
+const c_type = @import("../model/c_type.zig");
+const interface_types = @import("../model/interface_types.zig");
 const Registry = @import("Registry.zig");

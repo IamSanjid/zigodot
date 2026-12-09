@@ -115,7 +115,7 @@ fn emitClass(
     templates: *const template_mod.Set,
 ) !void {
     const active_templates = try templates.*.filtered(arena, .class, planned.name, planned.template_ancestry);
-    const custom = (try custom_code.read(arena, io, planned.custom_path)) orelse custom_code.Sections{};
+    const custom = (try custom_code.read(arena, io, planned.custom_path, options.custom_cache)) orelse custom_code.Sections{};
     const binding_class_path = planned.binding_path;
     const full_path = try std.fs.path.join(arena, &.{ options.output_dir, planned.path });
     const file = try createFile(io, full_path);
@@ -168,11 +168,13 @@ fn emitClass(
     var emitted_code_names: std.ArrayList([]const u8) = .empty;
     var emitted_static: std.ArrayList(bool) = .empty;
 
+    var cache: NameCache = .init(arena);
     for (planned.methods) |*method| {
         try emitMethod(
             writer,
             arena,
             types,
+            &cache,
             planned,
             method,
             &imports,
@@ -189,6 +191,7 @@ fn emitClass(
             writer,
             arena,
             types,
+            &cache,
             planned,
             &method,
             &imports,
@@ -579,6 +582,7 @@ fn emitMethod(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
+    cache: *NameCache,
     planned: *const plan.Class,
     method: *const plan.ClassMethod,
     imports: *ImportSet,
@@ -598,10 +602,10 @@ fn emitMethod(
         );
         if (overridden) return;
         if (method.origin == .inherited) {
-            try writeForwardedMethod(writer, types, planned, method, imports);
+            try writeForwardedMethod(writer, types, cache, planned, method, imports);
             return;
         }
-        try writeVirtualWrapper(writer, arena, types, planned, method, imports);
+        try writeVirtualWrapper(writer, arena, types, cache, planned, method, imports);
         return;
     }
     if (method.is_vararg) {
@@ -616,16 +620,17 @@ fn emitMethod(
         );
         if (overridden) return;
         if (method.origin == .inherited) {
-            try writeForwardedMethod(writer, types, planned, method, imports);
+            try writeForwardedMethod(writer, types, cache, planned, method, imports);
             return;
         }
-        try writeVarargMethod(writer, arena, types, planned, method, imports);
+        try writeVarargMethod(writer, arena, types, cache, planned, method, imports);
         return;
     }
     try writeMethod(
         writer,
         arena,
         types,
+        cache,
         planned,
         method,
         imports,
@@ -657,6 +662,7 @@ fn writeMethod(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
+    cache: *NameCache,
     planned: *const plan.Class,
     method: *const plan.ClassMethod,
     imports: *ImportSet,
@@ -681,7 +687,7 @@ fn writeMethod(
     if (overridden) return;
 
     if (method.origin == .inherited) {
-        try writeForwardedMethod(writer, types, planned, method, imports);
+        try writeForwardedMethod(writer, types, cache, planned, method, imports);
         return;
     }
 
@@ -742,7 +748,7 @@ fn writeMethod(
         if (argument.default_value != null) continue;
         if (!first) try writer.writeAll(", ");
         first = false;
-        try writeConvertedArgument(writer, arena, types, argument);
+        try writeConvertedArgument(writer, arena, types, cache, argument);
     }
     if (method.options != null) {
         if (!first) try writer.writeAll(", ");
@@ -758,11 +764,11 @@ fn writeMethod(
     try writer.writeAll("    }\n\n");
 }
 
-fn namesArg(arena: Allocator, name: []const u8, index: usize) ![]const u8 {
+fn namesArg(arena: Allocator, cache: *NameCache, name: []const u8, index: usize) ![]const u8 {
     _ = index;
     var buf: [160]u8 = undefined;
     var fixed: Io.Writer = .fixed(&buf);
-    try names.writeArgName(&fixed, name, 0);
+    try names.writeArgNameCached(cache, &fixed, name, 0);
     return arena.dupe(u8, fixed.buffered());
 }
 
@@ -782,6 +788,7 @@ fn writeInheritedReference(writer: *Io.Writer, method: *const plan.ClassMethod) 
 fn writeForwardedMethod(
     writer: *Io.Writer,
     types: *const TypePool,
+    cache: *NameCache,
     planned: *const plan.Class,
     method: *const plan.ClassMethod,
     imports: *ImportSet,
@@ -808,7 +815,7 @@ fn writeForwardedMethod(
         if (!virtual and !vararg and argument.default_value != null) continue;
         if (!first) try writer.writeAll(", ");
         first = false;
-        try names.writeArgName(writer, argument.name, 0);
+        try names.writeArgNameCached(cache, writer, argument.name, 0);
         try writer.writeAll(": ");
         try writeTypeUse(writer, types, argument.type_use);
     }
@@ -845,7 +852,7 @@ fn writeForwardedMethod(
         if (!virtual and !vararg and argument.default_value != null) continue;
         if (!first) try writer.writeAll(", ");
         first = false;
-        try names.writeArgName(writer, argument.name, 0);
+        try names.writeArgNameCached(cache, writer, argument.name, 0);
     }
     if (method.options != null) {
         if (!first) try writer.writeAll(", ");
@@ -863,6 +870,7 @@ fn writeVarargMethod(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
+    cache: *NameCache,
     planned: *const plan.Class,
     method: *const plan.ClassMethod,
     imports: *ImportSet,
@@ -882,7 +890,7 @@ fn writeVarargMethod(
     for (method.arguments) |argument| {
         if (!first) try writer.writeAll(", ");
         first = false;
-        try names.writeArgName(writer, argument.name, 0);
+        try names.writeArgNameCached(cache, writer, argument.name, 0);
         try writer.writeAll(": ");
         try writeTypeUse(writer, types, argument.type_use);
     }
@@ -918,7 +926,7 @@ fn writeVarargMethod(
     for (method.arguments) |argument| {
         if (!first) try writer.writeAll(", ");
         first = false;
-        try writeConvertedArgument(writer, arena, types, argument);
+        try writeConvertedArgument(writer, arena, types, cache, argument);
     }
     if (!first) try writer.writeAll(", ");
     try writer.writeAll("binding_vargs);\n");
@@ -934,6 +942,7 @@ fn writeVirtualWrapper(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
+    cache: *NameCache,
     planned: *const plan.Class,
     method: *const plan.ClassMethod,
     imports: *ImportSet,
@@ -980,7 +989,7 @@ fn writeVirtualWrapper(
     for (method.arguments) |argument| {
         if (!first) try writer.writeAll(", ");
         first = false;
-        try writeConvertedArgument(writer, arena, types, argument);
+        try writeConvertedArgument(writer, arena, types, cache, argument);
     }
     try writer.writeAll(");\n");
     if (!returns_void) {
@@ -1050,10 +1059,11 @@ fn writeConvertedArgument(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
+    cache: *NameCache,
     argument: plan.ClassArgument,
 ) !void {
     const resolved = types.resolved(argument.type_use.type_id);
-    try type_mapping.writeArg(writer, resolved, try namesArg(arena, argument.name, 0));
+    try type_mapping.writeArg(writer, resolved, try namesArg(arena, cache, argument.name, 0));
 }
 
 fn isVoidReturn(types: *const TypePool, returns: *const plan.ClassReturn) bool {
@@ -1282,9 +1292,10 @@ test "vararg wrapper encodes through variant_args and bridges binding variants" 
     planned.imports = .{ .entries = &.{} };
 
     var imports: ImportSet = .{};
+    var cache: NameCache = .init(arena);
     var aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer aw.deinit();
-    try writeVarargMethod(&aw.writer, arena, &types, &planned, &method, &imports);
+    try writeVarargMethod(&aw.writer, arena, &types, &cache, &planned, &method, &imports);
 
     try std.testing.expectEqualStrings(
         "    pub inline fn rpc(self: *Node, p_method: builtins.StringName, vargs: anytype) void {\n" ++
@@ -1425,7 +1436,6 @@ fn signalTestOptions() Options {
 }
 
 const SignalPlan = struct {
-    resolver: TypeResolver,
     planned: plan.Plan,
 };
 
@@ -1440,7 +1450,6 @@ fn initSignalTestPlan(arena: Allocator, classes: []const Api.Class) !SignalPlan 
         .header_report = .{},
     };
     return .{
-        .resolver = resolver,
         .planned = try plan_build.build(arena, api, signalTestOptions()),
     };
 }
@@ -1743,8 +1752,11 @@ const diagnostics = @import("../diagnostics.zig");
 const aggregator = @import("../emit/aggregator.zig");
 const docs = @import("../emit/docs.zig");
 const imports_mod = @import("../emit/imports.zig");
+const name_cache = @import("../emit/name_cache.zig");
 const stream_mod = @import("../emit/stream.zig");
 const text = @import("../emit/text.zig");
+
+const NameCache = name_cache.NameCache;
 const Api = @import("../model/Api.zig");
 const names = @import("../model/names.zig");
 const type_pool = @import("../model/type_pool.zig");

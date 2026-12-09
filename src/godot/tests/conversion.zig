@@ -288,7 +288,7 @@ const ExtensionNode = struct {
 };
 
 /// Virtual fixture with raw-pointer parameters; this is the shape generated
-/// virtuals use for buffers and optional opaque pointers.
+/// virtuals use for buffers (C pointer chains for engine-owned slots).
 const PacketPeer = struct {
     pub const Extends = godot.classes.core.PacketPeerExtension;
 
@@ -302,7 +302,7 @@ const PacketPeer = struct {
         return 0;
     }
 
-    pub fn _getPacket(_: *@This(), _: ?*anyopaque, _: *i32) godot.enums.Error {
+    pub fn _getPacket(_: *@This(), _: [*c][*c]const u8, _: *i32) godot.enums.Error {
         return .ok;
     }
 

@@ -3,6 +3,7 @@ pub fn accountImports(imports: *Imports, types: *const TypePool, type_use: TypeU
     imports.classes = imports.classes or resolved.use_classes;
     imports.enums = imports.enums or resolved.import_enums;
     imports.native = imports.native or resolved.import_native;
+    imports.interface = imports.interface or resolved.import_interface;
 }
 
 pub fn writeSingletonClassPath(writer: *Io.Writer, class: *const model.Class) !void {
@@ -18,10 +19,12 @@ pub const ClassImportBuilder = struct {
     types: *const TypePool,
     names: std.ArrayList([]const u8) = .empty,
     native: bool = false,
+    interface: bool = false,
 
     fn accountTypeUse(self: *ClassImportBuilder, type_use: TypeUse) !void {
         const resolved = self.types.resolved(type_use.type_id);
         self.native = self.native or resolved.import_native;
+        self.interface = self.interface or resolved.import_interface;
         if (resolved.import_class) |name| try self.accountName(name);
     }
 
@@ -48,7 +51,7 @@ pub const ClassImportBuilder = struct {
                 .path = path,
             };
         }
-        return .{ .entries = entries, .native = self.native };
+        return .{ .entries = entries, .native = self.native, .interface = self.interface };
     }
 };
 

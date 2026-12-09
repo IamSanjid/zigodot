@@ -68,7 +68,7 @@ fn writeApiAggregator(
     const writer = stream.writer();
     try aggregator.writePerApiTypeModule(writer, generated_header, entries.items);
     const relative_path = try std.fmt.allocPrint(arena, "classes/{s}/{s}.zig", .{ api_type, api_type });
-    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, relative_path)) orelse custom_code.Sections{};
+    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, relative_path, options.custom_cache)) orelse custom_code.Sections{};
     try custom_code.writeRaw(writer, sections.imports);
 }
 
@@ -105,7 +105,7 @@ fn writeRootAggregator(
 
     const writer = stream.writer();
     try aggregator.writeRootClassModule(writer, generated_header, api_types.items, outside.items);
-    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, "classes/classes.zig")) orelse custom_code.Sections{};
+    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, "classes/classes.zig", options.custom_cache)) orelse custom_code.Sections{};
     try custom_code.writeRaw(writer, sections.imports);
 }
 
@@ -133,13 +133,13 @@ fn loadClassCustom(
     options: Options,
     planned: *const plan.Class,
 ) !custom_code.Sections {
-    const own = (try custom_code.readForOutput(arena, io, options.custom_root, planned.custom_path)) orelse custom_code.Sections{};
+    const own = (try custom_code.readForOutput(arena, io, options.custom_root, planned.custom_path, options.custom_cache)) orelse custom_code.Sections{};
     var extensions: std.ArrayList(custom_code.ExtensionSection) = .empty;
     for (own.extensions) |section| try extensions.append(arena, section);
 
     for (planned.ancestor_custom_paths, 0..) |base_path, ancestor_index| {
         const base_name = planned.ancestors[ancestor_index];
-        const base_sections = (try custom_code.readForOutput(arena, io, options.custom_root, base_path)) orelse custom_code.Sections{};
+        const base_sections = (try custom_code.readForOutput(arena, io, options.custom_root, base_path, options.custom_cache)) orelse custom_code.Sections{};
         for (base_sections.extensions) |section| {
             if (!section.propagate) continue;
             if (std.mem.eql(u8, section.target, base_name) and
@@ -200,7 +200,7 @@ fn emitClass(
     const writer = stream.writer();
 
     var imports: ImportSet = .{};
-    if (customCodeUsesInterface(sections)) imports.interface = true;
+    if (customCodeUsesInterface(sections) or planned.imports.interface) imports.interface = true;
     try writer.writeAll(generated_header);
     const class_name = planned.name;
     try docs.write(writer, arena, planned.docs.brief, 0, "//!");
@@ -243,12 +243,13 @@ fn emitClass(
 
     try writeVirtualStruct(writer, arena, types, classes, planned, sections);
 
+    var cache: NameCache = .init(arena);
     for (planned.methods) |*method| {
-        try writeClassMethod(writer, arena, types, class_name, method, sections, &imports);
+        try writeClassMethod(writer, arena, types, &cache, class_name, method, sections, &imports);
     }
     for (planned.method_exposures) |exposure| {
         const method = plan.exposedMethod(classes, exposure);
-        try writeClassMethod(writer, arena, types, class_name, &method, sections, &imports);
+        try writeClassMethod(writer, arena, types, &cache, class_name, &method, sections, &imports);
     }
 
     try custom_code.writeIndented(writer, sections.extensionCode(planned.name), 4);
@@ -277,6 +278,7 @@ fn writeClassMethod(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
+    cache: *NameCache,
     class_name: []const u8,
     method: *const plan.ClassMethod,
     sections: custom_code.Sections,
@@ -286,20 +288,20 @@ fn writeClassMethod(
 
     if (method.origin == .inherited) {
         if (method.is_vararg) {
-            try writeForwardedVarargMethod(writer, types, class_name, method);
+            try writeForwardedVarargMethod(writer, types, cache, class_name, method);
         } else if (method.is_virtual) {
-            try writeForwardedMethod(writer, arena, types, class_name, method, method.zig_name);
+            try writeForwardedMethod(writer, arena, types, cache, class_name, method, method.zig_name);
         } else {
-            try writeForwardedMethod(writer, arena, types, class_name, method, null);
+            try writeForwardedMethod(writer, arena, types, cache, class_name, method, null);
         }
         return;
     }
     if (method.is_virtual) {
-        try writeOwnMethod(writer, arena, types, class_name, method, sections, method.zig_name, imports);
+        try writeOwnMethod(writer, arena, types, cache, class_name, method, sections, method.zig_name, imports);
     } else if (method.is_vararg) {
-        try writeVarargMethod(writer, arena, types, class_name, method, imports);
+        try writeVarargMethod(writer, arena, types, cache, class_name, method, imports);
     } else {
-        try writeOwnMethod(writer, arena, types, class_name, method, sections, null, imports);
+        try writeOwnMethod(writer, arena, types, cache, class_name, method, sections, null, imports);
     }
 }
 
@@ -665,6 +667,7 @@ fn writeOwnMethod(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
+    cache: *NameCache,
     class_name: []const u8,
     method: *const plan.ClassMethod,
     sections: custom_code.Sections,
@@ -695,7 +698,7 @@ fn writeOwnMethod(
     for (method.arguments) |argument| {
         if (argument.default != null) continue;
         try writer.writeAll(", ");
-        try names.writeArgName(writer, argument.name, 0);
+        try names.writeArgNameCached(cache, writer, argument.name, 0);
         try writer.writeAll(": ");
         try writer.writeAll(argument.type_use.publicZig(types));
     }
@@ -738,7 +741,7 @@ fn writeOwnMethod(
 
     try writer.print("        var args: [{d}]interface.ConstTypePtr = undefined;\n", .{method.arguments.len});
     for (method.arguments, 0..) |argument, index| {
-        const source = try argSource(arena, argument.name, argument.default);
+        const source = try argSource(arena, cache, argument.name, argument.default);
         const resolved_argument = types.resolved(argument.type_use.type_id);
         switch (resolved_argument.ref) {
             .enum_ref => |info| {
@@ -820,6 +823,7 @@ fn writeVarargMethod(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
+    cache: *NameCache,
     class_name: []const u8,
     method: *const plan.ClassMethod,
     imports: *ImportSet,
@@ -840,7 +844,7 @@ fn writeVarargMethod(
     }
     for (method.arguments) |argument| {
         try writer.writeAll(", ");
-        try names.writeArgName(writer, argument.name, 0);
+        try names.writeArgNameCached(cache, writer, argument.name, 0);
         try writer.writeAll(": ");
         try writer.writeAll(argument.type_use.publicZig(types));
     }
@@ -860,16 +864,16 @@ fn writeVarargMethod(
                 try writer.writeAll("builtins.Variant.borrow(dispatcher, ");
                 try writer.writeAll(resolved.zig[1..]);
                 try writer.writeAll(", ");
-                try names.writeArgName(writer, argument.name, 0);
+                try names.writeArgNameCached(cache, writer, argument.name, 0);
                 try writer.writeAll(");\n");
             } else if (resolved.ref.isVariant()) {
-                try names.writeArgName(writer, argument.name, 0);
+                try names.writeArgNameCached(cache, writer, argument.name, 0);
                 try writer.writeAll(";\n");
             } else {
                 try writer.writeAll("builtins.Variant.borrow(dispatcher, @TypeOf(");
-                try names.writeArgName(writer, argument.name, 0);
+                try names.writeArgNameCached(cache, writer, argument.name, 0);
                 try writer.writeAll("), &");
-                try names.writeArgName(writer, argument.name, 0);
+                try names.writeArgNameCached(cache, writer, argument.name, 0);
                 try writer.writeAll(");\n");
             }
         }
@@ -968,6 +972,7 @@ fn writeForwardedMethod(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
+    cache: *NameCache,
     class_name: []const u8,
     method: *const plan.ClassMethod,
     wrapper_name: ?[]const u8,
@@ -995,7 +1000,7 @@ fn writeForwardedMethod(
     for (method.arguments) |argument| {
         if (argument.default != null) continue;
         try writer.writeAll(", ");
-        try names.writeArgName(writer, argument.name, 0);
+        try names.writeArgNameCached(cache, writer, argument.name, 0);
         try writer.writeAll(": ");
         try writer.writeAll(argument.type_use.publicZig(types));
     }
@@ -1025,7 +1030,7 @@ fn writeForwardedMethod(
     for (method.arguments) |argument| {
         if (argument.default != null) continue;
         try writer.writeAll(", ");
-        try names.writeArgName(writer, argument.name, 0);
+        try names.writeArgNameCached(cache, writer, argument.name, 0);
     }
     if (has_options) try writer.writeAll(", opt");
     try writer.writeAll(");\n    }\n\n");
@@ -1034,6 +1039,7 @@ fn writeForwardedMethod(
 fn writeForwardedVarargMethod(
     writer: *Io.Writer,
     types: *const TypePool,
+    cache: *NameCache,
     class_name: []const u8,
     method: *const plan.ClassMethod,
 ) !void {
@@ -1053,7 +1059,7 @@ fn writeForwardedVarargMethod(
     }
     for (method.arguments) |argument| {
         try writer.writeAll(", ");
-        try names.writeArgName(writer, argument.name, 0);
+        try names.writeArgNameCached(cache, writer, argument.name, 0);
         try writer.writeAll(": ");
         try writer.writeAll(argument.type_use.publicZig(types));
     }
@@ -1071,7 +1077,7 @@ fn writeForwardedVarargMethod(
     try writer.writeAll("dispatcher");
     for (method.arguments) |argument| {
         try writer.writeAll(", ");
-        try names.writeArgName(writer, argument.name, 0);
+        try names.writeArgNameCached(cache, writer, argument.name, 0);
     }
     try writer.writeAll(", vargs);\n    }\n\n");
 }
@@ -1110,6 +1116,7 @@ fn writeOptions(
 
 fn argSource(
     arena: Allocator,
+    cache: *NameCache,
     argument_name: []const u8,
     default: ?plan.Default,
 ) ![]const u8 {
@@ -1123,7 +1130,7 @@ fn argSource(
             try names.writePrefixedIdent(&fixed, "actual_", argument_name);
         }
     } else {
-        try names.writeArgName(&fixed, argument_name, 0);
+        try names.writeArgNameCached(cache, &fixed, argument_name, 0);
     }
     return arena.dupe(u8, fixed.buffered());
 }
@@ -1183,7 +1190,10 @@ const diagnostics = @import("../diagnostics.zig");
 const aggregator = @import("../emit/aggregator.zig");
 const docs = @import("../emit/docs.zig");
 const imports_mod = @import("../emit/imports.zig");
+const name_cache = @import("../emit/name_cache.zig");
 const stream_mod = @import("../emit/stream.zig");
+
+const NameCache = name_cache.NameCache;
 const text = @import("../emit/text.zig");
 const names = @import("../model/names.zig");
 const type_pool = @import("../model/type_pool.zig");

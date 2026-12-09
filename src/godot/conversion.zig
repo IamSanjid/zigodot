@@ -704,7 +704,10 @@ fn directSupport(comptime T: type) Support {
     if (comptime T == void) return .{ .variant = false, .ptrcall = false };
 
     const variant = comptime T == builtins.Variant or builtins.Variant.typeFor(T) != null;
-    const has_ptrcall = comptime variant or reflect.pointerChild(T) != null;
+    // ?*T, [*c]T, *T is mainly generated or expected
+    const has_ptrcall = comptime variant or
+        reflect.pointerChild(T) != null or
+        reflect.isCPointer(T);
     return .{ .variant = variant, .ptrcall = has_ptrcall };
 }
 

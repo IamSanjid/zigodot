@@ -31,7 +31,7 @@ fn emitBuiltin(
     const file_name = try std.mem.concat(arena, u8, &.{ try names.snake(arena, builtin.name), ".zig" });
     const active_templates = try templates.*.filtered(arena, .builtin, builtin.name, &.{});
     const custom_relative = try std.fmt.allocPrint(arena, "builtins/{s}", .{file_name});
-    const custom_sections = (try custom_code.read(arena, io, custom_relative)) orelse custom_code.Sections{};
+    const custom_sections = (try custom_code.read(arena, io, custom_relative, options.custom_cache)) orelse custom_code.Sections{};
     const binding_builtin = try std.fmt.allocPrint(arena, "builtins.{s}", .{builtin.name});
     const path = try std.fs.path.join(arena, &.{ generated_dir, file_name });
     const file = Io.Dir.cwd().createFile(io, path, .{}) catch |err| {
@@ -601,7 +601,7 @@ fn writeReturn(writer: *Io.Writer, resolved: type_mapping.ResolvedType, expr: []
         .native_primitive,
         .object_id,
         .primitive_ptr,
-        .opaque_ptr,
+        .c_ptr,
         => try writer.writeAll(expr),
     }
 }

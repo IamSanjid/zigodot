@@ -45,7 +45,7 @@ pub fn renderInlineDefault(
 
 pub fn resolveTypeUse(
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     raw: []const u8,
     position: type_resolver.TypePosition,
@@ -66,7 +66,7 @@ pub fn resolveTypeUse(
 
 pub fn resolveResultTypeUse(
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     raw: []const u8,
     semantic_id: SemanticTypeId,
@@ -80,7 +80,7 @@ pub fn resolveResultTypeUse(
 
 pub fn projectSignatureTypeUse(
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     use: lowered.BuiltinTypeUse,
     meta: ?[]const u8,
@@ -98,7 +98,7 @@ pub fn projectSignatureTypeUse(
 
 pub fn projectResultTypeUse(
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     use: lowered.BuiltinTypeUse,
 ) !TypeUse {
@@ -121,7 +121,7 @@ pub fn buildBuiltinDefault(argument: lowered.BuiltinArgument) ?Default {
 
 pub fn projectUtilityTypeUse(
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     shared: lowered.TypeUse,
 ) !TypeUse {
     const projected = try lowered.projectUtilityTypeUse(types, resolver, shared);

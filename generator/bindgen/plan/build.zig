@@ -4,16 +4,17 @@ pub fn build(arena: Allocator, api: Api, options: Options) !Plan {
 
     var types: TypePool = .init(arena);
     benchmark.mark("lowering");
-    const shared = try lowered.lower(arena, api.schema, config, api.catalog, &api.resolver, &types.semantic);
+    var resolver = api.resolver;
+    const shared = try lowered.lower(arena, api.schema, config, api.catalog, &resolver, &types.semantic);
 
     benchmark.mark("structural verify");
     try lowered_verify.verify(&shared, &types.semantic);
     benchmark.mark("plan projection");
-    const planned = try projectBuiltins(arena, &types, &api.resolver, real_name, shared.builtins);
+    const planned = try projectBuiltins(arena, &types, &resolver, real_name, shared.builtins);
     const native_structures = try projectNativeStructures(arena, real_name, shared.native_structures);
     const singletons = try projectSingletons(arena, shared.singletons);
-    const utility_functions = try projectUtilityFunctions(arena, &types, &api.resolver, shared.utility_functions);
-    const classes = try buildClasses(arena, &types, &api, real_name, shared.classes);
+    const utility_functions = try projectUtilityFunctions(arena, &types, &resolver, shared.utility_functions);
+    const classes = try buildClasses(arena, &types, &api, &resolver, real_name, shared.classes);
     const globals = try projectGlobals(arena, shared.globals);
     const declarations = try declaration.buildList(arena, Declaration, .{
         .builtin = planned,
@@ -39,7 +40,7 @@ pub fn build(arena: Allocator, api: Api, options: Options) !Plan {
 fn projectBuiltins(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     shared: []const lowered.Builtin,
 ) ![]const Builtin {
@@ -53,7 +54,7 @@ fn projectBuiltins(
 fn projectBuiltin(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     shared: lowered.Builtin,
 ) !Builtin {
@@ -119,7 +120,7 @@ fn projectBuiltin(
 pub fn projectBuiltinMembers(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     shared: []const lowered.BuiltinMember,
 ) ![]const Member {
     const members = try arena.alloc(Member, shared.len);
@@ -223,7 +224,7 @@ fn singletonClassPath(arena: Allocator, class: *const model.Class) ![]const u8 {
 fn projectUtilityFunctions(
     arena: Allocator,
     types: *TypePool,
-    resolver: *const type_resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     shared: []const lowered.UtilityFunction,
 ) ![]const UtilityFunction {
     const functions = try arena.alloc(UtilityFunction, shared.len);
