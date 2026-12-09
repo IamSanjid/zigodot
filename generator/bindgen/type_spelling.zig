@@ -11,24 +11,24 @@ pub fn writeType(writer: *Io.Writer, registry: Registry, raw_type: []const u8) !
         return;
     }
 
-    const declarator = c_type.Declarator.parse(raw);
-    if (declarator.pointer_depth == 0) {
-        if (resolveBase(registry, declarator.base)) |resolved| {
+    const type_name = c_type.TypeName.parse(raw);
+    if (type_name.pointer_depth == 0) {
+        if (resolveBase(registry, type_name.base)) |resolved| {
             try writer.writeAll(resolved.name);
         } else {
-            try writeGdiFallback(writer, declarator.base);
+            try writeGdiFallback(writer, type_name.base);
         }
         return;
     }
 
-    try c_type.writeOuterPointers(writer, declarator.pointer_depth);
+    try c_type.writeOuterPointers(writer, type_name.pointer_depth);
 
-    const resolved = resolveBase(registry, declarator.base);
+    const resolved = resolveBase(registry, type_name.base);
     if (resolved) |r| {
-        try writePointer(writer, r, declarator.is_const);
+        try writePointer(writer, r, type_name.is_const);
     } else {
-        try writer.writeAll(if (declarator.is_const) "[*c]const " else "[*c]");
-        try writeGdiFallback(writer, declarator.base);
+        try writer.writeAll(if (type_name.is_const) "[*c]const " else "[*c]");
+        try writeGdiFallback(writer, type_name.base);
     }
 }
 

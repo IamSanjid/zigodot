@@ -6,18 +6,14 @@ pub fn accountImports(imports: *Imports, types: *const TypePool, type_use: TypeU
     imports.interface = imports.interface or resolved.import_interface;
 }
 
-pub fn writeSingletonClassPath(writer: *Io.Writer, class: *const model.Class) !void {
-    if (class.api_type) |api_type| {
-        try names.writeFile(writer, api_type);
-        try writer.writeAll(".");
-    }
-    try names.writeRawIdent(writer, class.name);
-}
+pub const writeSingletonClassPath = class_path.writeQualifiedName;
 
 pub const ClassImportBuilder = struct {
     arena: Allocator,
     types: *const TypePool,
     names: std.ArrayList([]const u8) = .empty,
+    /// Insertion order is the emitted order; the set only answers membership.
+    seen: std.hash_map.String(void) = .empty,
     native: bool = false,
     interface: bool = false,
 
@@ -29,7 +25,8 @@ pub const ClassImportBuilder = struct {
     }
 
     fn accountName(self: *ClassImportBuilder, name: []const u8) !void {
-        if (containsName(self.names.items, name)) return;
+        const entry = try self.seen.getOrPut(self.arena, name);
+        if (entry.found_existing) return;
         try self.names.append(self.arena, name);
     }
 
@@ -150,6 +147,7 @@ const benchmark = @import("../../benchmark.zig");
 const model = @import("../../model/Api.zig");
 const Api = model.Api;
 const abi = @import("../../model/abi.zig");
+const class_path = @import("../../model/class_path.zig");
 const builtin_catalog = @import("../../model/builtin_catalog.zig");
 const declaration = @import("../../model/decl.zig");
 const docs = @import("../../emit/docs.zig");
@@ -158,13 +156,13 @@ const lowered_verify = @import("../../model/lowered_verify.zig");
 const names = @import("../../model/names.zig");
 const option_fields = @import("../../model/options.zig");
 const plan_verify = @import("../../model/plan_verify.zig");
-const semantic_types = @import("../../model/semantic_types.zig");
+const semantic_types = @import("../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
-const type_pool = @import("../../model/type_pool.zig");
+const type_pool = @import("../../model/types/pool.zig");
 const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;
-const type_ref = @import("../../model/type_ref.zig");
-const type_resolver = @import("../../model/type_resolver.zig");
+const type_ref = @import("../../model/types/ref.zig");
+const type_resolver = @import("../../model/types/resolver.zig");
 const Options = @import("../Options.zig");
 const default_emit = @import("../default_emit.zig");
 const variant_support = @import("../variant_support.zig");

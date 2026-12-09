@@ -596,8 +596,8 @@ pub const InheritedRef = struct {
     member_index: u32,
 };
 
-pub fn exposedOwner(classes: []const Class, class: Class, ref: InheritedRef) Class {
-    return classes[class.ancestor_indices[ref.ancestor_index]];
+pub fn exposedOwner(classes: []const Class, class: *const Class, ref: InheritedRef) *const Class {
+    return &classes[class.ancestor_indices[ref.ancestor_index]];
 }
 
 pub const ClassDocs = struct {
@@ -745,7 +745,7 @@ fn buildClasses(
             .api_type = class.api_type,
             .inherits = class.inherits,
             .docs = .{ .brief = class.brief_description, .description = class.description },
-            .path = try resolver.path(arena, info),
+            .path = try class_path.outputFile(arena, info.class),
             .is_singleton = schema.hasSingleton(class.name),
             .is_instantiable = class.is_instantiable,
             .is_refcounted = class.is_refcounted,
@@ -933,7 +933,7 @@ fn buildClassVirtual(
 ) !ClassVirtual {
     return .{
         .name = decl.name,
-        .zig_name = resolver.virtualName(info, decl.name),
+        .zig_name = info.virtualName(decl.name),
         .description = decl.description,
         .required = decl.is_required,
         .hash = decl.hash,
@@ -1043,7 +1043,7 @@ fn buildClassMethod(
 ) !ClassMethod {
     return .{
         .name = decl.name,
-        .zig_name = try generatedMethodName(arena, resolver, info, decl),
+        .zig_name = try generatedMethodName(arena, info, decl),
         .description = decl.description,
         .is_const = decl.is_const,
         .is_vararg = decl.is_vararg,
@@ -1058,11 +1058,10 @@ fn buildClassMethod(
 
 fn generatedMethodName(
     arena: Allocator,
-    resolver: *TypeResolver,
     info: *const type_resolver.Info,
     decl: model.ClassMethod,
 ) ![]const u8 {
-    if (decl.is_virtual) return resolver.virtualName(info, decl.name);
+    if (decl.is_virtual) return info.virtualName(decl.name);
     return names.camel(arena, decl.name);
 }
 
@@ -1150,7 +1149,7 @@ fn buildNativeMembers(
     var members: std.ArrayList(NativeMember) = .empty;
     var split = std.mem.splitScalar(u8, format, ';');
     while (split.next()) |text| {
-        const decl = parseNativeMember(text) orelse continue;
+        const decl = c_type.parseMember(text) orelse continue;
         const member_type = try classifyNativeMember(schema, resolver, decl);
         try members.append(arena, .{
             .name = decl.name,
@@ -1184,7 +1183,7 @@ pub fn countNativeMembers(format: []const u8) usize {
     var count: usize = 0;
     var split = std.mem.splitScalar(u8, format, ';');
     while (split.next()) |text| {
-        if (parseNativeMember(text) != null) count += 1;
+        if (c_type.parseMember(text) != null) count += 1;
     }
     return count;
 }
@@ -1192,10 +1191,10 @@ pub fn countNativeMembers(format: []const u8) usize {
 fn classifyNativeMember(
     schema: Schema,
     resolver: *TypeResolver,
-    decl: NativeMemberDecl,
+    decl: c_type.MemberDecl,
 ) !NativeMemberType {
     if (decl.pointer) {
-        if (resolver.get(decl.raw_type)) |info| return .{ .class = info.class };
+        if (resolver.classInfo(decl.raw_type)) |info| return .{ .class = info.class };
         if (isNativeBuiltin(schema, decl.raw_type)) return .{ .builtin = decl.raw_type };
         plan_verify.report(
             "Unknown native structure member type `{s}` for `{s}`",
@@ -1205,13 +1204,13 @@ fn classifyNativeMember(
     }
 
     if (std.mem.eql(u8, decl.raw_type, "real_t")) return .real_t;
-    if (nativePrimitiveType(decl.raw_type)) |zig| return .{ .primitive = zig };
+    if (c_type.primitive(decl.raw_type)) |zig| return .{ .primitive = zig };
     if (std.mem.eql(u8, decl.raw_type, "ObjectID")) return .object_id;
     if (schema.hasNativeStructure(decl.raw_type)) return .{ .native_structure = decl.raw_type };
     if (std.mem.indexOf(u8, decl.raw_type, "::")) |separator| {
         const class_name = decl.raw_type[0..separator];
         const enum_name = decl.raw_type[separator + 2 ..];
-        if (resolver.get(class_name)) |info| {
+        if (resolver.classInfo(class_name)) |info| {
             return .{ .class_enum = .{ .class = info.class, .name = enum_name } };
         }
     }
@@ -1230,69 +1229,6 @@ fn isNativeBuiltin(schema: Schema, raw_type: []const u8) bool {
         std.mem.eql(u8, raw_type, "Object");
 }
 
-const NativeMemberDecl = struct {
-    name: []const u8,
-    raw_type: []const u8,
-    pointer: bool,
-    array_len: ?usize = null,
-};
-
-fn parseNativeMember(input: []const u8) ?NativeMemberDecl {
-    var text = std.mem.trim(u8, input, " \r\n");
-    if (text.len == 0) return null;
-    if (std.mem.indexOfScalar(u8, text, '=')) |equals| {
-        text = std.mem.trim(u8, text[0..equals], " ");
-    }
-
-    var array_len: ?usize = null;
-    if (std.mem.endsWith(u8, text, "]")) {
-        if (std.mem.lastIndexOfScalar(u8, text, '[')) |open| {
-            const digits = text[open + 1 .. text.len - 1];
-            if (std.fmt.parseInt(usize, digits, 10)) |length| {
-                array_len = length;
-                text = std.mem.trim(u8, text[0..open], " ");
-            } else |_| {}
-        }
-    }
-
-    if (std.mem.indexOfScalar(u8, text, '*')) |star| {
-        const raw_type = std.mem.trim(u8, text[0..star], " ");
-        const name = std.mem.trim(u8, text[star + 1 ..], " ");
-        if (raw_type.len == 0 or name.len == 0) return null;
-        return .{ .name = name, .raw_type = raw_type, .pointer = true, .array_len = array_len };
-    }
-
-    const space = std.mem.lastIndexOfScalar(u8, text, ' ') orelse return null;
-    const raw_type = std.mem.trim(u8, text[0..space], " ");
-    const name = std.mem.trim(u8, text[space + 1 ..], " ");
-    if (raw_type.len == 0 or name.len == 0) return null;
-    return .{ .name = name, .raw_type = raw_type, .pointer = false, .array_len = array_len };
-}
-
-fn nativePrimitiveType(raw_type: []const u8) ?[]const u8 {
-    const primitives = .{
-        .{ "bool", "bool" },
-        .{ "char", "u8" },
-        .{ "double", "f64" },
-        .{ "float", "f32" },
-        .{ "int", "i32" },
-        .{ "int8_t", "i8" },
-        .{ "int16_t", "i16" },
-        .{ "int32_t", "i32" },
-        .{ "int64_t", "i64" },
-        .{ "uint8_t", "u8" },
-        .{ "uint16_t", "u16" },
-        .{ "uint32_t", "u32" },
-        .{ "uint64_t", "u64" },
-        .{ "uintptr_t", "usize" },
-        .{ "void", "anyopaque" },
-    };
-    inline for (primitives) |entry| {
-        if (std.mem.eql(u8, raw_type, entry[0])) return entry[1];
-    }
-    return null;
-}
-
 fn buildSingletons(
     arena: Allocator,
     resolver: *TypeResolver,
@@ -1300,7 +1236,7 @@ fn buildSingletons(
 ) ![]const Singleton {
     var planned: std.ArrayList(Singleton) = .empty;
     for (decls) |decl| {
-        const info = resolver.get(decl.type) orelse {
+        const info = resolver.classInfo(decl.type) orelse {
             plan_verify.report("Singleton {s} has unknown type {s}", .{ decl.name, decl.type });
             return error.UnknownSingletonType;
         };
@@ -1368,7 +1304,7 @@ fn lowerUtilityTypeUse(
 test "native member declarations parse and count" {
     const format = "const void* p_binding; uint32_t version; ObjectID id = 0; MyStruct* p_next;";
     try std.testing.expectEqual(@as(usize, 4), countNativeMembers(format));
-    const parsed = parseNativeMember("uint32_t version").?;
+    const parsed = c_type.parseMember("uint32_t version").?;
     try std.testing.expectEqualStrings("version", parsed.name);
     try std.testing.expectEqualStrings("uint32_t", parsed.raw_type);
     try std.testing.expect(!parsed.pointer);
@@ -2098,17 +2034,19 @@ const abi = @import("abi.zig");
 const BuildConfiguration = @import("build_configuration.zig").BuildConfiguration;
 const builtin_catalog = @import("builtin_catalog.zig");
 const builtin_member = @import("builtin_member.zig");
+const c_type = @import("c_type.zig");
+const class_path = @import("class_path.zig");
 const names = @import("names.zig");
 const plan_verify = @import("plan_verify.zig");
-const semantic_types = @import("semantic_types.zig");
+const semantic_types = @import("types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const SemanticTypes = semantic_types.SemanticTypes;
-const type_pool = @import("type_pool.zig");
+const type_pool = @import("types/pool.zig");
 const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;
-const type_ref = @import("type_ref.zig");
+const type_ref = @import("types/ref.zig");
 const TypeRef = type_ref.TypeRef;
-const type_resolver = @import("type_resolver.zig");
+const type_resolver = @import("types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const TypePosition = type_resolver.TypePosition;
-const type_rules = @import("type_rules.zig");
+const type_rules = @import("types/rules.zig");

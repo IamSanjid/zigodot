@@ -99,11 +99,11 @@ const model = @import("../../../model/Api.zig");
 const names = @import("../../../model/names.zig");
 const option_fields = @import("../../../model/options.zig");
 const shared_verify = @import("../../../model/plan_verify.zig");
-const type_resolver = @import("../../../model/type_resolver.zig");
+const type_resolver = @import("../../../model/types/resolver.zig");
 
 const Api = model.Api;
 const Schema = model.Schema;
-const TypePool = @import("../../../model/type_pool.zig").TypePool;
+const TypePool = @import("../../../model/types/pool.zig").TypePool;
 const Options = @import("../../Options.zig");
 
 const plan_mod = @import("../../plan.zig");

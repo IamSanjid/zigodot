@@ -173,7 +173,7 @@ pub fn buildVirtualExposures(
             .ancestor_index = ref.ancestor_index,
             .owner_class_index = owner_class_index,
             .member_index = ref.member_index,
-            .zig_name = resolver.virtualName(info, owner_virtual.name),
+            .zig_name = info.virtualName(owner_virtual.name),
             .declaring_zig_name = try inheritedVirtualName(resolver, class, ref, owner_virtual.name),
             .owner_has_docs = docs.hasText(owner_virtual.description),
         };
@@ -289,7 +289,7 @@ pub fn buildMethodExposures(
     const class = shared_classes[class_index];
     const exposures = try arena.alloc(ClassMethodExposure, class.inherited.methods.len);
     for (class.inherited.methods, 0..) |ref, index| {
-        const owner = lowered.exposedOwner(shared_classes, class, ref);
+        const owner = lowered.exposedOwner(shared_classes, &class, ref);
         const owner_class_index = class.ancestor_indices[ref.ancestor_index];
         const owner_method = classes[owner_class_index].methods[ref.member_index];
         exposures[index] = .{
@@ -298,7 +298,7 @@ pub fn buildMethodExposures(
             .member_index = ref.member_index,
 
             .zig_name = if (owner_method.is_virtual)
-                resolver.virtualName(info, owner_method.name)
+                info.virtualName(owner_method.name)
             else
                 owner_method.zig_name,
             .owner_has_docs = docs.hasText(owner_method.description),
@@ -434,14 +434,14 @@ fn inheritedVirtualName(
     raw_name: []const u8,
 ) ![]const u8 {
     const ancestor_name = class.ancestors[ref.ancestor_index];
-    const base = resolver.get(ancestor_name) orelse {
+    const base = resolver.classInfo(ancestor_name) orelse {
         plan_verify.report(
             "Class {s}: virtual forwarder ancestor `{s}` is not a resolver class",
             .{ class.name, ancestor_name },
         );
         return error.MissingAncestorClass;
     };
-    return resolver.virtualName(base, raw_name);
+    return base.virtualName(raw_name);
 }
 
 pub fn buildMethod(
@@ -575,13 +575,13 @@ const lowered_verify = @import("../../../model/lowered_verify.zig");
 const names = @import("../../../model/names.zig");
 const option_fields = @import("../../../model/options.zig");
 const plan_verify = @import("../../../model/plan_verify.zig");
-const semantic_types = @import("../../../model/semantic_types.zig");
+const semantic_types = @import("../../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
-const type_pool = @import("../../../model/type_pool.zig");
+const type_pool = @import("../../../model/types/pool.zig");
 const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;
-const type_ref = @import("../../../model/type_ref.zig");
-const type_resolver = @import("../../../model/type_resolver.zig");
+const type_ref = @import("../../../model/types/ref.zig");
+const type_resolver = @import("../../../model/types/resolver.zig");
 const Options = @import("../../Options.zig");
 const default_emit = @import("../../default_emit.zig");
 const variant_support = @import("../../variant_support.zig");

@@ -56,7 +56,18 @@ pub fn verifyTypePool(pool: *const TypePool) Error!void {
     }
 }
 
+fn requireFields(comptime T: type, comptime fields: anytype) void {
+    inline for (fields) |field| {
+        if (!@hasField(T, field)) {
+            @compileError(std.fmt.comptimePrint("{s} is missing field `{s}`", .{ @typeName(T), field }));
+        }
+    }
+}
+
+/// `type_use` is any plan type use carrying `type_id`, `is_enum`,
+/// `is_bitfield`, `bitfield_bits`, and `scalar`.
 pub fn verifyTypeUse(pool: *const TypePool, type_use: anytype) Error!void {
+    comptime requireFields(@TypeOf(type_use), .{ "type_id", "is_enum", "is_bitfield", "bitfield_bits", "scalar" });
     const id: TypeId = type_use.type_id;
     try verifyTypeId(pool, id);
 
@@ -103,7 +114,7 @@ pub fn verifyTypeUse(pool: *const TypePool, type_use: anytype) Error!void {
                 return error.TypeUseFactMismatch;
             }
             if (scalar) |scalar_value| {
-                const family = scalarFamily(resolved.ref) orelse {
+                const family = resolved.ref.primitive() orelse {
                     report(
                         "plan type use {d} (`{s}`): scalar fact on a reference that is not int/float/bool",
                         .{ index, resolved.zig },
@@ -117,7 +128,7 @@ pub fn verifyTypeUse(pool: *const TypePool, type_use: anytype) Error!void {
                     );
                     return error.ScalarFactMismatch;
                 }
-            } else if (scalarFamily(resolved.ref)) |family| {
+            } else if (resolved.ref.primitive()) |family| {
                 if (!spellingMatchesFamily(family, resolved.zig)) {
                     report(
                         "plan type use {d}: {s} reference renders `{s}`, not a {s} scalar spelling",
@@ -135,7 +146,7 @@ pub fn verifyScalarTypeUse(pool: *const TypePool, type_use: anytype) Error!void 
     if (type_use.scalar != null) return;
 
     const resolved = pool.resolved(type_use.type_id);
-    if (scalarFamily(resolved.ref) != null) {
+    if (resolved.ref.primitive() != null) {
         report(
             "plan type use {d} (`{s}`): primitive reference is missing its ptrcall scalar fact",
             .{ @backingInt(type_use.type_id), resolved.zig },
@@ -150,50 +161,23 @@ pub fn expectCount(label: []const u8, actual: usize, expected: usize) Error!void
     return error.PlanCoverageMismatch;
 }
 
-const ScalarFamily = enum {
-    integer,
-    boolean,
-    float,
-};
-
-fn scalarFamily(ref: TypeRef) ?ScalarFamily {
-    return switch (ref) {
-        .integer => .integer,
-        .boolean => .boolean,
-        .floatValue => .float,
-        else => null,
-    };
-}
-
-fn scalarMatchesFamily(family: ScalarFamily, value: abi.Scalar) bool {
+fn scalarMatchesFamily(family: type_ref.Primitive, value: abi.Scalar) bool {
     return switch (family) {
         .integer => switch (value.slot) {
-            .int64, .uint64 => isIntegerSpelling(value.public_type),
+            .int64, .uint64 => abi.isIntegerSpelling(value.public_type),
             else => false,
         },
         .boolean => value.slot == .bool8 and std.mem.eql(u8, value.public_type, "bool"),
-        .float => value.slot == .float64 and isFloatSpelling(value.public_type),
+        .float => value.slot == .float64 and abi.isFloatSpelling(value.public_type),
     };
 }
 
-fn spellingMatchesFamily(family: ScalarFamily, zig: []const u8) bool {
+fn spellingMatchesFamily(family: type_ref.Primitive, zig: []const u8) bool {
     return switch (family) {
-        .integer => isIntegerSpelling(zig),
+        .integer => abi.isIntegerSpelling(zig),
         .boolean => std.mem.eql(u8, zig, "bool"),
-        .float => isFloatSpelling(zig),
+        .float => abi.isFloatSpelling(zig),
     };
-}
-
-fn isIntegerSpelling(zig: []const u8) bool {
-    const integer_spellings = [_][]const u8{ "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64" };
-    for (integer_spellings) |spelling| {
-        if (std.mem.eql(u8, zig, spelling)) return true;
-    }
-    return false;
-}
-
-fn isFloatSpelling(zig: []const u8) bool {
-    return std.mem.eql(u8, zig, "f32") or std.mem.eql(u8, zig, "f64");
 }
 
 pub const StructureError = Error;
@@ -229,7 +213,7 @@ pub fn verifySemanticScalar(
 ) StructureError!void {
     try verifySemanticId(semantic, id);
     const scalar_value = scalar orelse return;
-    const family = scalarFamily(semantic.ref(id)) orelse {
+    const family = semantic.ref(id).primitive() orelse {
         report("semantic type {d}: scalar fact on a reference that is not int/float/bool", .{@backingInt(id)});
         return error.ScalarFactMismatch;
     };
@@ -242,12 +226,14 @@ pub fn verifySemanticScalar(
     }
 }
 
+/// `type_use` has `verifyTypeUse`'s fields plus `semantic_id`.
 pub fn verifyProjectedTypeUse(
     pool: *const TypePool,
     type_use: anytype,
     require_semantic: bool,
     require_scalar: bool,
 ) StructureError!void {
+    comptime requireFields(@TypeOf(type_use), .{ "type_id", "is_enum", "is_bitfield", "bitfield_bits", "scalar", "semantic_id" });
     if (require_scalar) {
         try verifyScalarTypeUse(pool, type_use);
     } else {
@@ -403,36 +389,10 @@ pub fn verifyClassStructure(classes: anytype, shell: anytype) StructureError!voi
         for (method.arguments) |argument| try verifyNonEmpty("class argument name", argument.name);
         switch (method.origin) {
             .own => {},
-            .inherited => |inherited| {
-                const ancestor_index: usize = inherited.ancestor_index;
-                if (ancestor_index >= shell.ancestors.len) {
-                    report(
-                        "class {s} method {s}: inherited origin index {d} is out of bounds ({d} ancestors)",
-                        .{ shell.name, method.name, ancestor_index, shell.ancestors.len },
-                    );
-                    return error.IndexOutOfBounds;
-                }
-                const owner = if (@hasField(@TypeOf(inherited), "class_name"))
-                    inherited.class_name
-                else
-                    inherited.owner_zig;
-                try verifyNonEmpty("inherited wrapper owner", owner);
-                if (@hasField(@TypeOf(inherited), "wrapper_name")) {
-                    if ((inherited.wrapper_name != null) != method.is_virtual) {
-                        report(
-                            "class {s} method {s}: virtual forwarder name disagrees with is_virtual",
-                            .{ shell.name, method.name },
-                        );
-                        return error.FactDisagreement;
-                    }
-                }
-            },
-        }
-        if (@hasField(@TypeOf(method), "has_options")) {
-            if (method.is_vararg and method.has_options) {
-                report("class {s} method {s}: vararg wrapper declares an options struct", .{ shell.name, method.name });
+            .inherited => {
+                report("class {s} method {s}: inherited entries belong to method exposures", .{ shell.name, method.name });
                 return error.FactDisagreement;
-            }
+            },
         }
     }
 }
@@ -644,13 +604,13 @@ const builtin = @import("builtin");
 
 const diagnostics = @import("../diagnostics.zig");
 const abi = @import("abi.zig");
-const semantic_types = @import("semantic_types.zig");
+const semantic_types = @import("types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const SemanticTypes = semantic_types.SemanticTypes;
-const type_pool = @import("type_pool.zig");
+const type_pool = @import("types/pool.zig");
 const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;
-const type_ref = @import("type_ref.zig");
+const type_ref = @import("types/ref.zig");
 const TypeRef = type_ref.TypeRef;
 
 pub const Code = diagnostics.Code;

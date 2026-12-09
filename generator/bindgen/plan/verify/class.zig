@@ -1,6 +1,6 @@
 pub fn verifyClass(types: *const TypePool, api: *const Api, plan: *const Plan, class: Class) !void {
     const resolver = &api.resolver;
-    const info = resolver.get(class.name) orelse return fail(
+    const info = resolver.classInfo(class.name) orelse return fail(
         "class {s}: planned name is not a resolver class",
         .{class.name},
     );
@@ -36,7 +36,7 @@ pub fn verifyClass(types: *const TypePool, api: *const Api, plan: *const Plan, c
                 .{ class.name, expected_ancestors, ancestor_name, ancestor.class.name },
             );
         }
-        if (resolver.get(ancestor_name) == null) {
+        if (resolver.classInfo(ancestor_name) == null) {
             return fail("class {s}: planned ancestor `{s}` is not a resolver class", .{ class.name, ancestor_name });
         }
         expected_ancestors += 1;
@@ -124,7 +124,7 @@ fn verifyClassMethodExposures(
     class: Class,
 ) !void {
     const resolver = &api.resolver;
-    const info = resolver.get(class.name) orelse return fail(
+    const info = resolver.classInfo(class.name) orelse return fail(
         "class {s}: planned name is not a resolver class",
         .{class.name},
     );
@@ -165,7 +165,7 @@ fn verifyClassMethodExposures(
                 .{ class.name, owner_class.name, exposure.ancestor_index, ancestor_name },
             );
         }
-        const ancestor_info = resolver.get(ancestor_name) orelse return fail(
+        const ancestor_info = resolver.classInfo(ancestor_name) orelse return fail(
             "class {s} method exposure: ancestor `{s}` is not a resolver class",
             .{ class.name, ancestor_name },
         );
@@ -194,7 +194,7 @@ fn verifyClassMethodExposures(
             );
         }
         const expected_zig_name = if (owner_method.is_virtual)
-            resolver.virtualName(info, owner_method.name)
+            info.virtualName(owner_method.name)
         else
             owner_method.zig_name;
         if (!std.mem.eql(u8, exposure.zig_name, expected_zig_name)) {
@@ -204,7 +204,7 @@ fn verifyClassMethodExposures(
             );
         }
         const expected_wrapper_name: ?[]const u8 = if (owner_method.is_virtual)
-            resolver.virtualName(ancestor_info, owner_method.name)
+            ancestor_info.virtualName(owner_method.name)
         else
             null;
         if (!optionalStringsEqual(inherited.wrapper_name, expected_wrapper_name)) {
@@ -249,7 +249,7 @@ fn verifyClassMetadata(
 
     var path_buffer: [512]u8 = undefined;
     var fixed: Io.Writer = .fixed(&path_buffer);
-    type_resolver.writeClassPath(&fixed, declared, "classes") catch {
+    class_path.writeFile(&fixed, declared, class_path.output_root) catch {
         return fail("class {s}: resolver class path exceeds the verifier buffer", .{class.name});
     };
     const expected_path = fixed.buffered();
@@ -271,7 +271,7 @@ fn verifyClassMetadata(
         );
         var ancestor_buffer: [512]u8 = undefined;
         var ancestor_fixed: Io.Writer = .fixed(&ancestor_buffer);
-        type_resolver.writeClassPath(&ancestor_fixed, ancestor.class, "classes") catch {
+        class_path.writeFile(&ancestor_fixed, ancestor.class, class_path.output_root) catch {
             return fail("class {s}: ancestor {d} path exceeds the verifier buffer", .{ class.name, index });
         };
         if (!std.mem.eql(u8, ancestor_custom_path, ancestor_fixed.buffered())) {
@@ -546,13 +546,14 @@ fn verifyClassShellFacts(
 
     var expected_names: std.ArrayList([]const u8) = .empty;
     var expected_seen: std.StringHashMapUnmanaged(void) = .empty;
+    var name_cache: name_cache_mod.NameCache = .init(resolver.arena);
     var current: ?*const type_resolver.Info = info;
     while (current) |class_info| {
         for (class_info.class.methods) |method| {
             const expected_name = if (method.is_virtual)
-                resolver.virtualName(info, method.name)
+                info.virtualName(method.name)
             else
-                try names.camel(resolver.arena, method.name);
+                try name_cache.to(.camel, method.name);
             const entry = try expected_seen.getOrPut(resolver.arena, expected_name);
             if (entry.found_existing) continue;
             try expected_names.append(resolver.arena, expected_name);
@@ -647,11 +648,12 @@ const model = @import("../../../model/Api.zig");
 const names = @import("../../../model/names.zig");
 const option_fields = @import("../../../model/options.zig");
 const shared_verify = @import("../../../model/plan_verify.zig");
-const type_resolver = @import("../../../model/type_resolver.zig");
+const class_path = @import("../../../model/class_path.zig");
+const type_resolver = @import("../../../model/types/resolver.zig");
 
 const Api = model.Api;
 const Schema = model.Schema;
-const TypePool = @import("../../../model/type_pool.zig").TypePool;
+const TypePool = @import("../../../model/types/pool.zig").TypePool;
 const Options = @import("../../Options.zig");
 
 const plan_mod = @import("../../plan.zig");
@@ -695,6 +697,8 @@ const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
 const containsName = shared_build.containsName;
 const writeSingletonClassPath = shared_build.writeSingletonClassPath;
+
+const name_cache_mod = @import("../../../emit/name_cache.zig");
 
 const plan_exposure = @import("exposure.zig");
 const verifyClassConstantExposures = plan_exposure.verifyClassConstantExposures;

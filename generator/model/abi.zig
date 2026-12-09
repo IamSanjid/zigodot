@@ -35,6 +35,32 @@ pub fn utilityScalar(raw: []const u8, real_name: []const u8) ?Scalar {
     return value;
 }
 
+/// Whether `zig` is a public integer spelling: `iN` or `uN` with at least one
+/// digit.
+pub fn isIntegerSpelling(zig: []const u8) bool {
+    if (zig.len < 2) return false;
+    if (zig[0] != 'i' and zig[0] != 'u') return false;
+    for (zig[1..]) |c| switch (c) {
+        '0'...'9' => {},
+        else => return false,
+    };
+    return true;
+}
+
+const float_spellings = std.StaticStringMap(void).initComptime(.{
+    .{ "f128", {} },
+    .{ "f16", {} },
+    .{ "f32", {} },
+    .{ "f64", {} },
+    .{ "f80", {} },
+});
+
+/// Whether `zig` is a public float spelling: `f16`, `f32`, `f64`, `f80`, or
+/// `f128`.
+pub fn isFloatSpelling(zig: []const u8) bool {
+    return float_spellings.has(zig);
+}
+
 pub fn intPublicTypeName(meta: ?[]const u8) []const u8 {
     return switch (type_ref.IntMeta.fromString(meta)) {
         .default, .int64 => "i64",
@@ -208,5 +234,5 @@ test "slot conversions" {
 
 const std = @import("std");
 
-const type_ref = @import("type_ref.zig");
-const type_rules = @import("type_rules.zig");
+const type_ref = @import("types/ref.zig");
+const type_rules = @import("types/rules.zig");

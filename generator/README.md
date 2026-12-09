@@ -66,7 +66,8 @@ copy has the benchmark step only if its `build.zig` adds it.
 Reference pages: [generator.md](docs/more/generator.md),
 [generator-abi.md](docs/more/generator-abi.md),
 [generator-bindgen.md](docs/more/generator-bindgen.md),
-[generator-codegen.md](docs/more/generator-codegen.md), and
+[generator-codegen.md](docs/more/generator-codegen.md),
+[generator-types.md](docs/more/generator-types.md), and
 [generator-status.md](docs/more/generator-status.md).
 
 Build steps and options: [build.md](../docs/more/build.md). Layer and repository

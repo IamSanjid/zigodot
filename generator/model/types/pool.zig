@@ -1,3 +1,6 @@
+//! Per-plan interning of fully resolved type uses (semantic ref + Zig spelling +
+//! import facts), addressed by the compact `TypeId` plans and renderers carry.
+
 pub const TypeId = enum(u32) {
     _,
 };
@@ -201,8 +204,8 @@ test "ids are stable insertion-order indexes" {
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-const semantic_types = @import("semantic_types.zig");
+const semantic_types = @import("semantic.zig");
 const SemanticTypes = semantic_types.SemanticTypes;
-const type_ref = @import("type_ref.zig");
-const type_resolver = @import("type_resolver.zig");
+const type_ref = @import("ref.zig");
+const type_resolver = @import("resolver.zig");
 const ResolvedType = type_resolver.ResolvedType;

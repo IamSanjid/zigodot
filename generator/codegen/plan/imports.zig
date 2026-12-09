@@ -39,6 +39,8 @@ pub const ClassImportBuilder = struct {
     arena: Allocator,
     types: *const TypePool,
     names: std.ArrayList([]const u8) = .empty,
+    /// Insertion order is the emitted order; the set only answers membership.
+    seen: std.hash_map.String(void) = .empty,
     native: bool = false,
     enums: bool = false,
 
@@ -50,7 +52,8 @@ pub const ClassImportBuilder = struct {
     }
 
     fn accountName(self: *ClassImportBuilder, name: []const u8) !void {
-        if (containsName(self.names.items, name)) return;
+        const entry = try self.seen.getOrPut(self.arena, name);
+        if (entry.found_existing) return;
         try self.names.append(self.arena, name);
     }
 
@@ -160,13 +163,7 @@ pub fn containsName(names_list: []const []const u8, name: []const u8) bool {
     return false;
 }
 
-pub fn writeSingletonClassPath(writer: *Io.Writer, class: *const model.Class) !void {
-    if (class.api_type) |api_type| {
-        try names.writeFile(writer, api_type);
-        try writer.writeAll(".");
-    }
-    try names.writeRawIdent(writer, class.name);
-}
+pub const writeSingletonClassPath = class_path.writeQualifiedName;
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -174,11 +171,12 @@ const Io = std.Io;
 
 const model = @import("../../model/Api.zig");
 const abi = @import("../../model/abi.zig");
+const class_path = @import("../../model/class_path.zig");
 const names = @import("../../model/names.zig");
 const plan_verify = @import("../../model/plan_verify.zig");
-const type_resolver = @import("../../model/type_resolver.zig");
+const type_resolver = @import("../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
-const TypePool = @import("../../model/type_pool.zig").TypePool;
+const TypePool = @import("../../model/types/pool.zig").TypePool;
 const ClassImports = @import("../plan.zig").ClassImports;
 const ClassImport = @import("../plan.zig").ClassImport;
 const Class = @import("../plan.zig").Class;

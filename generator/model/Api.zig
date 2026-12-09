@@ -134,8 +134,8 @@ const diagnostics = @import("../diagnostics.zig");
 const api_version = @import("api_version.zig");
 const BuildConfiguration = @import("build_configuration.zig").BuildConfiguration;
 const BuiltinCatalog = @import("builtin_catalog.zig");
-const type_coverage = @import("type_coverage.zig");
-const TypeResolver = @import("type_resolver.zig").TypeResolver;
+const type_coverage = @import("types/coverage.zig");
+const TypeResolver = @import("types/resolver.zig").TypeResolver;
 
 pub const Schema = @import("../input/ExtensionApiJson.zig");
 

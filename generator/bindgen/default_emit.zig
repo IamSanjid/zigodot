@@ -163,5 +163,5 @@ const Io = std.Io;
 
 const defaults = @import("../model/defaults.zig");
 const defaults_emit = @import("../emit/defaults.zig");
-const type_pool = @import("../model/type_pool.zig");
+const type_pool = @import("../model/types/pool.zig");
 const TypePool = type_pool.TypePool;

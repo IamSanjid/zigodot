@@ -617,9 +617,9 @@ const docs = @import("../emit/docs.zig");
 const lowered = @import("../model/lowered.zig");
 const option_fields = @import("../model/options.zig");
 const shared_verify = @import("../model/plan_verify.zig");
-const type_resolver = @import("../model/type_resolver.zig");
+const type_resolver = @import("../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
-const TypePool = @import("../model/type_pool.zig").TypePool;
+const TypePool = @import("../model/types/pool.zig").TypePool;
 const Options = @import("../codegen/Options.zig");
 
 const plan_mod = @import("../codegen/plan.zig");

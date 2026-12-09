@@ -217,7 +217,7 @@ fn projectSingletons(arena: Allocator, shared: []const lowered.Singleton) ![]con
 
 fn singletonClassPath(arena: Allocator, class: *const model.Class) ![]const u8 {
     var allocating: Io.Writer.Allocating = .init(arena);
-    try writeSingletonClassPath(&allocating.writer, class);
+    try class_path.writeQualifiedName(&allocating.writer, class);
     return allocating.writer.buffered();
 }
 
@@ -292,13 +292,14 @@ const lowered_verify = @import("../../model/lowered_verify.zig");
 const names = @import("../../model/names.zig");
 const option_fields = @import("../../model/options.zig");
 const plan_verify = @import("../../model/plan_verify.zig");
-const semantic_types = @import("../../model/semantic_types.zig");
+const semantic_types = @import("../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
-const type_pool = @import("../../model/type_pool.zig");
+const type_pool = @import("../../model/types/pool.zig");
 const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;
-const type_ref = @import("../../model/type_ref.zig");
-const type_resolver = @import("../../model/type_resolver.zig");
+const type_ref = @import("../../model/types/ref.zig");
+const class_path = @import("../../model/class_path.zig");
+const type_resolver = @import("../../model/types/resolver.zig");
 const Options = @import("../Options.zig");
 const default_emit = @import("../default_emit.zig");
 const variant_support = @import("../variant_support.zig");

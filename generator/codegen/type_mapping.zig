@@ -162,4 +162,4 @@ const defaults_emit = @import("../emit/defaults.zig");
 const Api = @import("../model/Api.zig");
 const defaults = @import("../model/defaults.zig");
 const names = @import("../model/names.zig");
-const resolver = @import("../model/type_resolver.zig");
+const resolver = @import("../model/types/resolver.zig");

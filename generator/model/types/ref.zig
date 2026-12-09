@@ -1,3 +1,7 @@
+//! Semantic identity of a resolved type: the union interned by
+//! `semantic_types.zig` and carried by every plan type use. No spelling,
+//! import, or ABI slot facts.
+
 pub const IntMeta = enum {
     default,
     int8,
@@ -43,6 +47,9 @@ pub const ClassRef = struct {
 
     nullable: bool,
 };
+
+/// Primitive categories that carry one canonical ptrcall scalar.
+pub const Primitive = enum { integer, boolean, float };
 
 pub const TypeRef = union(enum) {
     void,
@@ -91,6 +98,16 @@ pub const TypeRef = union(enum) {
         return switch (self) {
             .class_ptr => true,
             else => false,
+        };
+    }
+
+    /// The primitive category that carries a canonical ptrcall scalar.
+    pub fn primitive(self: TypeRef) ?Primitive {
+        return switch (self) {
+            .integer => .integer,
+            .boolean => .boolean,
+            .floatValue => .float,
+            else => null,
         };
     }
 

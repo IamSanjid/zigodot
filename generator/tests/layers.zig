@@ -72,15 +72,15 @@ test "generator layer boundaries follow input/overlay/emit/cli/model/backends" {
         @embedFile("../model/builtin_member.zig"),
         @embedFile("../model/names.zig"),
         @embedFile("../model/options.zig"),
-        @embedFile("../model/type_resolver.zig"),
-        @embedFile("../model/type_pool.zig"),
+        @embedFile("../model/types/resolver.zig"),
+        @embedFile("../model/types/pool.zig"),
         @embedFile("../model/defaults.zig"),
-        @embedFile("../model/type_coverage.zig"),
+        @embedFile("../model/types/coverage.zig"),
         @embedFile("../model/plan_verify.zig"),
         @embedFile("../model/lowered_verify.zig"),
         @embedFile("../model/builtin_names.zig"),
-        @embedFile("../model/type_rules.zig"),
-        @embedFile("../model/type_ref.zig"),
+        @embedFile("../model/types/rules.zig"),
+        @embedFile("../model/types/ref.zig"),
         @embedFile("../model/abi.zig"),
     };
     const model_forbidden = [_][]const u8{
@@ -195,7 +195,7 @@ test "model layering keeps CLI options out of the schema and type helpers" {
     try std.testing.expect(std.mem.indexOf(u8, schema, "../cli/") == null);
 
     const helpers = [_][]const u8{
-        @embedFile("../model/type_rules.zig"),
+        @embedFile("../model/types/rules.zig"),
         @embedFile("../model/builtin_catalog.zig"),
     };
     for (helpers) |source| {
@@ -209,8 +209,8 @@ test "structural verifiers are schema-free where claimed" {
         "std",
         "plan_verify.zig",
         "lowered.zig",
-        "semantic_types.zig",
-        "type_ref.zig",
+        "types/semantic.zig",
+        "types/ref.zig",
     };
     try expectOnlyImports(@embedFile("../model/lowered_verify.zig"), &lowered_allowed);
 
@@ -219,9 +219,9 @@ test "structural verifiers are schema-free where claimed" {
         "builtin",
         "../diagnostics.zig",
         "abi.zig",
-        "semantic_types.zig",
-        "type_pool.zig",
-        "type_ref.zig",
+        "types/semantic.zig",
+        "types/pool.zig",
+        "types/ref.zig",
     };
     try expectOnlyImports(@embedFile("../model/plan_verify.zig"), &shared_allowed);
 }
@@ -390,7 +390,7 @@ test "production planners and renderers carry no unchecked capacity arrays" {
         @embedFile("../codegen/plan/verify/schema.zig"),
         @embedFile("../codegen/plan/verify/class.zig"),
         @embedFile("../codegen/plan/verify/exposure.zig"),
-        @embedFile("../model/type_resolver.zig"),
+        @embedFile("../model/types/resolver.zig"),
     };
     const banned = [_][]const u8{
         "[4096]AggregatorEntry",

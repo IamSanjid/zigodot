@@ -479,5 +479,5 @@ const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
 const ExtensionApiJson = @import("../input/ExtensionApiJson.zig");
-const type_rules = @import("../model/type_rules.zig");
+const type_rules = @import("../model/types/rules.zig");
 const custom = @import("custom.zig");

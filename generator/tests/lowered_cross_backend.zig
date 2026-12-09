@@ -905,4 +905,4 @@ const BuildConfiguration = @import("../model/build_configuration.zig").BuildConf
 const builtin_catalog = @import("../model/builtin_catalog.zig");
 const diagnostics = @import("../diagnostics.zig");
 const lowered = @import("../model/lowered.zig");
-const type_ref = @import("../model/type_ref.zig");
+const type_ref = @import("../model/types/ref.zig");

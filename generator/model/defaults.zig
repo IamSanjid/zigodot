@@ -583,4 +583,4 @@ test "result initialization policy" {
 
 const std = @import("std");
 
-const type_rules = @import("type_rules.zig");
+const type_rules = @import("types/rules.zig");

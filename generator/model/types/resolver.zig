@@ -1,3 +1,8 @@
+//! The run's semantic resolver: raw `extension_api.json` spelling ->
+//! `ResolvedType` (semantic `TypeRef`, Zig spelling, import facts) for both
+//! backends. Owns the sorted class index, builtin tables, class renames, and
+//! interface declaration lookup; it never plans, renders, or writes files.
+
 pub const Scope = enum {
     class_file,
     builtin_file,
@@ -46,12 +51,12 @@ pub const ResolvedType = struct {
 pub const Info = struct {
     class: *const ExtensionApiJson.Class,
     base: ?usize = null,
-    virtual_names: []const VirtualName = &.{},
-};
+    /// Engine virtual name -> generated Zig spelling, resolved once per class.
+    virtual_names: std.hash_map.String([]const u8) = .empty,
 
-pub const VirtualName = struct {
-    raw: []const u8,
-    zig: []const u8,
+    pub fn virtualName(info: *const Info, raw: []const u8) []const u8 {
+        return info.virtual_names.get(raw) orelse raw;
+    }
 };
 
 pub const TypeResolver = struct {
@@ -62,6 +67,10 @@ pub const TypeResolver = struct {
     real_type: []const u8,
     renames: std.hash_map.String([]const u8),
     builtin_names: []const []const u8,
+    /// Lookup tables over the arrays above; they are queried per resolved
+    /// type, so a scan would be repeated thousands of times.
+    builtin_name_set: std.hash_map.String(void) = .empty,
+    builtin_class_index: std.hash_map.String(usize) = .empty,
     names: TypeNames = .{},
     /// C declarations of `gdextension_interface.json`, used to spell raw C
     /// types that leak into `extension_api.json`.
@@ -173,7 +182,7 @@ pub const TypeResolver = struct {
             builtin_classes[builtin_index] = builtin_copy;
         }
 
-        return .{
+        var self: TypeResolver = .{
             .api = api,
             .arena = arena,
             .infos = infos,
@@ -184,36 +193,33 @@ pub const TypeResolver = struct {
             .names = config.names,
             .interface = config.interface,
         };
-    }
-
-    pub fn classInfo(self: *const TypeResolver, name: []const u8) ?*const Info {
-        // `infos` is sorted by class name; reuse the binary search.
-        return self.get(name);
+        for (builtin_names) |name| try self.builtin_name_set.put(arena, name, {});
+        for (builtin_classes, 0..) |builtin, index| {
+            const entry = try self.builtin_class_index.getOrPut(arena, builtin.name);
+            if (!entry.found_existing) entry.value_ptr.* = index;
+        }
+        return self;
     }
 
     pub fn isRefCountedClass(self: *const TypeResolver, name: []const u8) bool {
         const info = self.classInfo(name) orelse return false;
         return info.class.is_refcounted;
     }
+
     pub fn builtinClass(self: *const TypeResolver, name: []const u8) ?*const ExtensionApiJson.BuiltinClass {
-        for (self.builtin_classes) |*builtin| {
-            if (std.mem.eql(u8, builtin.name, name)) return builtin;
-        }
-        return null;
+        const index = self.builtin_class_index.get(name) orelse return null;
+        return &self.builtin_classes[index];
     }
 
     pub fn isBuiltin(self: *const TypeResolver, name: []const u8) bool {
-        for (self.builtin_names) |builtin_name| {
-            if (std.mem.eql(u8, builtin_name, name)) return true;
-        }
-        return false;
+        return self.builtin_name_set.contains(name);
     }
 
     pub inline fn zigClassName(self: *const TypeResolver, name: []const u8) []const u8 {
         return self.renames.get(name) orelse return name;
     }
 
-    pub fn get(self: *const TypeResolver, name: []const u8) ?*const Info {
+    pub fn classInfo(self: *const TypeResolver, name: []const u8) ?*const Info {
         return if (indexOf(self.infos, name)) |index| &self.infos[index] else null;
     }
 
@@ -226,26 +232,13 @@ pub const TypeResolver = struct {
         return self.api.hasNativeStructure(name);
     }
 
-    pub fn virtualName(self: *const TypeResolver, info: *const Info, raw: []const u8) []const u8 {
-        _ = self;
-        for (info.virtual_names) |entry| {
-            if (std.mem.eql(u8, entry.raw, raw)) return entry.zig;
-        }
-        return raw;
-    }
-
-    pub fn path(self: *const TypeResolver, arena: Allocator, info: *const Info) ![]const u8 {
-        _ = self;
-        return classPath(arena, info.class, "classes");
-    }
-
     pub fn classImportPath(
         self: *const TypeResolver,
         arena: Allocator,
         from_api_type: ?[]const u8,
         to_name: []const u8,
     ) !?[]const u8 {
-        const to = self.get(to_name) orelse return null;
+        const to = self.classInfo(to_name) orelse return null;
         return try self.relativeClassImport(arena, from_api_type, to);
     }
 
@@ -343,7 +336,7 @@ pub const TypeResolver = struct {
             },
             .enum_ref => unreachable,
             .named => |name| {
-                if (self.get(name)) |info| {
+                if (self.classInfo(name)) |info| {
                     return self.classPointer(scope, info, context);
                 }
                 if (self.isBuiltin(name)) {
@@ -368,7 +361,7 @@ pub const TypeResolver = struct {
     ) !ResolvedType {
         switch (spelling.base) {
             .named => |name| {
-                if (self.get(name)) |info| {
+                if (self.classInfo(name)) |info| {
                     return self.classPointer(scope, info, context);
                 }
                 if (self.isNative(name)) {
@@ -573,7 +566,7 @@ pub const TypeResolver = struct {
         scope: Scope,
     ) !ResolvedType {
         if (enum_ref.owner) |class_name| {
-            if (self.get(class_name)) |info| {
+            if (self.classInfo(class_name)) |info| {
                 for (info.class.enums) |class_enum| {
                     if (std.mem.eql(u8, class_enum.name, enum_ref.name)) {
                         return self.classEnum(scope, info, enum_ref.name, class_enum);
@@ -626,23 +619,6 @@ pub const TypeResolver = struct {
         return error.UnresolvedEnum;
     }
 };
-
-pub fn writeClassPath(writer: *std.Io.Writer, class: *const ExtensionApiJson.Class, root: []const u8) !void {
-    try writer.writeAll(root);
-    try writer.writeByte('/');
-    if (class.api_type) |api_type| {
-        try writer.writeAll(api_type);
-        try writer.writeByte('/');
-    }
-    try names.writeSnake(writer, class.name);
-    try writer.writeAll(".zig");
-}
-
-pub fn classPath(arena: Allocator, class: *const ExtensionApiJson.Class, root: []const u8) ![]const u8 {
-    var buffer: std.Io.Writer.Allocating = .init(arena);
-    try writeClassPath(&buffer.writer, class, root);
-    return buffer.written();
-}
 
 fn indexOf(infos: []const Info, name: []const u8) ?usize {
     var low: usize = 0;
@@ -864,10 +840,9 @@ fn classHasEnum(class: *const ExtensionApiJson.Class, name: []const u8) bool {
     return false;
 }
 
-fn buildVirtualNames(arena: Allocator, infos: []const Info, info: *const Info) ![]const VirtualName {
-    var used: std.StringHashMapUnmanaged(void) = .empty;
-    var entries: std.ArrayList(VirtualName) = .empty;
-    var entry_names: std.StringHashMapUnmanaged(void) = .empty;
+fn buildVirtualNames(arena: Allocator, infos: []const Info, info: *const Info) !std.hash_map.String([]const u8) {
+    var used: std.hash_map.String(void) = .empty;
+    var entries: std.hash_map.String([]const u8) = .empty;
 
     for (info.class.methods) |method| {
         if (method.is_virtual) continue;
@@ -878,8 +853,7 @@ fn buildVirtualNames(arena: Allocator, infos: []const Info, info: *const Info) !
     while (current) |class_info| {
         for (class_info.class.methods) |method| {
             if (!method.is_virtual) continue;
-            const entry = try entry_names.getOrPut(arena, method.name);
-            if (entry.found_existing) continue;
+            if (entries.contains(method.name)) continue;
 
             const camel = try names.camel(arena, method.name);
             var candidate = try std.fmt.allocPrint(arena, "_{s}", .{camel});
@@ -888,39 +862,33 @@ fn buildVirtualNames(arena: Allocator, infos: []const Info, info: *const Info) !
             }
 
             try used.put(arena, candidate, {});
-            try entries.append(arena, .{ .raw = method.name, .zig = candidate });
+            try entries.put(arena, method.name, candidate);
         }
         current = if (class_info.base) |base_index| &infos[base_index] else null;
     }
 
-    return entries.toOwnedSlice(arena);
+    return entries;
 }
 
 fn buildRenames(arena: Allocator, api: ExtensionApiJson) !std.hash_map.String([]const u8) {
-    var signal_total: usize = 0;
-    for (api.classes) |class| signal_total += class.signals.len;
-    const signal_names = try arena.alloc([]const u8, signal_total);
-    var signal_count: usize = 0;
+    var signal_names: std.hash_map.String(void) = try .initEnsureCapacity(arena, @intCast(api.classes.len));
     for (api.classes) |class| {
         for (class.signals) |signal| {
-            signal_names[signal_count] = try names.pascal(arena, signal.name);
-            signal_count += 1;
+            try signal_names.put(arena, try names.pascal(arena, signal.name), {});
         }
     }
 
     // api.classes.len hopefully won't be > std.math.maxInt(u32), @intCast asserts.
-    var renames: std.hash_map.String([]const u8) = try .initEnsureCapacity(arena, @intCast(api.classes.len));
+    var renames: std.hash_map.String([]const u8) = .empty;
     for (api.classes) |class| {
-        for (signal_names[0..signal_count]) |signal_name| {
-            if (!std.mem.eql(u8, class.name, signal_name)) continue;
-            // Duplicate class names are rejected by lowered verification;
-            // here the map only needs the final alias per name.
-            renames.putAssumeCapacity(
-                class.name,
-                try std.fmt.allocPrint(arena, "{s}Class", .{class.name}),
-            );
-            break;
-        }
+        if (!signal_names.contains(class.name)) continue;
+        // Duplicate class names are rejected by lowered verification;
+        // here the map only needs the final alias per name.
+        try renames.put(
+            arena,
+            class.name,
+            try std.fmt.allocPrint(arena, "{s}Class", .{class.name}),
+        );
     }
     return renames;
 }
@@ -1069,23 +1037,6 @@ test "every resolution path populates the semantic ref" {
     try std.testing.expectEqualStrings("const uint8_t **", opaque_ref.ref.c_ptr);
 }
 
-test "class paths group by api type and snake-case the file name" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-
-    const grouped: ExtensionApiJson.Class = .{ .name = "TextServerManager", .api_type = "core" };
-    const root: ExtensionApiJson.Class = .{ .name = "MainLoop" };
-    try std.testing.expectEqualStrings(
-        "classes/core/text_server_manager.zig",
-        try classPath(arena, &grouped, "classes"),
-    );
-    try std.testing.expectEqualStrings(
-        "classes/main_loop.zig",
-        try classPath(arena, &root, "classes"),
-    );
-}
-
 test "unknown pointer types fail closed with a precise diagnostic" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
@@ -1133,7 +1084,7 @@ test "unresolved type diagnostics carry logical provenance" {
     try std.testing.expectEqualStrings("const MissingThing*", emitted.provenance.spelling.?);
 }
 
-test "raw C pointers mirror their C declarator" {
+test "raw C pointers mirror their C type_name" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1244,13 +1195,13 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const diagnostics = @import("../diagnostics.zig");
-const ExtensionApiJson = @import("../input/ExtensionApiJson.zig");
-const InterfaceJson = @import("../input/InterfaceJson.zig");
-const interface_types = @import("interface_types.zig");
-const names = @import("names.zig");
-const type_names = @import("type_names.zig");
-const type_ref = @import("type_ref.zig");
-const type_rules = @import("type_rules.zig");
+const diagnostics = @import("../../diagnostics.zig");
+const ExtensionApiJson = @import("../../input/ExtensionApiJson.zig");
+const InterfaceJson = @import("../../input/InterfaceJson.zig");
+const interface_types = @import("../interface_types.zig");
+const names = @import("../names.zig");
+const type_names = @import("../type_names.zig");
+const type_ref = @import("ref.zig");
+const type_rules = @import("rules.zig");
 
 const TypeNames = type_names.TypeNames;

@@ -12,9 +12,29 @@ pub const NameCache = struct {
         KeyContext,
         std.hash_map.default_max_load_percentage,
     ) = .empty,
+    /// One table per bare style. Kept apart from `conversions` so a style is
+    /// never conflated with a category that happens to share its config today.
+    styles: std.EnumArray(Style, std.hash_map.String([]const u8)) = .initFill(.empty),
 
     pub fn init(arena: Allocator) NameCache {
         return .{ .arena = arena };
+    }
+
+    pub const Style = enum { pascal, camel, snake };
+
+    pub fn to(self: *NameCache, comptime style: Style, raw: []const u8) ![]const u8 {
+        const entries = self.styles.getPtr(style);
+        const entry = try entries.getOrPut(self.arena, raw);
+        if (!entry.found_existing) {
+            var buffer: Io.Writer.Allocating = .init(self.arena);
+            switch (style) {
+                .pascal => try naming.pascal(&buffer.writer, raw),
+                .camel => try naming.camel(&buffer.writer, raw),
+                .snake => try naming.snake(&buffer.writer, raw),
+            }
+            entry.value_ptr.* = buffer.written();
+        }
+        return entry.value_ptr.*;
     }
 
     /// `case` and `@"for"` select a `naming` configuration; `raw` is the engine
@@ -70,6 +90,22 @@ test "conversions are memoized per configuration and spelling" {
     const snake = try cache.convert(.godot, .method, "get_instance_id");
     try std.testing.expectEqualStrings("get_instance_id", snake);
     try std.testing.expect(snake.ptr != first.ptr);
+}
+
+test "bare styles cache independently of category conversions" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    var cache: NameCache = .init(arena_state.allocator());
+    const pascal = try cache.to(.pascal, "get_instance_id");
+    const camel = try cache.to(.camel, "get_instance_id");
+    const snake = try cache.to(.snake, "get_instance_id");
+    try std.testing.expectEqualStrings("GetInstanceId", pascal);
+    try std.testing.expectEqualStrings("getInstanceId", camel);
+    try std.testing.expectEqualStrings("get_instance_id", snake);
+
+    const again = try cache.to(.camel, "get_instance_id");
+    try std.testing.expectEqual(camel.ptr, again.ptr);
 }
 
 test "cached argument names match the uncached policy" {

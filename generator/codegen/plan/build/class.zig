@@ -98,7 +98,7 @@ fn buildClassEnums(
     var current: ?usize = class_index;
     while (current) |index| {
         const shared = shared_classes[index];
-        const declaring = resolver.get(shared.name) orelse {
+        const declaring = resolver.classInfo(shared.name) orelse {
             plan_verify.report("Class {s}: enum owner is not a resolver class", .{shared.name});
             return error.MissingEnumOwner;
         };
@@ -230,11 +230,11 @@ const lowered_verify = @import("../../../model/lowered_verify.zig");
 const names = @import("../../../model/names.zig");
 const option_fields = @import("../../../model/options.zig");
 const plan_verify = @import("../../../model/plan_verify.zig");
-const semantic_types = @import("../../../model/semantic_types.zig");
+const semantic_types = @import("../../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
-const type_pool = @import("../../../model/type_pool.zig");
+const type_pool = @import("../../../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
-const type_resolver = @import("../../../model/type_resolver.zig");
+const type_resolver = @import("../../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const Options = @import("../../Options.zig");
 const type_mapping = @import("../../type_mapping.zig");

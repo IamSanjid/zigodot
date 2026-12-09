@@ -195,7 +195,7 @@ pub fn verifyClassSignalExposures(plan: *const Plan, api: *const Api, class: Cla
 
 pub fn verifyClassVirtualExposures(plan: *const Plan, api: *const Api, class: Class) !void {
     const resolver = &api.resolver;
-    const info = resolver.get(class.name) orelse return fail(
+    const info = resolver.classInfo(class.name) orelse return fail(
         "class {s}: planned name is not a resolver class",
         .{class.name},
     );
@@ -246,7 +246,7 @@ pub fn verifyClassVirtualExposures(plan: *const Plan, api: *const Api, class: Cl
                 .{ class.name, owner_virtual.name },
             );
         }
-        const expected_zig_name = resolver.virtualName(info, owner_virtual.name);
+        const expected_zig_name = info.virtualName(owner_virtual.name);
         if (!std.mem.eql(u8, exposure.zig_name, expected_zig_name)) {
             return fail(
                 "class {s} virtual exposure {s}: hook spelling `{s}`, expected `{s}`",
@@ -260,7 +260,7 @@ pub fn verifyClassVirtualExposures(plan: *const Plan, api: *const Api, class: Cl
                     .{ class.name, owner_virtual.name },
                 );
             };
-            break :blk resolver.virtualName(base_info, owner_virtual.name);
+            break :blk base_info.virtualName(owner_virtual.name);
         };
         if (!std.mem.eql(u8, exposure.owner_zig_name, expected_owner_zig)) {
             return fail(
@@ -268,11 +268,11 @@ pub fn verifyClassVirtualExposures(plan: *const Plan, api: *const Api, class: Cl
                 .{ class.name, owner_virtual.name, exposure.owner_zig_name, expected_owner_zig },
             );
         }
-        const ancestor_info = resolver.get(ancestor_name) orelse return fail(
+        const ancestor_info = resolver.classInfo(ancestor_name) orelse return fail(
             "class {s} virtual exposure: ancestor `{s}` is not a resolver class",
             .{ class.name, ancestor_name },
         );
-        const expected_declaring = resolver.virtualName(ancestor_info, owner_virtual.name);
+        const expected_declaring = ancestor_info.virtualName(owner_virtual.name);
         if (!std.mem.eql(u8, exposure.declaring_zig_name, expected_declaring)) {
             return fail(
                 "class {s} virtual exposure {s}: declaring spelling `{s}`, expected `{s}`",
@@ -318,7 +318,7 @@ pub fn verifyClassVirtual(
     if (virtual.zig_name.len == 0) {
         return fail("class {s} virtual {s}: empty generated name", .{ class.name, decl.name });
     }
-    const expected_name = resolver.virtualName(info, decl.name);
+    const expected_name = info.virtualName(decl.name);
     if (!std.mem.eql(u8, virtual.zig_name, expected_name)) {
         return fail(
             "class {s} virtual {s}: planned name `{s}`, resolver spells `{s}`",
@@ -334,13 +334,13 @@ pub fn verifyClassVirtual(
                     .{ class.name, decl.name, inherited.ancestor_index },
                 );
             }
-            const declaring_info = resolver.get(class.ancestors[inherited.ancestor_index]) orelse {
+            const declaring_info = resolver.classInfo(class.ancestors[inherited.ancestor_index]) orelse {
                 return fail(
                     "class {s} virtual {s}: declaring ancestor `{s}` is not a resolver class",
                     .{ class.name, decl.name, class.ancestors[inherited.ancestor_index] },
                 );
             };
-            break :blk resolver.virtualName(declaring_info, decl.name);
+            break :blk declaring_info.virtualName(decl.name);
         },
     };
     if (!optionalStringsEqual(virtual.declaring_zig_name, expected_declaring)) {
@@ -413,9 +413,9 @@ const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
 const option_fields = @import("../../../model/options.zig");
 const shared_verify = @import("../../../model/plan_verify.zig");
-const type_resolver = @import("../../../model/type_resolver.zig");
+const type_resolver = @import("../../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
-const TypePool = @import("../../../model/type_pool.zig").TypePool;
+const TypePool = @import("../../../model/types/pool.zig").TypePool;
 const Options = @import("../../Options.zig");
 
 const plan_mod = @import("../../plan.zig");

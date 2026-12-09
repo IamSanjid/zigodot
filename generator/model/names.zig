@@ -1,3 +1,6 @@
+//! Naming policy for generator output: engine spelling -> emitted Zig
+//! identifier, including argument/raw forms and identifier quoting.
+
 pub fn writeFile(writer: *Io.Writer, name: []const u8) !void {
     try writeConverted(writer, .zig, .file, name);
 }

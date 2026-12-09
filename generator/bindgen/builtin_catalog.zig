@@ -50,6 +50,6 @@ const diagnostics = @import("../diagnostics.zig");
 const Api = @import("../model/Api.zig");
 const shared = @import("../model/builtin_catalog.zig");
 const names = @import("../model/names.zig");
-const type_rules = @import("../model/type_rules.zig");
+const type_rules = @import("../model/types/rules.zig");
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");

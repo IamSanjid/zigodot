@@ -39,7 +39,8 @@ generator/
     builtin_catalog.zig
     builtin_member.zig
     builtin_names.zig
-    c_type.zig           # shared C declarator subset
+    c_type.zig           # shared C type-name subset
+    class_path.zig       # generated class file/qualified paths
     decl.zig             # declaration categories and emission order
     defaults.zig
     interface_types.zig  # gdextension_interface.json declaration lookup
@@ -48,13 +49,14 @@ generator/
     names.zig
     options.zig
     plan_verify.zig      # shared plan invariant checks
-    semantic_types.zig   # per-run semantic type identity table
-    type_coverage.zig
     type_names.zig       # module roots per backend
-    type_pool.zig
-    type_ref.zig
-    type_resolver.zig
-    type_rules.zig
+    types/               # the Godot type model (see generator-types.md)
+      coverage.zig
+      pool.zig
+      ref.zig
+      resolver.zig
+      rules.zig
+      semantic.zig
   overlay/               # custom-section and template grammar
     custom.zig
     templates.zig
@@ -413,3 +415,5 @@ naming policy evolve without touching every emitter.
    utility, and overlays.
 4. [generator-status.md](generator-status.md): implemented state and remaining
    gaps.
+5. [generator-types.md](generator-types.md): purpose map of the type modules and
+   where a new type helper belongs.

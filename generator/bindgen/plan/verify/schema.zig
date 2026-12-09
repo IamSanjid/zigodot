@@ -415,13 +415,13 @@ fn verifySingleton(
             .{ singleton.name, declared.name },
         );
     }
-    const info = resolver.get(declared.type) orelse return fail(
+    const info = resolver.classInfo(declared.type) orelse return fail(
         "planned singleton {s} names unknown class type {s}",
         .{ singleton.name, declared.type },
     );
     var buf: [256]u8 = undefined;
     var fixed: Io.Writer = .fixed(&buf);
-    try writeSingletonClassPath(&fixed, info.class);
+    try class_path.writeQualifiedName(&fixed, info.class);
     if (!std.mem.eql(u8, singleton.class_path, fixed.buffered())) {
         return fail(
             "singleton {s}: planned class path `{s}`, expected `{s}`",
@@ -491,11 +491,12 @@ const model = @import("../../../model/Api.zig");
 const names = @import("../../../model/names.zig");
 const option_fields = @import("../../../model/options.zig");
 const shared_verify = @import("../../../model/plan_verify.zig");
-const type_resolver = @import("../../../model/type_resolver.zig");
+const class_path = @import("../../../model/class_path.zig");
+const type_resolver = @import("../../../model/types/resolver.zig");
 
 const Api = model.Api;
 const Schema = model.Schema;
-const TypePool = @import("../../../model/type_pool.zig").TypePool;
+const TypePool = @import("../../../model/types/pool.zig").TypePool;
 const Options = @import("../../Options.zig");
 
 const plan_mod = @import("../../plan.zig");
@@ -543,4 +544,4 @@ const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 const plan_class = @import("class.zig");
 const verifyClass = plan_class.verifyClass;
 
-const type_rules = @import("../../../model/type_rules.zig");
+const type_rules = @import("../../../model/types/rules.zig");

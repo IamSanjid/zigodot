@@ -1,3 +1,6 @@
+//! Per-run interning of `TypeRef` values into compact `SemanticTypeId`s shared
+//! by lowering and both plans.
+
 pub const SemanticTypeId = enum(u32) {
     _,
 };
@@ -121,5 +124,5 @@ test "lookup answers identity questions without interning" {
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-const type_ref = @import("type_ref.zig");
+const type_ref = @import("ref.zig");
 const TypeRef = type_ref.TypeRef;

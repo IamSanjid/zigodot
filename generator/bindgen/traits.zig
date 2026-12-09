@@ -100,4 +100,4 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const stream_mod = @import("../emit/stream.zig");
-const type_rules = @import("../model/type_rules.zig");
+const type_rules = @import("../model/types/rules.zig");

@@ -1,3 +1,7 @@
+//! Godot API spelling classification: splits a raw type into a base (class,
+//! builtin, enum, primitive, ...) and pointer depth. Pure text rules; Zig naming
+//! and engine resolution live in `type_resolver.zig`.
+
 pub const ContainerKind = enum {
     array,
     dictionary,
@@ -33,16 +37,16 @@ pub const Base = union(enum) {
 };
 
 pub fn split(raw: []const u8) Spelling {
-    const declarator = c_type.Declarator.parse(raw);
+    const type_name = c_type.TypeName.parse(raw);
     return .{
-        .base = classifyTrimmed(declarator.base),
-        .pointer_depth = declarator.pointer_depth,
-        .is_const = declarator.is_const,
+        .base = classifyTrimmed(type_name.base),
+        .pointer_depth = type_name.pointer_depth,
+        .is_const = type_name.is_const,
     };
 }
 
 pub fn classifyBase(raw: []const u8) Base {
-    return classifyTrimmed(c_type.Declarator.parse(raw).base);
+    return classifyTrimmed(c_type.TypeName.parse(raw).base);
 }
 
 pub fn parseEnumRef(base: Base) ?EnumRef {
@@ -423,5 +427,5 @@ test "primitivePointerName keeps the C primitive spelling" {
 
 const std = @import("std");
 
-const c_type = @import("c_type.zig");
-const BuildConfiguration = @import("build_configuration.zig").BuildConfiguration;
+const c_type = @import("../c_type.zig");
+const BuildConfiguration = @import("../build_configuration.zig").BuildConfiguration;

@@ -100,4 +100,4 @@ const Allocator = std.mem.Allocator;
 const diagnostics = @import("../diagnostics.zig");
 const ExtensionApiJson = @import("../input/ExtensionApiJson.zig");
 const BuildConfiguration = @import("build_configuration.zig").BuildConfiguration;
-const type_rules = @import("type_rules.zig");
+const type_rules = @import("types/rules.zig");

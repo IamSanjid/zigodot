@@ -88,4 +88,4 @@ test "raw fixed-argument support classification" {
 
 const std = @import("std");
 
-const type_resolver = @import("../model/type_resolver.zig");
+const type_resolver = @import("../model/types/resolver.zig");

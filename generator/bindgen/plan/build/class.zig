@@ -103,7 +103,7 @@ fn buildAncestorCustomPaths(
     var paths: std.ArrayList([]const u8) = .empty;
     var current = resolver.baseInfo(info);
     while (current) |base| {
-        try paths.append(arena, try resolver.path(arena, base));
+        try paths.append(arena, try class_path.outputFile(arena, base.class));
         current = resolver.baseInfo(base);
     }
     return paths.toOwnedSlice(arena);
@@ -129,7 +129,7 @@ fn buildReservedMethodNames(
             // Virtual spellings are class-context dependent (collision
             // suffixes), so only the plain conversion is memoized.
             const name = if (method.is_virtual)
-                resolver.virtualName(info, method.name)
+                info.virtualName(method.name)
             else
                 try cachedCamel(arena, cache, method.name);
             const entry = try seen.getOrPut(arena, name);
@@ -261,13 +261,14 @@ const lowered_verify = @import("../../../model/lowered_verify.zig");
 const names = @import("../../../model/names.zig");
 const option_fields = @import("../../../model/options.zig");
 const plan_verify = @import("../../../model/plan_verify.zig");
-const semantic_types = @import("../../../model/semantic_types.zig");
+const semantic_types = @import("../../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
-const type_pool = @import("../../../model/type_pool.zig");
+const type_pool = @import("../../../model/types/pool.zig");
 const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;
-const type_ref = @import("../../../model/type_ref.zig");
-const type_resolver = @import("../../../model/type_resolver.zig");
+const type_ref = @import("../../../model/types/ref.zig");
+const class_path = @import("../../../model/class_path.zig");
+const type_resolver = @import("../../../model/types/resolver.zig");
 const Options = @import("../../Options.zig");
 const default_emit = @import("../../default_emit.zig");
 const variant_support = @import("../../variant_support.zig");

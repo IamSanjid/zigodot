@@ -35,15 +35,15 @@ test {
     _ = @import("model/lowered.zig");
     _ = @import("model/options.zig");
     _ = @import("model/names.zig");
-    _ = @import("model/type_rules.zig");
-    _ = @import("model/type_ref.zig");
-    _ = @import("model/semantic_types.zig");
+    _ = @import("model/types/rules.zig");
+    _ = @import("model/types/ref.zig");
+    _ = @import("model/types/semantic.zig");
     _ = @import("model/builtin_names.zig");
     _ = @import("model/builtin_catalog.zig");
     _ = @import("model/builtin_member.zig");
-    _ = @import("model/type_resolver.zig");
-    _ = @import("model/type_pool.zig");
-    _ = @import("model/type_coverage.zig");
+    _ = @import("model/types/resolver.zig");
+    _ = @import("model/types/pool.zig");
+    _ = @import("model/types/coverage.zig");
     _ = @import("model/plan_verify.zig");
     _ = @import("model/lowered_verify.zig");
 

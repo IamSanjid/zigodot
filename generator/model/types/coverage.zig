@@ -1,3 +1,6 @@
+//! Input coverage report: counts how each `extension_api.json` spelling was
+//! classified, so a leaked or unsupported C type is visible before planning.
+
 pub const ValueCounts = struct {
     void: usize = 0,
     boolean: usize = 0,
@@ -35,9 +38,16 @@ pub fn analyze(
     api: ExtensionApiJson,
     interface: interface_types.Types,
 ) !Report {
+    var class_names: std.hash_map.String(void) = .empty;
+    for (api.classes) |class| try class_names.put(arena, class.name, {});
+    var native_names: std.hash_map.String(void) = .empty;
+    for (api.native_structures) |structure| try native_names.put(arena, structure.name, {});
+
     var walker = Walker{
         .arena = arena,
         .api = api,
+        .class_names = class_names,
+        .native_names = native_names,
         .interface = interface,
         .report = .{},
         .unresolved = .empty,
@@ -90,6 +100,8 @@ pub fn logReport(arena: Allocator, api: ExtensionApiJson, interface: interface_t
 const Walker = struct {
     arena: Allocator,
     api: ExtensionApiJson,
+    class_names: std.hash_map.String(void),
+    native_names: std.hash_map.String(void),
     interface: interface_types.Types,
     report: Report,
     unresolved: std.ArrayList([]const u8),
@@ -156,11 +168,11 @@ const Walker = struct {
 
         switch (spelling.base) {
             .named => |name| {
-                if (self.api.hasClass(name)) {
+                if (self.class_names.contains(name)) {
                     self.report.pointers.class += 1;
                     return;
                 }
-                if (self.api.hasNativeStructure(name)) {
+                if (self.native_names.contains(name)) {
                     self.report.pointers.native += 1;
                     return;
                 }
@@ -190,29 +202,9 @@ const Walker = struct {
 };
 
 fn nativeMemberType(arena: Allocator, text: []const u8) !?[]const u8 {
-    var member = std.mem.trim(u8, text, " \r\n");
-    if (member.len == 0) return null;
-    if (std.mem.indexOfScalar(u8, member, '=')) |equals| {
-        member = std.mem.trim(u8, member[0..equals], " ");
-    }
-    if (member.len == 0) return null;
-    if (std.mem.endsWith(u8, member, "]")) {
-        if (std.mem.lastIndexOfScalar(u8, member, '[')) |open| {
-            member = std.mem.trim(u8, member[0..open], " ");
-        }
-    }
-    if (member.len == 0) return null;
-
-    if (std.mem.indexOfScalar(u8, member, '*')) |star| {
-        const raw_type = std.mem.trim(u8, member[0..star], " ");
-        if (raw_type.len == 0) return null;
-        return try std.fmt.allocPrint(arena, "{s}*", .{raw_type});
-    }
-
-    const space = std.mem.lastIndexOfScalar(u8, member, ' ') orelse return null;
-    const raw_type = std.mem.trim(u8, member[0..space], " ");
-    if (raw_type.len == 0) return null;
-    return raw_type;
+    const member = c_type.parseMember(text) orelse return null;
+    if (!member.pointer) return member.raw_type;
+    return try std.fmt.allocPrint(arena, "{s}*", .{member.raw_type});
 }
 
 fn sortedUnique(arena: Allocator, items: []const []const u8) ![]const []const u8 {
@@ -365,9 +357,10 @@ test "native structure format members are classified best effort" {
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-const InterfaceJson = @import("../input/InterfaceJson.zig");
-const interface_types = @import("interface_types.zig");
+const InterfaceJson = @import("../../input/InterfaceJson.zig");
+const c_type = @import("../c_type.zig");
+const interface_types = @import("../interface_types.zig");
 const Io = std.Io;
 
-const ExtensionApiJson = @import("../input/ExtensionApiJson.zig");
-const type_rules = @import("type_rules.zig");
+const ExtensionApiJson = @import("../../input/ExtensionApiJson.zig");
+const type_rules = @import("rules.zig");

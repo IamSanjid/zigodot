@@ -1,6 +1,6 @@
 pub fn verifyClass(type_pool_value: *const TypePool, api: *const Api, plan: *const Plan, class: Class) !void {
     const resolver = &api.resolver;
-    const info = resolver.get(class.name) orelse return fail(
+    const info = resolver.classInfo(class.name) orelse return fail(
         "class {s}: planned name is not a resolver class",
         .{class.name},
     );
@@ -36,7 +36,7 @@ pub fn verifyClass(type_pool_value: *const TypePool, api: *const Api, plan: *con
                 .{ class.name, expected_ancestors, ancestor_name, ancestor.class.name },
             );
         }
-        if (resolver.get(ancestor_name) == null) {
+        if (resolver.classInfo(ancestor_name) == null) {
             return fail("class {s}: planned ancestor `{s}` is not a resolver class", .{ class.name, ancestor_name });
         }
         expected_ancestors += 1;
@@ -107,7 +107,7 @@ pub fn verifyClass(type_pool_value: *const TypePool, api: *const Api, plan: *con
 
 fn verifyClassMethodExposures(plan: *const Plan, api: *const Api, class: Class) !void {
     const resolver = &api.resolver;
-    const info = resolver.get(class.name) orelse return fail(
+    const info = resolver.classInfo(class.name) orelse return fail(
         "class {s}: planned name is not a resolver class",
         .{class.name},
     );
@@ -147,7 +147,7 @@ fn verifyClassMethodExposures(plan: *const Plan, api: *const Api, class: Class) 
                 .{ class.name, owner_class.name, exposure.ancestor_index, ancestor_name },
             );
         }
-        const ancestor_info = resolver.get(ancestor_name) orelse return fail(
+        const ancestor_info = resolver.classInfo(ancestor_name) orelse return fail(
             "class {s} method exposure: ancestor `{s}` is not a resolver class",
             .{ class.name, ancestor_name },
         );
@@ -176,7 +176,7 @@ fn verifyClassMethodExposures(plan: *const Plan, api: *const Api, class: Class) 
             );
         }
         const expected_zig_name = if (owner_method.is_virtual)
-            resolver.virtualName(info, owner_method.name)
+            info.virtualName(owner_method.name)
         else
             owner_method.zig_name;
         if (!std.mem.eql(u8, exposure.zig_name, expected_zig_name)) {
@@ -186,7 +186,7 @@ fn verifyClassMethodExposures(plan: *const Plan, api: *const Api, class: Class) 
             );
         }
         const expected_wrapper: ?[]const u8 = if (owner_method.is_virtual)
-            resolver.virtualName(ancestor_info, owner_method.name)
+            ancestor_info.virtualName(owner_method.name)
         else
             null;
         if (!optionalStringsEqual(inherited.wrapper_zig, expected_wrapper)) {
@@ -222,7 +222,7 @@ fn verifyClassMetadata(class: Class, info: *const type_resolver.Info) !void {
 
     var path_buffer: [512]u8 = undefined;
     var fixed: Io.Writer = .fixed(&path_buffer);
-    type_resolver.writeClassPath(&fixed, declared, "classes") catch {
+    class_path.writeFile(&fixed, declared, class_path.output_root) catch {
         return fail("class {s}: resolver class path exceeds the verifier buffer", .{class.name});
     };
     const expected_path = fixed.buffered();
@@ -653,9 +653,10 @@ const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
 const option_fields = @import("../../../model/options.zig");
 const shared_verify = @import("../../../model/plan_verify.zig");
-const type_resolver = @import("../../../model/type_resolver.zig");
+const class_path = @import("../../../model/class_path.zig");
+const type_resolver = @import("../../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
-const TypePool = @import("../../../model/type_pool.zig").TypePool;
+const TypePool = @import("../../../model/types/pool.zig").TypePool;
 const Options = @import("../../Options.zig");
 
 const plan_mod = @import("../../plan.zig");
