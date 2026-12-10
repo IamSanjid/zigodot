@@ -776,16 +776,16 @@ test "build plans class shells, own wrappers and inherited forwarders" {
     );
     try std.testing.expectEqualStrings(
         "Object",
-        get_instance_id.origin.inherited.class_name,
+        get_instance_id.origin.inherited.owner_zig,
     );
     try std.testing.expectEqual(@as(usize, 0), get_instance_id.origin.inherited.ancestor_index);
-    try std.testing.expect(get_instance_id.origin.inherited.wrapper_name == null);
+    try std.testing.expect(get_instance_id.origin.inherited.wrapper_zig == null);
     try std.testing.expectEqualStrings("Object", get_instance_id.origin.inherited.doc_owner);
     try std.testing.expectEqualStrings("getInstanceId", get_instance_id.origin.inherited.doc_symbol);
 
     const init = exposedMethod(planned.classes, node.method_exposures[1]);
     try std.testing.expectEqualStrings("_init", init.name);
-    try std.testing.expectEqualStrings("_init", init.origin.inherited.wrapper_name.?);
+    try std.testing.expectEqualStrings("_init", init.origin.inherited.wrapper_zig.?);
     try std.testing.expectEqualStrings("Object", init.origin.inherited.doc_owner);
     try std.testing.expectEqualStrings("_init", init.origin.inherited.doc_symbol);
 

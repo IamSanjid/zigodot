@@ -12,6 +12,15 @@ pub const owned_files = [_][]const u8{
     "singletons.zig",
 };
 
+pub const spec: emit_output.Spec = .{
+    .builtin_dir = "builtins",
+    .extra_builtin_files = &.{
+        "builtins/builtins.zig",
+        "builtins/traits.zig",
+    },
+    .owned_files = &owned_files,
+};
+
 pub fn plannedArtifacts(arena: Allocator, planned: *const plan.Plan) !artifact_set.Set {
     const builtin_file_names = try arena.alloc([]const u8, planned.builtins.len);
     for (planned.builtins, builtin_file_names) |builtin, *file_name| {
@@ -29,14 +38,7 @@ pub fn plannedArtifacts(arena: Allocator, planned: *const plan.Plan) !artifact_s
         .builtin_file_names = builtin_file_names,
         .classes = classes,
         .utility_categories = utility_categories,
-    }, .{
-        .builtin_dir = "builtins",
-        .extra_builtin_files = &.{
-            "builtins/builtins.zig",
-            "builtins/traits.zig",
-        },
-        .owned_files = &owned_files,
-    });
+    }, spec);
 }
 
 pub fn plannedManifest(

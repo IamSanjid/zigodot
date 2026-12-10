@@ -74,6 +74,11 @@ pub fn optionalStringsEqual(a: ?[]const u8, b: ?[]const u8) bool {
     return std.mem.eql(u8, left, right);
 }
 
+pub fn hasText(description: ?[]const u8) bool {
+    const text = description orelse return false;
+    return std.mem.trim(u8, text, " \t\r\n").len != 0;
+}
+
 pub fn beginBundle(bundle: *Diagnostics) void {
     diagnostics.beginBundle(bundle);
 }
@@ -326,7 +331,13 @@ pub fn verifyDefaultOrderFor(comptime T: type, owner: []const u8, arguments: []c
         if (!@hasDecl(T, "hasDefault")) {
             @compileError(std.fmt.comptimePrint("{s} must declare hasDefault() for verifyDefaultOrderFor", .{@typeName(T)}));
         }
-        const has_default = @typeInfo(@TypeOf(T.hasDefault)).@"fn";
+        const has_default = switch (@typeInfo(@TypeOf(T.hasDefault))) {
+            .@"fn" => |info| info,
+            else => @compileError(std.fmt.comptimePrint("{s}.hasDefault must be a function, not {s}", .{
+                @typeName(T),
+                @typeName(@TypeOf(T.hasDefault)),
+            })),
+        };
         if (has_default.param_types.len != 1) {
             @compileError(std.fmt.comptimePrint("{s}.hasDefault must take one parameter", .{@typeName(T)}));
         }
@@ -392,6 +403,30 @@ pub fn verifyInlineDefaultLiteral(
     if (rendered.len == 0) {
         report("planned default `{s}`: rendered inline literal is empty", .{value});
         return error.EmptyFact;
+    }
+}
+
+pub fn verifyDefaultFacts(
+    raw_type: []const u8,
+    parsed: ?defaults.ParsedDefault,
+    declared: []const u8,
+    inline_default: bool,
+    comptime owner_fmt: []const u8,
+    owner_args: anytype,
+    comptime facts_target: []const u8,
+) VerifyFailure!void {
+    if (!defaults.factsMatchDeclaration(raw_type, parsed, declared)) {
+        return fail(
+            owner_fmt ++ ": parsed default facts do not belong to " ++ facts_target ++ " `{s}`",
+            owner_args ++ .{declared},
+        );
+    }
+    const expected_inline = defaults.inlineEligible(parsed);
+    if (inline_default != expected_inline) {
+        return fail(
+            owner_fmt ++ ": inline_default is {}, shared policy says {}",
+            owner_args ++ .{ inline_default, expected_inline },
+        );
     }
 }
 
@@ -636,6 +671,19 @@ test "verifyTypeUse checks scalar-free primitive spellings and scalar-carrying p
     try verifyScalarTypeUse(&pool, TypeUse{ .type_id = int_id, .scalar = .{ .slot = .int64, .public_type = "i64" } });
 }
 
+test "verifyDefaultFacts checks parsed facts and inline eligibility" {
+    const parsed = defaults.parseDefault("int", "0");
+    try verifyDefaultFacts("int", parsed, "0", true, "{s} argument {s}", .{ "owner", "arg" }, "declaration");
+    try std.testing.expectError(
+        error.PlanInvariant,
+        verifyDefaultFacts("int", defaults.parseDefault("int", "1"), "0", true, "{s} argument {s}", .{ "owner", "arg" }, "declaration"),
+    );
+    try std.testing.expectError(
+        error.PlanInvariant,
+        verifyDefaultFacts("int", parsed, "0", false, "{s} argument {s}", .{ "owner", "arg" }, "declaration"),
+    );
+}
+
 test "expectCount reports exact-coverage mismatches" {
     try expectCount("builtins", 38, 38);
     try std.testing.expectError(error.PlanCoverageMismatch, expectCount("builtins", 37, 38));
@@ -647,6 +695,7 @@ const Io = std.Io;
 
 const diagnostics = @import("../../diagnostics.zig");
 const abi = @import("../abi.zig");
+const defaults = @import("../defaults.zig");
 const names = @import("../names.zig");
 const plan_model = @import("../plan.zig");
 const Argument = plan_model.Argument;

@@ -896,7 +896,7 @@ const plan_build = @import("../codegen/plan/build.zig");
 const template_mod = @import("../codegen/templates.zig");
 
 fn build(arena: Allocator, api: Api, options: Options) !Plan {
-    const templates = try template_mod.load(arena, std.testing.io);
+    const templates = try template_mod.load(arena, std.testing.io, Options.default_custom_root);
     return plan_build.build(arena, std.testing.io, api, options, &templates);
 }
 

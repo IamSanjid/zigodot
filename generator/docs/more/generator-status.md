@@ -68,10 +68,8 @@ through a shared reader.
 - run-scoped caches: `overlay/custom.Reader` reads each custom path once per
   run (misses included) through each backend's `Options.custom_cache`, and
   `emit/name_cache.zig` memoizes naming conversions per render
-- benchmark harness: `zig build gen-bench` runs generation repeatedly
-  under the build cache, reports median wall time and deterministic output
-  budgets, and compares or writes a stored baseline; `--benchmark` adds a
-  per-phase table and arena high-water mark to a direct run
+- `--benchmark` adds a per-phase table and arena high-water mark to a direct
+  generator run
 - shared emitter helpers: the streaming writer (`emit/stream.zig`), the
   aggregator scaffolds (`emit/aggregator.zig`), and the optional-string writer
   (`emit/text.zig`); `generator/tests/layers.zig` scans for the removed capacity
@@ -147,11 +145,10 @@ limits.
 
 ### Benchmark residuals
 
-`zig build gen-bench` reports wall time and deterministic output
-budgets. Peak process RSS is not measured: the generator reports arena
-high-water only, and portable peak-RSS measurement needs host-specific tooling.
-Generated-tree compile time is not measured either, and timing is advisory and
-not comparable across hosts.
+Timing is advisory and not comparable across hosts. Peak process RSS is not
+measured: the generator reports arena high-water only, and portable peak-RSS
+measurement needs host-specific tooling. Generated-tree compile time is not
+measured either.
 
 ### Generator state cleanup
 

@@ -183,7 +183,7 @@ policy.
 | File | May import | Responsibility |
 |---|---|---|
 | `build.zig` (root) | the `build/` helpers, `generator/` | Project build graph: options, step names/dependencies, the dynamic library, `addBundle`, the example class-file scans, test steps, and the template step. Project code, not a reusable helper. |
-| `build/generator.zig` | `std`, `generator/cli/api_options.zig`, `generator/model/build_configuration.zig` | Bindgen/codegen wiring: builds the host generator, runs bindgen/codegen, runs the generator tests and generated-tree manifest check, and builds the benchmark harness. |
+| `build/generator.zig` | `std`, `generator/cli/api_options.zig`, `generator/model/build_configuration.zig` | Bindgen/codegen wiring: builds the host generator, runs bindgen/codegen, runs the generator tests and generated-tree manifest check. |
 | `build/class_files.zig` | `std` | Optional class-file scan: one generated class-namespace module per call, selected by `patterns` and `ignores` globs. |
 | `build/tests.zig` | `std`, `build/godot.zig` | Builds the test actions: the `test-godot` unit tests, `test-bindings`, compile-error probes, and the live fixture installs/runs. |
 | `build/godot.zig` | `std` | Reusable GDExtension and Godot-process helpers: `addRun` (a Godot process step, `RunOrFail`) and `addBundle` (dynamic library install plus descriptor render/install). |

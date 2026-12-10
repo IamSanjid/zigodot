@@ -142,7 +142,7 @@ test "both plans project the same lowered declaration facts" {
         .interface_json = "interface.json",
         .output_dir = "bindgen-out",
     }, &bindgen_templates_set);
-    const codegen_templates_set = try codegen_templates.load(arena, io);
+    const codegen_templates_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_options{
         .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
         .output_dir = "codegen-out",
@@ -170,7 +170,7 @@ test "both plans project the same lowered declaration facts" {
     try std.testing.expectEqualStrings("f32", bindgen_planned.native_structures[0].members[1].zig);
     try std.testing.expectEqual(
         std.meta.Tag(lowered.NativeMemberType).class,
-        std.meta.activeTag(codegen_planned.native_structures[0].members[0].type),
+        std.meta.activeTag(codegen_planned.native_structures[0].members[0].type.?),
     );
 
     try std.testing.expectEqual(
@@ -550,7 +550,7 @@ test "both plans project the same lowered declaration facts" {
                         codegen_exposure.origin.inherited.ancestor_index,
                     );
                     try std.testing.expectEqualStrings(
-                        inherited.class_name,
+                        inherited.owner_zig,
                         codegen_exposure.origin.inherited.owner_zig,
                     );
                 },
@@ -724,9 +724,9 @@ test "both plans project the same lowered declaration facts" {
         .inherited => |inherited| {
             try std.testing.expectEqualStrings("_init", bindgen_init.name);
             try std.testing.expectEqual(@as(usize, 0), inherited.ancestor_index);
-            try std.testing.expectEqualStrings("Object", inherited.class_name);
+            try std.testing.expectEqualStrings("Object", inherited.owner_zig);
 
-            try std.testing.expectEqualStrings("_init", inherited.wrapper_name.?);
+            try std.testing.expectEqualStrings("_init", inherited.wrapper_zig.?);
         },
     }
     try std.testing.expectEqualStrings("_init", codegen_node.method_exposures[0].zig_name);
@@ -745,7 +745,7 @@ test "both plans project the same lowered declaration facts" {
             try std.testing.expectEqualStrings("getInstanceId", bindgen_node.method_exposures[1].zig_name);
             try std.testing.expectEqual(@as(usize, 0), inherited.ancestor_index);
 
-            try std.testing.expect(inherited.wrapper_name == null);
+            try std.testing.expect(inherited.wrapper_zig == null);
             try std.testing.expectEqualStrings("Object", inherited.doc_owner);
             try std.testing.expectEqualStrings("getInstanceId", inherited.doc_symbol);
         },
@@ -884,7 +884,7 @@ fn expectDefaultGuardFailure(
     try std.testing.expectEqual(expected_code, sink.items[0].code);
     try std.testing.expect(std.mem.indexOf(u8, sink.items[0].detail.?, detail) != null);
 
-    const codegen_templates_set = try codegen_templates.load(arena, io);
+    const codegen_templates_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     try std.testing.expectError(expected, codegen_plan_build.build(arena, io, codegen_api, codegen_options{
         .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
         .output_dir = "codegen-out",

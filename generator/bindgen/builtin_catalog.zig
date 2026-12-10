@@ -37,9 +37,8 @@ pub const BuiltinCatalog = struct {
 };
 
 fn hasCustom(arena: Allocator, io: Io, custom_root: []const u8, name: []const u8) !bool {
-    const file_name = try std.mem.concat(arena, u8, &.{ try names.snake(arena, name), ".zig" });
-    const relative_path = try std.fmt.allocPrint(arena, "builtins/{s}", .{file_name});
-    return (try custom_code.readForOutput(arena, io, custom_root, relative_path, null)) != null;
+    const relative_path = try class_path.customBuiltinPath(arena, try names.snake(arena, name));
+    return (try custom_code.read(arena, io, custom_root, relative_path, null)) != null;
 }
 
 const std = @import("std");
@@ -49,6 +48,7 @@ const Io = std.Io;
 const diagnostics = @import("../diagnostics.zig");
 const Api = @import("../model/Api.zig");
 const shared = @import("../model/builtin_catalog.zig");
+const class_path = @import("../model/class_path.zig");
 const names = @import("../model/names.zig");
 const type_rules = @import("../model/types/rules.zig");
 const Options = @import("Options.zig");

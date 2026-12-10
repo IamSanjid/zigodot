@@ -29,8 +29,7 @@ fn validateBuiltin(
     templates: *const template_mod.Set,
     cache: ?*custom_code.Cache,
 ) !void {
-    const file_name = try std.fmt.allocPrint(arena, "{s}.zig", .{builtin.file_name});
-    const custom_relative = try std.fmt.allocPrint(arena, "builtins/{s}", .{file_name});
+    const custom_relative = try class_path.customBuiltinPath(arena, builtin.file_name);
     const sections = readCustomSections(arena, io, custom_relative, cache) catch |err| return err;
 
     var emitted: std.ArrayList([]const u8) = .empty;
@@ -53,8 +52,8 @@ fn validateBuiltin(
         }
         try emitted.append(arena, template.method);
     }
-    if (builtin_gen.packedArraySpec(builtin.name) != null) {
-        for (builtin_gen.packed_array_accessors) |accessor| {
+    if (plan.packedArraySpec(builtin.name) != null) {
+        for (plan.packed_array_accessors) |accessor| {
             if (imports_mod.contains(emitted.items, accessor)) {
                 diagnostics.reportWith(
                     .duplicate_packed_accessor,
@@ -66,7 +65,7 @@ fn validateBuiltin(
                 return error.DuplicatePackedArrayAccessor;
             }
         }
-        for (builtin_gen.packed_array_accessors) |accessor| try emitted.append(arena, accessor);
+        for (plan.packed_array_accessors) |accessor| try emitted.append(arena, accessor);
     }
 
     for (sections.methods) |section| {
@@ -175,7 +174,7 @@ fn validateUtility(
     }
 
     for (categories.items) |category| {
-        const relative_path = try std.fmt.allocPrint(arena, "utility/{s}.zig", .{category.file_name});
+        const relative_path = try class_path.utilityFile(arena, category.file_name);
         const sections = readCustomSections(arena, io, relative_path, cache) catch |err| return err;
 
         var emitted: std.ArrayList([]const u8) = .empty;
@@ -221,7 +220,7 @@ fn validatePackedArrayBuiltins(builtins: []const plan.Builtin) !void {
         );
         return error.UnknownPackedArrayBuiltin;
     }
-    for (builtin_gen.packed_array_specs) |spec| {
+    for (plan.packed_array_specs) |spec| {
         if (findBuiltin(builtins, spec.name) == null) {
             diagnostics.warn(
                 .api_builtin_missing,
@@ -237,7 +236,7 @@ fn unknownPackedArrayBuiltin(builtins: []const plan.Builtin) ?[]const u8 {
     for (builtins) |builtin| {
         const name = builtin.name;
         if (!isPackedArrayName(name)) continue;
-        if (builtin_gen.packedArraySpec(name) == null) return name;
+        if (plan.packedArraySpec(name) == null) return name;
     }
     return null;
 }
@@ -254,11 +253,11 @@ fn findBuiltin(builtins: []const plan.Builtin, name: []const u8) ?plan.Builtin {
 }
 
 test "packed array table covers the known builtins exactly once" {
-    try std.testing.expectEqual(@as(usize, 10), builtin_gen.packed_array_specs.len);
-    for (builtin_gen.packed_array_specs, 0..) |spec, index| {
+    try std.testing.expectEqual(@as(usize, 10), plan.packed_array_specs.len);
+    for (plan.packed_array_specs, 0..) |spec, index| {
         try std.testing.expect(isPackedArrayName(spec.name));
         try std.testing.expect(spec.element.len != 0);
-        for (builtin_gen.packed_array_specs[0..index]) |other| {
+        for (plan.packed_array_specs[0..index]) |other| {
             try std.testing.expect(!std.mem.eql(u8, spec.name, other.name));
         }
     }
@@ -302,8 +301,8 @@ const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
 const imports_mod = @import("../emit/imports.zig");
+const class_path = @import("../model/class_path.zig");
 const names = @import("../model/names.zig");
-const builtin_gen = @import("builtin.zig");
 const custom_code = @import("custom.zig");
 const plan = @import("plan.zig");
 const template_mod = @import("templates.zig");

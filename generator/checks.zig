@@ -72,7 +72,7 @@ test "output ownership manifests match the generated trees" {
     var codegen_custom_cache = codegen_custom.Cache.init(arena, io);
     var codegen_run_opts = codegen_opts;
     codegen_run_opts.custom_cache = &codegen_custom_cache;
-    const codegen_templates_set = try codegen_templates.load(arena, io);
+    const codegen_templates_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     const codegen_builtins = try model_catalog.collect(arena, schema, builtin_build_conf);
     const codegen_api = try Api.initWithInterface(
         arena,

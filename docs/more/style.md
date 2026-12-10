@@ -224,7 +224,11 @@ the hand-written modules, not re-exported by the facade.
   never edited to make a test pass.
 - Generator tests mirror the concern-level layout under `generator/tests/`;
   `generator/tests.zig` is a thin root over them, and
-  `zig build test-gen` builds and runs the suite. The plan projection and
+  `zig build test-gen` builds and runs the suite. Generator import layers are
+  not tested there: the import-graph check is a local maintainer tool under
+  `.notes/layer-check/` (run manually from the repository root with
+  `zig run .notes/layer-check/layer_check.zig`), not a build step, because
+  a runtime walk inside a test can pass from cache. The plan projection and
   verification tests live in
   `tests/{bindgen,codegen}_plan_{build,verify}.zig`.
 

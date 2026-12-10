@@ -118,7 +118,7 @@ fn buildVerifyTestPlan(arena: Allocator) !VerifyTestPlan {
         .output_dir = "out",
     };
     const io = std.testing.io;
-    const templates = try template_mod.load(arena, io);
+    const templates = try template_mod.load(arena, io, Options.default_custom_root);
     return .{
         .api = api,
         .planned = try build(arena, io, api, options, &templates),

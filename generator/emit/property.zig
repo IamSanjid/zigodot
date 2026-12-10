@@ -1,22 +1,28 @@
-/// `extension_codes` aligns with `properties`; codes and `after_properties` are emitted verbatim.
+/// `extension_code` is emitted verbatim; empty on an inherited property
+/// selects the `Extends.Properties` alias.
+pub const PropertyRender = struct {
+    property: *const ClassProperty,
+    extension_code: []const u8 = "",
+};
+
+/// `after_properties` is emitted verbatim.
 pub fn writeBlock(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
-    properties: []const ClassProperty,
-    extension_codes: []const []const u8,
+    renders: []const PropertyRender,
     after_properties: []const u8,
 ) !void {
-    if (properties.len == 0) return;
+    if (renders.len == 0) return;
 
     try writer.writeAll("    pub const Properties = struct {\n");
-    for (properties, extension_codes) |*property, extension_code| {
+    for (renders) |render| {
         try writeProperty(
             writer,
             arena,
             types,
-            property,
-            extension_code,
+            render.property,
+            render.extension_code,
         );
     }
     try writer.writeAll(after_properties);

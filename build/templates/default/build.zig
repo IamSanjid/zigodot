@@ -127,7 +127,7 @@ pub fn build(b: *std.Build) !void {
     const gen_step = b.step("gen", "Generate bindings, codegen, and the scanned class namespace");
     gen_step.dependOn(&run_codegen.step);
 
-    const test_run = generator.buildAndRunTests(b, .{ .naming = naming });
+    const test_run = generator.buildTestsAndRun(b, .{ .naming = naming }).run;
     const test_generator_step = b.step("test-generator", "Run all generator unit tests");
     test_generator_step.dependOn(&test_run.step);
 

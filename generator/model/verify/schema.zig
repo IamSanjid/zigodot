@@ -1,38 +1,42 @@
-pub const BuiltinShellView = struct {
-    name: []const u8,
+pub const GlobalEnumNamePolicy = enum { generated, absent };
 
-    docs: lowered.ClassDocs,
+pub fn verifyGlobals(globals: plan_model.Globals, schema: model.Schema, enum_name_policy: GlobalEnumNamePolicy) !void {
+    for (globals.constants, schema.global_constants) |planned, declared| {
+        if (!std.mem.eql(u8, planned.name, declared.name)) {
+            return fail(
+                "global constant `{s}` planned out of schema order (`{s}`)",
+                .{ planned.name, declared.name },
+            );
+        }
+        if (planned.value != declared.value) {
+            return fail(
+                "global constant {s}: planned value {d}, declaration has {d}",
+                .{ declared.name, planned.value, declared.value },
+            );
+        }
+    }
+    for (globals.enums, schema.global_enums) |planned, declared| {
+        if (!std.mem.eql(u8, planned.name, declared.name)) {
+            return fail(
+                "global enum `{s}` planned out of schema order (`{s}`)",
+                .{ planned.name, declared.name },
+            );
+        }
+        switch (enum_name_policy) {
+            .generated => if (planned.zig_name.len == 0) {
+                return fail("global enum {s}: planned generated name is empty", .{planned.name});
+            },
+            .absent => if (planned.zig_name.len != 0) {
+                return fail(
+                    "global enum {s}: planned generated name `{s}`, codegen plans carry none",
+                    .{ planned.name, planned.zig_name },
+                );
+            },
+        }
+    }
+}
 
-    has_destructor: bool,
-
-    methods: []const MethodFact,
-
-    constructors: []const plan_model.Constructor,
-
-    operators: []const plan_model.Operator,
-
-    enums: []const lowered.ClassEnum,
-
-    pub const MethodFact = struct {
-        name: []const u8,
-
-        description: ?[]const u8,
-
-        is_vararg: bool,
-
-        is_const: bool,
-
-        is_static: bool,
-
-        hash: u32,
-
-        hash_compatibility: []const u32,
-
-        arguments: []const plan_model.Argument,
-    };
-};
-
-pub fn verifyBuiltinShell(builtin: BuiltinShellView, declared: *const model.BuiltinClass) !void {
+pub fn verifyBuiltinShell(builtin: plan_model.Builtin, declared: *const model.BuiltinClass) !void {
     if (!optionalStringsEqual(builtin.docs.brief, declared.brief_description)) {
         return fail("builtin {s}: planned brief description differs from the declaration", .{builtin.name});
     }
@@ -190,7 +194,6 @@ const Io = std.Io;
 
 const class_path = @import("../class_path.zig");
 const model = @import("../Api.zig");
-const lowered = @import("../lowered.zig");
 const names = @import("../names.zig");
 const plan_model = @import("../plan.zig");
 const type_resolver = @import("../types/resolver.zig");

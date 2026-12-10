@@ -7,7 +7,7 @@ pub const declaresAny = shared.declaresAny;
 pub const writeRaw = text.writeRaw;
 pub const writeIndented = text.writeIndented;
 
-pub fn readForOutput(
+pub fn read(
     arena: Allocator,
     io: Io,
     root: []const u8,
@@ -26,13 +26,13 @@ pub fn loadClassSections(
     planned: *const plan.Class,
     report_conflicts: bool,
 ) !Sections {
-    const own = (try readForOutput(arena, io, root, planned.custom_path, cache)) orelse Sections{};
+    const own = (try read(arena, io, root, planned.custom_path, cache)) orelse Sections{};
     var extensions: std.ArrayList(ExtensionSection) = .empty;
     for (own.extensions) |section| try extensions.append(arena, section);
 
     for (planned.ancestor_custom_paths, 0..) |base_path, ancestor_index| {
         const base_name = planned.ancestors[ancestor_index];
-        const base_sections = (try readForOutput(arena, io, root, base_path, cache)) orelse Sections{};
+        const base_sections = (try read(arena, io, root, base_path, cache)) orelse Sections{};
         for (base_sections.extensions) |section| {
             if (!section.propagate) continue;
             if (std.mem.eql(u8, section.target, base_name) and

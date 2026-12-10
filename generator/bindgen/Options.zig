@@ -23,7 +23,7 @@ pub fn parseFromArgs(args: []const [:0]const u8) !BindgenOptions {
     return .{
         .api = try ApiOptions.parseFromArgs(args),
         .interface_json = try cli.requiredAny(args, &.{ "--interface-json", "--interface_json" }),
-        .output_dir = try cli.requiredAny(args, &.{ "--output-dir", "--output_dir" }),
+        .output_dir = try cli.requiredAny(args, &.{ "--output-dir", "--output_dir", "--out-dir", "--out_dir" }),
         .interface_import = try cli.parseOptional(
             []const u8,
             args,
@@ -62,7 +62,7 @@ test "bindgen options parse a complete invocation" {
     const options = try BindgenOptions.parseFromArgs(&.{
         "--interface-json=in.json",
         "--extension-api-json=extension_api.json",
-        "--output-dir=out",
+        "--out-dir=out",
         "--builtin-build-conf=double_32",
         "--member-initialization=zero",
         "--strip-deprecation=true",

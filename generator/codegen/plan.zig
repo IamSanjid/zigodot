@@ -1,29 +1,16 @@
-pub const Plan = struct {
-    types: TypePool,
+pub const Plan = model_plan.Plan;
 
-    declarations: []const Declaration,
-    builtins: []const Builtin,
+pub const Declaration = model_plan.Declaration;
 
-    classes: []const Class,
+pub const Globals = model_plan.Globals;
 
-    globals: Globals,
+pub const GlobalConstant = model_plan.GlobalConstant;
 
-    native_structures: []const NativeStructure,
+pub const GlobalEnum = model_plan.GlobalEnum;
 
-    singletons: []const Singleton,
+pub const NativeStructure = model_plan.NativeStructure;
 
-    utility_functions: []const UtilityFunction,
-};
-
-pub const Declaration = declaration.DeclarationUnion(Builtin, Class, GlobalConstant, GlobalEnum, NativeStructure, Singleton, UtilityFunction);
-
-pub const Globals = lowered.Globals;
-
-pub const GlobalConstant = lowered.GlobalConstant;
-
-pub const GlobalEnum = lowered.GlobalEnum;
-
-pub const NativeStructure = lowered.NativeStructure;
+pub const NativeMember = model_plan.NativeMember;
 
 pub const Singleton = model_plan.Singleton;
 
@@ -33,101 +20,25 @@ pub const UtilityArgument = model_plan.UtilityArgument;
 
 pub const UtilityCategory = model_plan.UtilityCategory;
 
-pub const ClassDocs = lowered.ClassDocs;
+pub const ClassDocs = model_plan.ClassDocs;
 
-pub const Class = struct {
-    name: []const u8,
+pub const Class = model_plan.Class;
 
-    zig_class_name: []const u8,
+pub const ClassMethodExposure = model_plan.ClassMethodExposure;
 
-    root_prefix: []const u8,
-
-    api_type: ?[]const u8,
-
-    inherits: ?[]const u8,
-
-    inherits_zig: ?[]const u8,
-
-    docs: ClassDocs,
-
-    path: []const u8,
-
-    custom_path: []const u8,
-
-    binding_path: []const u8,
-
-    is_singleton: bool,
-
-    is_instantiable: bool,
-
-    is_refcounted: bool,
-
-    ancestors: []const []const u8,
-
-    template_ancestry: []const []const u8,
-
-    constants: []const ClassConstant,
-
-    enums: []const ClassEnum,
-
-    properties: []const ClassProperty,
-
-    signals: []const ClassSignal,
-
-    virtuals: []const ClassVirtual,
-
-    methods: []const ClassMethod,
-
-    method_exposures: []const ClassMethodExposure = &.{},
-
-    constant_exposures: []const ClassConstantExposure = &.{},
-
-    property_exposures: []const ClassPropertyExposure = &.{},
-
-    signal_exposures: []const ClassSignalExposure = &.{},
-
-    virtual_exposures: []const ClassVirtualExposure = &.{},
-
-    imports: ClassImports,
-};
-
-pub const ClassMethodExposure = struct {
-    ancestor_index: usize,
-
-    owner_class_index: usize,
-
-    member_index: usize,
-
-    zig_name: []const u8,
-
-    owner_has_docs: bool,
-
-    origin: MethodOrigin,
-};
-
-pub fn exposedMethod(classes: []const Class, exposure: ClassMethodExposure) ClassMethod {
-    const owner = classes[exposure.owner_class_index].methods[exposure.member_index];
-    return .{
-        .name = owner.name,
-        .zig_name = exposure.zig_name,
-        .description = null,
-        .owner_has_docs = exposure.owner_has_docs,
-        .is_const = owner.is_const,
-        .is_vararg = owner.is_vararg,
-        .is_static = owner.is_static,
-        .is_virtual = owner.is_virtual,
-        .hash = 0,
-        .arguments = owner.arguments,
-        .returns = owner.returns,
-        .options = owner.options,
-        .options_name = owner.options_name,
-        .origin = exposure.origin,
-    };
-}
+pub const exposedMethod = model_plan.exposedMethod;
 
 pub const ClassImports = model_plan.ClassImports;
 
 pub const ClassImport = model_plan.ClassImport;
+
+pub const ClassImportBuilder = model_plan.ClassImportBuilder;
+
+pub const containsName = model_plan.containsName;
+
+pub const mergedProperties = model_plan.mergedProperties;
+
+pub const mergedVirtuals = model_plan.mergedVirtuals;
 
 pub const ClassConstant = model_plan.ClassConstant;
 
@@ -135,221 +46,47 @@ pub const DeclOrigin = model_plan.DeclOrigin;
 
 pub const InheritedDecl = model_plan.InheritedDecl;
 
-pub const ClassEnum = struct {
-    name: []const u8,
-
-    binding_path: []const u8,
-};
+pub const ClassEnum = model_plan.ClassEnum;
 
 pub const ClassProperty = model_plan.ClassProperty;
 
 pub const ClassConstantExposure = model_plan.ClassConstantExposure;
 
-pub fn exposedConstant(classes: []const Class, exposure: ClassConstantExposure) ClassConstant {
-    const owner = classes[exposure.owner_class_index];
-    const constant = owner.constants[exposure.member_index];
-    return .{
-        .name = constant.name,
-        .value = constant.value,
-        .description = null,
-        .owner_has_docs = exposure.owner_has_docs,
-        .origin = .{ .inherited = .{
-            .ancestor_index = exposure.ancestor_index,
-            .owner = owner.zig_class_name,
-        } },
-    };
-}
+pub const exposedConstant = model_plan.exposedConstant;
 
 pub const ClassPropertyExposure = model_plan.ClassPropertyExposure;
 
-pub fn exposedProperty(classes: []const Class, exposure: ClassPropertyExposure) ClassProperty {
-    const owner = classes[exposure.owner_class_index];
-    const property = owner.properties[exposure.member_index];
-    return .{
-        .name = property.name,
-        .type = property.type,
-        .description = null,
-        .owner_has_docs = exposure.owner_has_docs,
-        .setter = property.setter,
-        .getter = property.getter,
-        .index = property.index,
-        .multi_type = property.multi_type,
-        .type_use = property.type_use,
-        .origin = .{ .inherited = .{
-            .ancestor_index = exposure.ancestor_index,
-            .owner = owner.zig_class_name,
-        } },
-    };
-}
+pub const exposedProperty = model_plan.exposedProperty;
 
 pub const ClassSignalExposure = model_plan.ClassSignalExposure;
 
-pub fn exposedSignal(classes: []const Class, exposure: ClassSignalExposure) ClassSignal {
-    const owner = classes[exposure.owner_class_index];
-    const signal = owner.signals[exposure.member_index];
-    return .{
-        .name = signal.name,
-        .description = null,
-        .owner_has_docs = exposure.owner_has_docs,
-        .zig_name = signal.zig_name,
-        .arguments = signal.arguments,
-        .origin = .{ .inherited = .{
-            .ancestor_index = exposure.ancestor_index,
-            .owner = owner.zig_class_name,
-        } },
-    };
-}
+pub const exposedSignal = model_plan.exposedSignal;
 
 pub const ClassVirtualExposure = model_plan.ClassVirtualExposure;
 
-pub fn exposedVirtual(classes: []const Class, exposure: ClassVirtualExposure) ClassVirtual {
-    const owner = classes[exposure.owner_class_index];
-    const virtual = owner.virtuals[exposure.member_index];
-    return .{
-        .name = virtual.name,
-        .zig_name = exposure.zig_name,
-        .description = null,
-        .owner_has_docs = exposure.owner_has_docs,
-        .required = virtual.required,
-        .hash = 0,
-        .is_static = virtual.is_static,
-        .is_const = virtual.is_const,
-        .arguments = virtual.arguments,
-        .returns = virtual.returns,
-        .origin = .{ .inherited = .{
-            .ancestor_index = exposure.ancestor_index,
-            .owner = owner.zig_class_name,
-        } },
-        .owner_zig_name = exposure.owner_zig_name,
-        .declaring_zig_name = exposure.declaring_zig_name,
-    };
-}
+pub const exposedVirtual = model_plan.exposedVirtual;
 
-pub const ClassSignal = struct {
-    name: []const u8,
+pub const ClassSignal = model_plan.ClassSignal;
 
-    description: ?[]const u8 = null,
-
-    owner_has_docs: bool = false,
-
-    zig_name: []const u8,
-
-    arguments: []const ClassSignalArgument,
-
-    origin: DeclOrigin = .own,
-};
-
-pub const ClassSignalArgument = struct {
-    name: []const u8,
-
-    type: []const u8,
-
-    type_use: TypeUse,
-
-    borrowed_object: bool = false,
-};
+pub const ClassSignalArgument = model_plan.ClassSignalArgument;
 
 pub const ClassVirtual = model_plan.ClassVirtual;
 
-pub const ClassMethod = struct {
-    name: []const u8,
+pub const ClassMethod = model_plan.ClassMethod;
 
-    zig_name: []const u8,
+pub const MethodOrigin = model_plan.MethodOrigin;
 
-    description: ?[]const u8 = null,
-
-    owner_has_docs: bool = false,
-
-    is_const: bool = false,
-
-    is_vararg: bool = false,
-
-    is_static: bool = false,
-
-    is_virtual: bool = false,
-
-    hash: u32 = 0,
-
-    arguments: []const ClassArgument,
-
-    returns: *const ClassReturn,
-
-    options: ?ClassOptions = null,
-
-    options_name: ?[]const u8 = null,
-
-    origin: MethodOrigin,
-};
-
-pub const MethodOrigin = union(enum) {
-    own,
-
-    inherited: InheritedMethod,
-};
-
-pub const InheritedMethod = struct {
-    ancestor_index: usize,
-
-    owner_zig: []const u8,
-
-    wrapper_zig: ?[]const u8 = null,
-
-    doc_owner: []const u8 = "",
-
-    doc_symbol: []const u8 = "",
-};
+pub const InheritedMethod = model_plan.InheritedMethod;
 
 pub const ClassArgument = model_plan.ClassArgument;
 
 pub const ClassReturn = model_plan.ClassReturn;
 
-pub const ClassOptions = struct {
-    fields: []const OptionField,
-};
+pub const ClassOptions = model_plan.ClassOptions;
 
-pub const OptionField = struct {
-    name: []const u8,
+pub const OptionField = model_plan.OptionField;
 
-    member_name: []const u8,
-
-    type: []const u8,
-
-    value: []const u8,
-
-    parsed: ?defaults.ParsedDefault = null,
-    type_use: TypeUse,
-
-    inline_default: bool,
-
-    inline_zig: ?[]const u8 = null,
-};
-
-pub const Builtin = struct {
-    name: []const u8,
-
-    file_name: []const u8 = "",
-
-    declared: bool = false,
-
-    docs: lowered.ClassDocs = .{},
-
-    has_destructor: bool = false,
-
-    size: ?usize,
-
-    layout: ?[]const Member = null,
-
-    top_level: bool,
-
-    self_type: []const u8,
-    methods: []const Method = &.{},
-    constructors: []const Constructor = &.{},
-    operators: []const Operator = &.{},
-
-    enums: []const lowered.ClassEnum = &.{},
-
-    imports: Imports = .{},
-};
+pub const Builtin = model_plan.Builtin;
 
 pub const Imports = model_plan.Imports;
 
@@ -363,25 +100,7 @@ pub const classArgumentsHaveDefault = model_plan.classArgumentsHaveDefault;
 
 pub const Default = model_plan.Default;
 
-pub const Method = struct {
-    name: []const u8,
-
-    description: ?[]const u8 = null,
-
-    is_vararg: bool = false,
-
-    is_const: bool = false,
-
-    is_static: bool = false,
-
-    hash: u32 = 0,
-
-    hash_compatibility: []const u32 = &.{},
-    arguments: []const Argument,
-    returns: TypeUse,
-
-    has_options: bool,
-};
+pub const Method = model_plan.Method;
 
 pub const Constructor = model_plan.Constructor;
 
@@ -389,9 +108,33 @@ pub const Operator = model_plan.Operator;
 
 pub const TypeUse = model_plan.TypeUse;
 
-const declaration = @import("../model/decl.zig");
-const defaults = @import("../model/defaults.zig");
-const lowered = @import("../model/lowered.zig");
+pub const PackedArraySpec = struct {
+    name: []const u8,
+    element: []const u8,
+};
+
+pub const packed_array_specs = [_]PackedArraySpec{
+    .{ .name = "PackedByteArray", .element = "u8" },
+    .{ .name = "PackedInt32Array", .element = "i32" },
+    .{ .name = "PackedInt64Array", .element = "i64" },
+    .{ .name = "PackedFloat32Array", .element = "f32" },
+    .{ .name = "PackedFloat64Array", .element = "f64" },
+    .{ .name = "PackedStringArray", .element = "builtins.String" },
+    .{ .name = "PackedVector2Array", .element = "builtins.Vector2" },
+    .{ .name = "PackedVector3Array", .element = "builtins.Vector3" },
+    .{ .name = "PackedVector4Array", .element = "builtins.Vector4" },
+    .{ .name = "PackedColorArray", .element = "builtins.Color" },
+};
+
+pub fn packedArraySpec(name: []const u8) ?PackedArraySpec {
+    for (packed_array_specs) |spec| {
+        if (std.mem.eql(u8, spec.name, name)) return spec;
+    }
+    return null;
+}
+
+pub const packed_array_accessors = [_][]const u8{ "index", "indexConst", "asSlice", "asSliceConst" };
+
+const std = @import("std");
+
 const model_plan = @import("../model/plan.zig");
-const type_pool = @import("../model/types/pool.zig");
-const TypePool = type_pool.TypePool;

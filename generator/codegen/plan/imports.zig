@@ -87,62 +87,6 @@ fn isOverridden(
     return templates.find(.{ .artifact = artifact, .method = generated_name }) != null;
 }
 
-pub const ClassImportBuilder = struct {
-    arena: Allocator,
-    types: *const TypePool,
-    names: std.ArrayList([]const u8) = .empty,
-    /// Insertion order is the emitted order; the set only answers membership.
-    seen: std.hash_map.String(void) = .empty,
-    native: bool = false,
-    enums: bool = false,
-    signal: bool = false,
-    construct: bool = false,
-    ownership: bool = false,
-    variant_args: bool = false,
-
-    fn accountTypeUse(self: *ClassImportBuilder, type_use: TypeUse) !void {
-        const resolved = self.types.resolved(type_use.type_id);
-        self.native = self.native or resolved.import_native;
-        self.enums = self.enums or resolved.import_enums;
-        if (resolved.import_class) |name| try self.accountName(name);
-    }
-
-    fn accountName(self: *ClassImportBuilder, name: []const u8) !void {
-        const entry = try self.seen.getOrPut(self.arena, name);
-        if (entry.found_existing) return;
-        try self.names.append(self.arena, name);
-    }
-
-    pub fn finish(
-        self: *ClassImportBuilder,
-        resolver: *const TypeResolver,
-        api_type: ?[]const u8,
-        owner: []const u8,
-    ) !ClassImports {
-        const entries = try self.arena.alloc(ClassImport, self.names.items.len);
-        for (self.names.items, 0..) |name, index| {
-            const path = try resolver.classImportPath(self.arena, api_type, name) orelse {
-                plan_verify.report("class {s}: import `{s}` is not a declared class", .{ owner, name });
-                return error.MissingImportClass;
-            };
-            entries[index] = .{
-                .name = name,
-                .zig_name = resolver.zigClassName(name),
-                .path = path,
-            };
-        }
-        return .{
-            .entries = entries,
-            .native = self.native,
-            .enums = self.enums,
-            .signal = self.signal,
-            .construct = self.construct,
-            .ownership = self.ownership,
-            .variant_args = self.variant_args,
-        };
-    }
-};
-
 pub fn accountClassImports(
     builder: *ClassImportBuilder,
     classes: []const Class,
@@ -230,20 +174,13 @@ fn accountClassMethodImports(
     try builder.accountTypeUse(method.returns.type_use);
 }
 
-pub fn containsName(names_list: []const []const u8, name: []const u8) bool {
-    for (names_list) |existing| {
-        if (std.mem.eql(u8, existing, name)) return true;
-    }
-    return false;
-}
-
 test "virtual vararg methods do not import variant_args" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    var types: TypePool = .init(arena);
+    var pool: TypePool = .init(arena);
 
-    const void_id = try types.intern(.{ .ref = .void, .zig = "void" });
+    const void_id = try pool.intern(.{ .ref = .void, .zig = "void" });
     const templates: template_mod.Set = .{};
 
     const cases = [_]struct { is_virtual: bool, expected_variant_args: bool }{
@@ -264,7 +201,7 @@ test "virtual vararg methods do not import variant_args" {
         class.name = "Node";
         class.methods = &.{method};
 
-        var builder: ClassImportBuilder = .{ .arena = arena, .types = &types };
+        var builder: ClassImportBuilder = .{ .arena = arena, .pool = &pool };
         try accountClassImports(&builder, &.{}, class, .{ .templates = &templates });
         try std.testing.expectEqual(case.expected_variant_args, builder.variant_args);
     }
@@ -272,21 +209,15 @@ test "virtual vararg methods do not import variant_args" {
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const Io = std.Io;
 
-const model = @import("../../model/Api.zig");
-const abi = @import("../../model/abi.zig");
-const class_path = @import("../../model/class_path.zig");
 const names = @import("../../model/names.zig");
-const plan_verify = @import("../../model/verify/plan.zig");
 const type_resolver = @import("../../model/types/resolver.zig");
-const TypeResolver = type_resolver.TypeResolver;
 const TypePool = @import("../../model/types/pool.zig").TypePool;
 const custom_code = @import("../custom.zig");
 const template_mod = @import("../templates.zig");
 const Builtin = @import("../plan.zig").Builtin;
-const ClassImports = @import("../plan.zig").ClassImports;
-const ClassImport = @import("../plan.zig").ClassImport;
+pub const ClassImportBuilder = @import("../plan.zig").ClassImportBuilder;
+pub const containsName = @import("../plan.zig").containsName;
 const Class = @import("../plan.zig").Class;
 const ClassMethod = @import("../plan.zig").ClassMethod;
 const Imports = @import("../plan.zig").Imports;

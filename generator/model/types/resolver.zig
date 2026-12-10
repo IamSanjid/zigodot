@@ -39,6 +39,24 @@ pub const ResolveKeyContext = struct {
 
 pub const ResolvedType = resolved_type.ResolvedType;
 
+/// Module roots this resolver uses when it spells a declaration. One value
+/// describes a backend's import namespace, so a spelling family is
+/// configuration instead of a per-family special case. Only the roots the
+/// resolver actually writes live here; relative depth stays in `Scope`, and
+/// the presets differ only in `interface`.
+pub const TypeNames = struct {
+    builtins: []const u8 = "builtins",
+    enums: []const u8 = "enums",
+    native: []const u8 = "native",
+    interface: []const u8 = "interface",
+
+    /// Bindgen output imports `interface.zig` relatively in the files that use it.
+    pub const bindgen: TypeNames = .{};
+
+    /// Codegen output reaches the interface through the bindings module.
+    pub const codegen: TypeNames = .{ .interface = "bindings.interface" };
+};
+
 pub const Info = struct {
     class: *const ExtensionApiJson.Class,
     base: ?usize = null,
@@ -495,10 +513,7 @@ pub const TypeResolver = struct {
     }
 
     fn zigClassPath(self: *const TypeResolver, info: *const Info) ![]const u8 {
-        if (info.class.api_type) |api_type| {
-            return std.fmt.allocPrint(self.arena, "{s}.{s}.{s}", .{ self.names.classes, api_type, info.class.name });
-        }
-        return std.fmt.allocPrint(self.arena, "{s}.{s}", .{ self.names.classes, info.class.name });
+        return class_path.bindingName(self.arena, info.class);
     }
 
     fn classPointer(self: *const TypeResolver, scope: Scope, info: *const Info, context: TypePosition) !ResolvedType {
@@ -514,11 +529,11 @@ pub const TypeResolver = struct {
             return .{ .ref = ref, .zig = zig, .import_class = info.class.name };
         }
 
-        const class_path = try self.zigClassPath(info);
+        const binding_name = try self.zigClassPath(info);
         const zig = if (context == .return_value)
-            try std.fmt.allocPrint(self.arena, "?*{s}", .{class_path})
+            try std.fmt.allocPrint(self.arena, "?*{s}", .{binding_name})
         else
-            try std.fmt.allocPrint(self.arena, "*{s}", .{class_path});
+            try std.fmt.allocPrint(self.arena, "*{s}", .{binding_name});
         return .{ .ref = ref, .zig = zig, .use_classes = true };
     }
 
@@ -539,10 +554,10 @@ pub const TypeResolver = struct {
             };
         }
 
-        const class_path = try self.zigClassPath(info);
+        const binding_name = try self.zigClassPath(info);
         return .{
             .ref = ref,
-            .zig = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ class_path, zig_enum_name }),
+            .zig = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ binding_name, zig_enum_name }),
             .use_classes = true,
         };
     }
@@ -1180,6 +1195,12 @@ test "inheritance cycles fail instead of spinning" {
     );
 }
 
+test "presets differ only in where the interface lives" {
+    try std.testing.expectEqualStrings("interface", TypeNames.bindgen.interface);
+    try std.testing.expectEqualStrings("bindings.interface", TypeNames.codegen.interface);
+    try std.testing.expectEqualStrings(TypeNames.bindgen.builtins, TypeNames.codegen.builtins);
+}
+
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -1187,11 +1208,9 @@ const Io = std.Io;
 const diagnostics = @import("../../diagnostics.zig");
 const ExtensionApiJson = @import("../../input/ExtensionApiJson.zig");
 const InterfaceJson = @import("../../input/InterfaceJson.zig");
+const class_path = @import("../class_path.zig");
 const interface_types = @import("../interface_types.zig");
 const names = @import("../names.zig");
-const type_names = @import("../type_names.zig");
 const resolved_type = @import("resolved.zig");
 const type_ref = @import("ref.zig");
 const type_rules = @import("rules.zig");
-
-const TypeNames = type_names.TypeNames;

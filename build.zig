@@ -68,6 +68,11 @@ pub fn build(b: *std.Build) !void {
         "godot_bin",
         "Godot executable used by the test-godot-live* steps; searches PATH when omitted.",
     );
+    const test_filter = b.option(
+        []const u8,
+        "test-filter",
+        "Only run generator tests matching this filter with test-gen.",
+    );
     const template_name = b.option([]const u8, "name", "Template out project name");
     const template_level = b.option(template.Level, "level", "Template out project level") orelse .default;
     const template_outdir = b.option([]const u8, "outdir", "Template out dir, required when running template!");
@@ -127,9 +132,12 @@ pub fn build(b: *std.Build) !void {
     const codegen_step = b.step("codegen", "Generate the automatic-dispatch codegen layer");
     codegen_step.dependOn(&run_codegen.step);
 
-    const test_gen_run = generator.buildAndRunTests(b, .{ .naming = naming });
+    const test_gen = generator.buildTestsAndRun(b, .{
+        .naming = naming,
+        .test_filter = test_filter,
+    });
     const test_gen_step = b.step("test-gen", "Run all generator unit tests");
-    test_gen_step.dependOn(&test_gen_run.step);
+    test_gen_step.dependOn(&test_gen.run.step);
 
     // The generated trees are gitignored build output, so drift from the plan
     // is checked right after generation: the filtered test is skipped on a tree
@@ -147,20 +155,6 @@ pub fn build(b: *std.Build) !void {
     gen_step.dependOn(&run_bindgen.step);
     gen_step.dependOn(&run_codegen.step);
     gen_step.dependOn(&generated_tree_check.step);
-
-    // Benchmark harness: runs generation into cache-owned output roots,
-    // reports medians and deterministic output budgets, then deletes the
-    // generated trees (only the baseline file survives; `-- --keep` retains
-    // them for inspection). Deliberately not reachable from `gen` or `test`.
-    const gen_bench = generator.buildBenchmarkAndRun(b, .{
-        .api = api_opts,
-        .generator = generator_executable,
-        .interface_json = gdext_interface_json,
-        .interface_import = gdext_interface_import,
-        .cache_root = b.graph.path(.local_cache, ""),
-    });
-    const gen_bench_step = b.step("gen-bench", "Run the generation benchmark harness");
-    gen_bench_step.dependOn(&gen_bench.step);
 
     const build_options = b.addOptions();
     build_options.addOption(InitializationLevel, "minimum_initialization_level", minimum_initialization_level);

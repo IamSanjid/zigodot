@@ -1,3 +1,14 @@
+pub fn writeClassImportsTail(writer: *Io.Writer, planned: *const Class) !void {
+    if (!std.mem.eql(u8, planned.zig_class_name, planned.name)) {
+        try writer.print("const {s} = {s};\n", .{ planned.zig_class_name, planned.name });
+    }
+
+    for (planned.imports.entries) |entry| {
+        if (std.mem.eql(u8, entry.name, planned.name)) continue;
+        try writer.print("const {s} = @import(\"{s}\").{s};\n", .{ entry.zig_name, entry.path, entry.name });
+    }
+}
+
 pub fn contains(list: []const []const u8, name: []const u8) bool {
     return nameInList(list, name);
 }
@@ -16,3 +27,7 @@ test "contains checks arbitrary name lists" {
 }
 
 const std = @import("std");
+const Io = std.Io;
+
+const plan_model = @import("../model/plan.zig");
+const Class = plan_model.Class;

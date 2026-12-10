@@ -102,7 +102,7 @@ test "inherited reference lines follow the docs-hover policy" {
         .interface_json = "interface.json",
         .output_dir = try std.fs.path.join(arena, &.{ tmp_root, "bindgen" }),
     };
-    const codegen_templates_set = try codegen_templates.load(arena, io);
+    const codegen_templates_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     const codegen_opts: codegen_options = .{
         .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
         .output_dir = try std.fs.path.join(arena, &.{ tmp_root, "codegen" }),

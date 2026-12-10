@@ -32,8 +32,8 @@ fn validateBuiltin(
     templates: *const template_mod.Set,
     options: Options,
 ) !void {
-    const relative_path = try std.fmt.allocPrint(arena, "builtins/{s}.zig", .{builtin.file_name});
-    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, relative_path, options.custom_cache)) orelse custom_code.Sections{};
+    const relative_path = try class_path.customBuiltinPath(arena, builtin.file_name);
+    const sections = (try custom_code.read(arena, io, options.custom_root, relative_path, options.custom_cache)) orelse custom_code.Sections{};
 
     const active = try templates.*.filtered(arena, .builtin, builtin.name, &.{});
     var template_names: std.ArrayList([]const u8) = .empty;
@@ -74,7 +74,7 @@ fn validateClass(
     templates: *const template_mod.Set,
     options: Options,
 ) !void {
-    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, class.custom_path, options.custom_cache)) orelse custom_code.Sections{};
+    const sections = (try custom_code.read(arena, io, options.custom_root, class.custom_path, options.custom_cache)) orelse custom_code.Sections{};
 
     for (sections.replacements) |section| {
         if (classReplacementUsed(class, section.name)) continue;
@@ -85,7 +85,7 @@ fn validateClass(
             "Unknown custom class replacement `{s}` in {s}",
             .{ section.name, class.name },
         );
-        return error.UnknownCustomReplacement;
+        return error.UnknownCustomReplace;
     }
 
     const active = try templates.*.filtered(arena, .class, class.name, class.template_ancestry);
@@ -144,6 +144,7 @@ const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
 const imports_mod = @import("../emit/imports.zig");
+const class_path = @import("../model/class_path.zig");
 const names = @import("../model/names.zig");
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");

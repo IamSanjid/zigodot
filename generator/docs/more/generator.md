@@ -37,19 +37,18 @@ generator/
     api_version.zig
     build_configuration.zig
     builtin_catalog.zig
-    builtin_member.zig
-    builtin_names.zig
     c_type.zig           # shared C type-name subset
-    class_path.zig       # generated class file/qualified paths
+    class_path.zig       # generated output-path vocabulary (classes, aggregators, utility, builtins)
     decl.zig             # declaration categories and emission order
     defaults.zig
     interface_types.zig  # gdextension_interface.json declaration lookup
-    lowered.zig          # shared lowered declaration form
+    lowered.zig          # shared lowered declaration form (records)
+    lowering.zig         # schema -> lowered form pipeline (lower, countNativeMembers)
     names.zig
-    type_names.zig       # module roots per backend
     types/               # the Godot type model (see generator-types.md)
       coverage.zig
       pool.zig
+      project.zig        # projected type uses (ProjectedTypeUse, project*TypeUse)
       ref.zig
       resolver.zig
       rules.zig
@@ -113,7 +112,7 @@ generator/
     codegen_plan_verify.zig
     inherited_property_payload.zig
     inherited_reference_lines.zig
-    layers.zig           # layer boundaries and source-scan assertions
+    layers.zig           # renderer content bans
     lowered_cross_backend.zig
     shared_naming.zig
     version_policy.zig
@@ -125,7 +124,7 @@ generator/
 ```text
 input JSON
   -> model.Api          # validated header, builtin catalog, TypeResolver
-  -> model/lowered.zig  # one shared lowered declaration form per run
+  -> model/lowering.zig # one shared lowered declaration form per run (model/lowered.zig)
   -> verify/lowered.zig # structural checks against the semantic table
   -> backend plan       # projection resolves spellings/imports, then verifies
   -> artifact set       # sealed output paths derived before rendering
@@ -137,8 +136,9 @@ input JSON
 
 `model.Api.init` validates the schema header, reports type coverage, and builds
 the shared `TypeResolver`. Each backend builds one plan per run, and
-`plan/build.zig` lowers the schema once: `lowered.lower` produces closed
-declaration facts and interns every resolved type in the run's
+`plan/build.zig` lowers the schema once: `lowering.lower` (in
+`model/lowering.zig`) produces closed declaration facts in the shared form
+(`model/lowered.zig`) and interns every resolved type in the run's
 `semantic_types.SemanticTypes` table.
 `verify/lowered.verify` checks that form against the semantic table; it takes no
 schema and imports neither schema nor resolver, so it cannot repeat the
@@ -231,7 +231,12 @@ reference line per inherited declaration.
 ## Build integration
 
 `build/generator.zig` owns `buildGenerator`, `runBindgen`, `runCodegen`,
-`buildAndRunTests`, `buildAndRunGeneratedTreeCheck`, and `benchmarkGenerator`.
+`buildTestsAndRun` and `buildAndRunGeneratedTreeCheck`.
+The import-graph layer check is a local maintainer tool, not a build step:
+from the repository root, run `zig run .notes/layer-check/layer_check.zig`
+manually. It walks `generator/` at runtime (untracked by the build graph, so
+a test could pass from cache after an untracked edit); its matrix lives in
+`.notes/layer-check/layers_scan.zig`.
 The run helpers return their starting `*std.Build.Step.Run` and do not take or
 mutate top-level steps. The requestable `codegen` step runs codegen only; the
 test steps depend on both runs because they compile both generated trees.
@@ -282,27 +287,8 @@ renames must stay on one filesystem.
 
 ### Benchmark
 
-`benchmarkGenerator` builds `build/tools/generator_benchmark.zig` behind
-`zig build gen-bench`. The harness holds
-`<cache-root>/generator/benchmark.lock` for its whole run (a second invocation
-fails fast), clears its cache-owned work root, runs bindgen and codegen for each
-iteration (3 by default) into `<cache-root>/generator/benchmark/run-N/`, and
-reports per-backend and total wall time (median, min, max) plus deterministic
-file, byte, newline, and tree SHA-256 budgets. Runs must agree on the full
-digest, not just the counts, and a mismatch names the first differing file. The
-baseline at `<cache-root>/generator/benchmark-baseline.txt` is compared or
-written under the same lock; its fingerprint covers the API options, the run
-mode, and the generator optimization mode.
-
-By default every iteration gets a fresh output root (cold). `-- --warm` reuses
-one root so the re-run path a normal `zig build gen` takes is measured too:
-previous manifest read, previous tree moved aside, stale owned files deleted.
-The baseline records the mode, so cold and warm budgets never compare. The work
-tree is removed after every run, successful or not; `-- --keep` retains it,
-`-- --update-baseline` accepts a budget change, and `-- --iterations=N` changes
-the loop. Timing is advisory. The generator also takes an opt-in `--benchmark`
-flag that prints a per-phase table and the arena high-water mark; a normal run
-does neither.
+The generator takes an opt-in `--benchmark` flag that prints a per-phase table
+and the arena high-water mark; a normal run does neither.
 
 The executable and `translate-c` are built for the host; the translated header
 module is built for the requested target, and bindgen output imports that
@@ -316,14 +302,12 @@ zig build gen
 zig build bindgen
 zig build codegen
 zig build test-gen
-zig build gen-bench
 ```
 
 `gen` runs bindgen and codegen concurrently, the example class-namespace scan,
 and the generated-tree check; `bindgen` and `codegen` remain requestable on
-their own, and `codegen` does not run bindgen. `test-gen` runs the generator unit tests from
-`generator/tests.zig`. `gen-bench` runs the opt-in harness and is not
-a dependency of `gen` or `test`. Default outputs are `src/godot/bindings` for
+their own, and `codegen` does not run bindgen. `test-gen` runs the generator
+unit tests from `generator/tests.zig`. Default outputs are `src/godot/bindings` for
 bindgen and `src/godot` for codegen.
 
 ## Shared naming

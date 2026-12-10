@@ -1,3 +1,7 @@
+pub const renderBuiltin = builtin_gen.render;
+
+pub const renderClass = class_gen.render;
+
 pub fn render(
     arena: Allocator,
     io: Io,
@@ -5,24 +9,17 @@ pub fn render(
     options: Options,
     templates: *const template_mod.Set,
 ) !void {
-    const hooks = .{
-        .prepare = prepare,
-        .render_builtin = builtin_gen.render,
-        .render_class = class_gen.render,
-        .finish = finish,
-        .render_category = renderCategory,
-    };
-    try emit_dispatch.render(*const plan.Plan, Options, @TypeOf(hooks), arena, io, planned, options, templates, hooks);
+    try emit_dispatch.render(@This(), Options, arena, io, planned, options, templates);
 }
 
-fn prepare(arena: Allocator, io: Io, options: Options) !emit_dispatch.Dirs {
+pub fn prepare(arena: Allocator, io: Io, options: Options) !emit_dispatch.Dirs {
     return .{
-        .builtins = try builtin_gen.prepare(arena, io, options),
+        .builtins = try builtin_gen.prepare(io, try output.spec.builtinDir(arena, options.output_dir)),
         .classes = try class_gen.prepare(arena, io, options),
     };
 }
 
-fn finish(
+pub fn finish(
     arena: Allocator,
     io: Io,
     planned: *const plan.Plan,
@@ -33,7 +30,7 @@ fn finish(
     try class_gen.finish(arena, io, options, planned.classes);
 }
 
-fn renderCategory(
+pub fn renderCategory(
     arena: Allocator,
     io: Io,
     planned: *const plan.Plan,
@@ -58,6 +55,7 @@ const builtin_gen = @import("builtin.zig");
 const class_gen = @import("class.zig");
 const global_gen = @import("global.zig");
 const native_gen = @import("native.zig");
+const output = @import("output.zig");
 const plan = @import("plan.zig");
 const singleton_gen = @import("singleton.zig");
 const template_mod = @import("templates.zig");

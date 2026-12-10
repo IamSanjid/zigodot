@@ -31,7 +31,7 @@ pub fn build(
     const procs = try arena.alloc(Proc, functions.len);
     for (functions, 0..) |function, index| procs[index] = try planProc(arena, registry, function);
 
-    const custom = (try custom_code.readForOutput(arena, io, options.custom_root, "interface.zig", options.custom_cache)) orelse overlay.Sections{};
+    const custom = (try custom_code.read(arena, io, options.custom_root, "interface.zig", options.custom_cache)) orelse overlay.Sections{};
 
     return .{
         .registry = registry,
@@ -603,7 +603,7 @@ fn verifyOverlay(
 ) !void {
     try expectCopyright(plan.copyright, interface_json._copyright);
 
-    const loaded = (try custom_code.readForOutput(arena, io, custom_root, "interface.zig", null)) orelse overlay.Sections{};
+    const loaded = (try custom_code.read(arena, io, custom_root, "interface.zig", null)) orelse overlay.Sections{};
     try expectSameSections(plan.custom, loaded);
 }
 

@@ -1,10 +1,16 @@
 fn reportErr(comptime fmt: []const u8, args: anytype) void {
-    if (builtin.is_test) return;
+    if (builtin.is_test) {
+        std.debug.print(fmt ++ "\n", args);
+        return;
+    }
     std.log.err(fmt, args);
 }
 
 fn reportWarn(comptime fmt: []const u8, args: anytype) void {
-    if (builtin.is_test) return;
+    if (builtin.is_test) {
+        std.debug.print(fmt ++ "\n", args);
+        return;
+    }
     std.log.warn(fmt, args);
 }
 

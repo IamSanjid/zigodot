@@ -14,7 +14,6 @@ test {
     _ = @import("emit/aggregator.zig");
     _ = @import("emit/defaults.zig");
     _ = @import("emit/docs.zig");
-    _ = @import("emit/guards.zig");
     _ = @import("emit/imports.zig");
     _ = @import("emit/name_cache.zig");
     _ = @import("emit/stream.zig");
@@ -37,16 +36,16 @@ test {
     _ = @import("model/defaults.zig");
     _ = @import("model/interface_types.zig");
     _ = @import("model/lowered.zig");
+    _ = @import("model/lowering.zig");
     _ = @import("model/names.zig");
     _ = @import("model/primitive.zig");
     _ = @import("model/types/rules.zig");
     _ = @import("model/types/ref.zig");
     _ = @import("model/types/semantic.zig");
-    _ = @import("model/builtin_names.zig");
     _ = @import("model/builtin_catalog.zig");
-    _ = @import("model/builtin_member.zig");
     _ = @import("model/types/resolver.zig");
     _ = @import("model/types/pool.zig");
+    _ = @import("model/types/project.zig");
     _ = @import("model/types/coverage.zig");
     _ = @import("model/verify/plan.zig");
     _ = @import("model/verify/exposure.zig");

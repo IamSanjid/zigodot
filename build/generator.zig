@@ -24,6 +24,12 @@ pub const RunCodegenOptions = struct {
 
 pub const BuildTestOptions = struct {
     naming: *std.Build.Module,
+    test_filter: ?[]const u8 = null,
+};
+
+pub const BuiltTests = struct {
+    compile: *std.Build.Step.Compile,
+    run: *std.Build.Step.Run,
 };
 
 pub const GeneratedTreeCheckOptions = struct {
@@ -34,20 +40,6 @@ pub const GeneratedTreeCheckOptions = struct {
     builtin_build_conf: BuildConfiguration,
     member_initialization: MemberInitialization,
     strip_deprecation: bool,
-};
-
-pub const BenchmarkGeneratorOptions = struct {
-    api: ApiOptions,
-    generator: *std.Build.Step.Compile,
-    interface_json: []const u8,
-    /// Import names the real generation runs use; the harness must forward them
-    /// or it would measure a different output shape.
-    interface_import: []const u8 = "godot_interface",
-    bindings_module: []const u8 = "bindings",
-    /// Generator state root; the harness keeps its work roots and baseline under
-    /// `<cache-root>/generator/benchmark/`.
-    cache_root: std.Build.LazyPath,
-    iterations: usize = 3,
 };
 
 /// Name of the output-ownership check test. `build.zig` runs it after codegen so
@@ -100,12 +92,16 @@ pub fn runCodegen(b: *std.Build, opt: RunCodegenOptions) *std.Build.Step.Run {
     return run;
 }
 
-pub fn buildAndRunTests(
+/// The test cwd is the project root, like the generation runs, so
+/// cwd-relative fixtures resolve regardless of where `zig build` was invoked.
+pub fn buildTestsAndRun(
     b: *std.Build,
     opt: BuildTestOptions,
-) *std.Build.Step.Run {
-    const run = b.addRunArtifact(buildTests(b, opt));
-    return run;
+) BuiltTests {
+    const compile = buildTests(b, opt);
+    const run = b.addRunArtifact(compile);
+    run.setCwd(b.path("."));
+    return .{ .compile = compile, .run = run };
 }
 
 /// Post-generation check step: runs only the manifest-vs-plan-and-tree check.
@@ -149,6 +145,11 @@ pub fn buildAndRunGeneratedTreeCheck(
 }
 
 fn buildTests(b: *std.Build, opt: BuildTestOptions) *std.Build.Step.Compile {
+    const filters: []const []const u8 = if (opt.test_filter) |filter| blk: {
+        const allocated = b.allocator.alloc([]const u8, 1) catch @panic("OOM");
+        allocated[0] = filter;
+        break :blk allocated;
+    } else &.{};
     return b.addTest(.{
         .root_module = b.createModule(.{
             .optimize = .debug,
@@ -158,6 +159,7 @@ fn buildTests(b: *std.Build, opt: BuildTestOptions) *std.Build.Step.Compile {
                 .{ .name = "naming", .module = opt.naming },
             },
         }),
+        .filters = filters,
     });
 }
 
@@ -175,49 +177,6 @@ pub fn buildGenerator(b: *std.Build, naming: *std.Build.Module) *std.Build.Step.
             },
         }),
     });
-}
-
-/// Builds and runs the generation benchmark harness. The harness owns the
-/// multi-run loop, the output scan, and cleanup: it removes its generated work
-/// tree after the run and keeps only the baseline file under the cache. The
-/// build only supplies the generator binary, the inputs, the state root, and
-/// the step name. Nothing here feeds `zig build gen` or the normal test steps,
-/// so the harness adds no cost unless the step is requested.
-pub fn buildBenchmarkAndRun(b: *std.Build, opt: BenchmarkGeneratorOptions) *std.Build.Step.Run {
-    const tool = b.addExecutable(.{
-        .name = "generator-benchmark",
-        .root_module = b.createModule(.{
-            .optimize = .debug,
-            .target = b.graph.host,
-            .root_source_file = b.path("build/tools/generator_benchmark.zig"),
-        }),
-    });
-
-    const run = b.addRunArtifact(tool);
-    run.stdio = .inherit;
-    run.addArg(b.fmt("--iterations={d}", .{opt.iterations}));
-    run.addArg("--generator");
-    run.addFileArg(opt.generator.getEmittedBin());
-    run.addArg(b.fmt("--interface-json={s}", .{opt.interface_json}));
-    run.addArg(b.fmt("--interface-import={s}", .{opt.interface_import}));
-    run.addArg(b.fmt("--bindings-module={s}", .{opt.bindings_module}));
-    run.addArg(b.fmt("--extension-api-json={s}", .{opt.api.extension_api_json}));
-    run.addArg(b.fmt("--builtin-build-conf={s}", .{@tagName(opt.api.builtin_build_conf)}));
-    run.addArg(b.fmt("--member-initialization={s}", .{@tagName(opt.api.member_initialization)}));
-    run.addArg(b.fmt("--strip-deprecation={}", .{opt.api.strip_deprecation}));
-    // One fingerprint per option identity: deterministic budgets and wall
-    // times are only comparable across runs with the same generated-output
-    // shape and the same generator optimization mode.
-    run.addArg(b.fmt("--fingerprint={s}/{s}/strip={}/opt={s}", .{
-        @tagName(opt.api.builtin_build_conf),
-        @tagName(opt.api.member_initialization),
-        opt.api.strip_deprecation,
-        @tagName(opt.generator.root_module.optimize orelse .debug),
-    }));
-    run.addDirectoryArg2(opt.cache_root, .{ .prefix = "--cache-root=", .make_absolute = true });
-    run.setCwd(b.path("."));
-    run.addPassthruArgs();
-    return run;
 }
 
 const std = @import("std");

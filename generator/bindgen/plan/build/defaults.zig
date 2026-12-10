@@ -10,12 +10,36 @@ pub fn buildDefault(argument_type: []const u8, default_value: ?[]const u8) ?Defa
     };
 }
 
+pub fn classArgumentDefault(
+    arena: Allocator,
+    pool: *const TypePool,
+    real_name: []const u8,
+    argument: lowered.ClassMethodArgument,
+    type_use: TypeUse,
+) !?Default {
+    var default = buildDefault(argument.type, argument.default_value);
+    if (default) |*planned| {
+        if (planned.inline_default) {
+            planned.inline_zig = try renderInlineDefault(
+                arena,
+                .class_file,
+                pool,
+                argument.type,
+                planned.*,
+                type_use,
+                .of(.class, real_name),
+            );
+        }
+    }
+    return default;
+}
+
 pub const DefaultFileKind = enum { class_file, builtin_file };
 
 pub fn renderInlineDefault(
     arena: Allocator,
     comptime context: DefaultFileKind,
-    types: *const TypePool,
+    pool: *const TypePool,
     raw_type: []const u8,
     default: Default,
     type_use: TypeUse,
@@ -23,8 +47,8 @@ pub fn renderInlineDefault(
 ) ![]const u8 {
     var buffer: std.Io.Writer.Allocating = .init(arena);
     const rendered = switch (context) {
-        .class_file => try default_emit.writeClassDefault(&buffer.writer, types, default, type_use),
-        .builtin_file => try default_emit.writeBuiltinDefault(&buffer.writer, types, default, type_use),
+        .class_file => try default_emit.writeClassDefault(&buffer.writer, pool, default, type_use),
+        .builtin_file => try default_emit.writeBuiltinDefault(&buffer.writer, pool, default, type_use),
     };
     if (!rendered) {
         diag.reportWith(
@@ -43,67 +67,25 @@ pub fn renderInlineDefault(
     return try arena.dupe(u8, buffer.written());
 }
 
-pub fn resolveTypeUse(
-    types: *TypePool,
-    resolver: *type_resolver.TypeResolver,
-    real_name: []const u8,
-    raw: []const u8,
-    position: type_resolver.TypePosition,
-    semantic_id: SemanticTypeId,
-    meta: ?[]const u8,
-    scope: type_resolver.Scope,
-) !TypeUse {
-    const projected = try lowered.projectClassTypeUse(types, resolver, scope, raw, position, semantic_id);
-    return .{
-        .type_id = projected.type_id,
-        .semantic_id = projected.semantic_id,
-        .scalar = abi.scalar(raw, meta, real_name),
-        .is_enum = projected.is_enum,
-        .is_bitfield = projected.is_bitfield,
-        .bitfield_bits = projected.bitfield_bits,
-    };
-}
-
-pub fn resolveResultTypeUse(
-    types: *TypePool,
-    resolver: *type_resolver.TypeResolver,
-    real_name: []const u8,
-    raw: []const u8,
-    semantic_id: SemanticTypeId,
-    meta: ?[]const u8,
-    scope: type_resolver.Scope,
-) !TypeUse {
-    var type_use = try resolveTypeUse(types, resolver, real_name, raw, .return_value, semantic_id, meta, scope);
-    type_use.result_init = classifyResultInit(types.resolved(type_use.type_id));
-    return type_use;
-}
-
 pub fn projectSignatureTypeUse(
-    types: *TypePool,
-    resolver: *type_resolver.TypeResolver,
+    pool: *TypePool,
+    resolver: *TypeResolver,
     real_name: []const u8,
     use: lowered.BuiltinTypeUse,
     meta: ?[]const u8,
 ) !TypeUse {
-    const projected = try lowered.projectBuiltinTypeUse(types, resolver, .builtin_file, use);
-    return .{
-        .type_id = projected.type_id,
-        .semantic_id = projected.semantic_id,
-        .scalar = abi.scalar(use.raw, meta, real_name),
-        .is_enum = projected.is_enum,
-        .is_bitfield = projected.is_bitfield,
-        .bitfield_bits = projected.bitfield_bits,
-    };
+    const projected = try project.projectBuiltinTypeUse(pool, resolver, .builtin_file, use);
+    return plan_build.typeUseFromProjected(projected, abi.scalar(use.raw, meta, real_name));
 }
 
 pub fn projectResultTypeUse(
-    types: *TypePool,
-    resolver: *type_resolver.TypeResolver,
+    pool: *TypePool,
+    resolver: *TypeResolver,
     real_name: []const u8,
     use: lowered.BuiltinTypeUse,
 ) !TypeUse {
-    var type_use = try projectSignatureTypeUse(types, resolver, real_name, use, null);
-    type_use.result_init = classifyResultInit(types.resolved(type_use.type_id));
+    var type_use = try projectSignatureTypeUse(pool, resolver, real_name, use, null);
+    type_use.result_init = classifyResultInit(pool.resolved(type_use.type_id));
     return type_use;
 }
 
@@ -119,95 +101,23 @@ pub fn buildBuiltinDefault(argument: lowered.BuiltinArgument) ?Default {
     };
 }
 
-pub fn projectUtilityTypeUse(
-    types: *TypePool,
-    resolver: *type_resolver.TypeResolver,
-    shared: lowered.TypeUse,
-) !TypeUse {
-    const projected = try lowered.projectUtilityTypeUse(types, resolver, shared);
-    return .{
-        .type_id = projected.type_id,
-        .semantic_id = projected.semantic_id,
-        .scalar = projected.scalar,
-        .is_enum = projected.is_enum,
-        .is_bitfield = projected.is_bitfield,
-        .bitfield_bits = projected.bitfield_bits,
-    };
-}
-
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const Io = std.Io;
 
 const diag = @import("../../../diagnostics.zig");
-const benchmark = @import("../../../benchmark.zig");
-const model = @import("../../../model/Api.zig");
-const Api = model.Api;
 const abi = @import("../../../model/abi.zig");
-const builtin_catalog = @import("../../../model/builtin_catalog.zig");
-const declaration = @import("../../../model/decl.zig");
 const defaults = @import("../../../model/defaults.zig");
-const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
-const lowered_verify = @import("../../../model/verify/lowered.zig");
-const names = @import("../../../model/names.zig");
-const plan_verify = @import("../../../model/verify/plan.zig");
-const semantic_types = @import("../../../model/types/semantic.zig");
-const SemanticTypeId = semantic_types.SemanticTypeId;
+const plan_build = @import("../../../model/plan_build.zig");
 const type_pool = @import("../../../model/types/pool.zig");
-const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;
-const type_ref = @import("../../../model/types/ref.zig");
+const project = @import("../../../model/types/project.zig");
 const type_resolver = @import("../../../model/types/resolver.zig");
-const Options = @import("../../Options.zig");
+const TypeResolver = type_resolver.TypeResolver;
 const default_emit = @import("../../default_emit.zig");
-const variant_support = @import("../../variant_support.zig");
 
-const shared_build = @import("../imports.zig");
-const ClassImportBuilder = shared_build.ClassImportBuilder;
-const accountClassImports = shared_build.accountClassImports;
-const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
-const containsName = shared_build.containsName;
 
 const plan_mod = @import("../../plan.zig");
-const Plan = plan_mod.Plan;
-const Declaration = plan_mod.Declaration;
-const Globals = plan_mod.Globals;
-const GlobalConstant = plan_mod.GlobalConstant;
-const GlobalEnum = plan_mod.GlobalEnum;
-const NativeStructure = plan_mod.NativeStructure;
-const NativeMember = plan_mod.NativeMember;
-const Singleton = plan_mod.Singleton;
-const UtilityFunction = plan_mod.UtilityFunction;
-const UtilityArgument = plan_mod.UtilityArgument;
-const Builtin = plan_mod.Builtin;
-const Imports = plan_mod.Imports;
-const Member = plan_mod.Member;
-const Argument = plan_mod.Argument;
 const Default = plan_mod.Default;
-const Method = plan_mod.Method;
-const Constructor = plan_mod.Constructor;
-const Operator = plan_mod.Operator;
 const TypeUse = plan_mod.TypeUse;
-const VarargReturn = plan_mod.VarargReturn;
-const ResultInit = plan_mod.ResultInit;
-const Class = plan_mod.Class;
-const ClassMethodExposure = plan_mod.ClassMethodExposure;
-const exposedMethod = plan_mod.exposedMethod;
-const ClassImports = plan_mod.ClassImports;
-const ClassImport = plan_mod.ClassImport;
-const ClassConstant = plan_mod.ClassConstant;
-const ClassProperty = plan_mod.ClassProperty;
-const ClassConstantExposure = plan_mod.ClassConstantExposure;
-const ClassPropertyExposure = plan_mod.ClassPropertyExposure;
-const ClassSignalExposure = plan_mod.ClassSignalExposure;
-const exposedSignal = plan_mod.exposedSignal;
-const ClassVirtualExposure = plan_mod.ClassVirtualExposure;
-const exposedVirtual = plan_mod.exposedVirtual;
-const ClassSignal = plan_mod.ClassSignal;
-const ClassSignalArgument = plan_mod.ClassSignalArgument;
-const ClassVirtual = plan_mod.ClassVirtual;
-const ClassMethod = plan_mod.ClassMethod;
-const ClassArgument = plan_mod.ClassArgument;
-const ClassReturn = plan_mod.ClassReturn;

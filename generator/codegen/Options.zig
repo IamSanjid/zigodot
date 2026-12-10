@@ -1,3 +1,5 @@
+pub const default_custom_root = custom_code.default_root;
+
 api: api_options.ApiOptions,
 output_dir: []const u8,
 
@@ -8,6 +10,8 @@ bindings_module: []const u8 = "bindings",
 interface_json: ?[]const u8 = null,
 
 cache_root: []const u8 = cache.default_root,
+
+custom_root: []const u8 = default_custom_root,
 
 /// Run-scoped custom-file cache; null reads the tree directly (tests that
 /// construct options without a run).
@@ -40,6 +44,12 @@ pub fn parseFromArgs(args: []const [:0]const u8) !CodegenOptions {
             &.{ "--cache-root", "--cache_root" },
             cache.default_root,
         ),
+        .custom_root = try cli.parseOptional(
+            []const u8,
+            args,
+            &.{ "--custom-root", "--custom_root" },
+            custom_code.default_root,
+        ),
     };
 }
 
@@ -48,6 +58,7 @@ pub fn format(self: CodegenOptions, writer: *Io.Writer) void {
     writer.print("  --extension-api-json={s}\n", .{self.api.extension_api_json}) catch {};
     writer.print("  --output-dir={s}\n", .{self.output_dir}) catch {};
     writer.print("  --cache-root={s}\n", .{self.cache_root}) catch {};
+    writer.print("  --custom-root={s}\n", .{self.custom_root}) catch {};
     writer.print("  --bindings-module={s}\n", .{self.bindings_module}) catch {};
     if (self.interface_json) |path| writer.print("  --interface-json={s}\n", .{path}) catch {};
     writer.print("  --builtin-build-conf={s}\n", .{@tagName(self.api.builtin_build_conf)}) catch {};
@@ -61,10 +72,12 @@ test "codegen options parse the canonical invocation" {
         "--out-dir=auto",
         "--bindings-module=bindings",
         "--cache-root=cache",
+        "--custom-root=custom",
     });
     try std.testing.expectEqualStrings("auto", options.output_dir);
     try std.testing.expectEqualStrings("bindings", options.bindings_module);
     try std.testing.expectEqualStrings("cache", options.cache_root);
+    try std.testing.expectEqualStrings("custom", options.custom_root);
 }
 
 test "codegen options default module names" {
@@ -74,6 +87,7 @@ test "codegen options default module names" {
     });
     try std.testing.expectEqualStrings("bindings", options.bindings_module);
     try std.testing.expectEqualStrings(cache.default_root, options.cache_root);
+    try std.testing.expectEqualStrings(custom_code.default_root, options.custom_root);
 }
 
 const std = @import("std");

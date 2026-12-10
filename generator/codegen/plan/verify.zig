@@ -34,7 +34,84 @@ fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !
 
     for (plan.builtins) |builtin| {
         diagnostics.beginDeclaration(.builtin, builtin.name);
-        diagnostics.check(builtin.name, "builtin", verifyBuiltinStructure(&plan.types, builtin));
+        diagnostics.check(builtin.name, "builtin name", shared_verify.verifyNonEmpty("builtin name", builtin.name));
+        diagnostics.check(builtin.name, "builtin self type", shared_verify.verifyNonEmpty("builtin self type", builtin.self_type));
+        if (builtin.layout) |members| {
+            for (members) |member| {
+                diagnostics.check(
+                    member.name,
+                    "builtin member name",
+                    shared_verify.verifyNonEmpty("builtin member name", member.name),
+                );
+                diagnostics.check(
+                    member.name,
+                    "builtin member type",
+                    shared_verify.verifyBuiltinMemberType(&plan.types, member),
+                );
+            }
+        }
+        for (builtin.methods) |method| {
+            diagnostics.check(
+                method.name,
+                "builtin method name",
+                shared_verify.verifyNonEmpty("builtin method name", method.name),
+            );
+            diagnostics.check(
+                method.name,
+                "argument type uses",
+                verifyStructureArguments(&plan.types, method.arguments, false),
+            );
+            for (method.arguments) |argument| {
+                if (argument.default) |default| {
+                    diagnostics.check(
+                        method.name,
+                        "inline default literal",
+                        shared_verify.verifyInlineDefaultLiteral(default.value, default.inline_default, default.inline_zig),
+                    );
+                }
+            }
+            diagnostics.check(
+                method.name,
+                "return type use",
+                shared_verify.verifyProjectedTypeUse(&plan.types, method.returns, true, false),
+            );
+            diagnostics.check(method.name, "options policy", verifyBuiltinOptionsPolicy(builtin.name, method));
+        }
+        for (builtin.constructors) |constructor| {
+            diagnostics.check(
+                builtin.name,
+                "constructor arguments",
+                verifyStructureArguments(&plan.types, constructor.arguments, false),
+            );
+            for (constructor.arguments) |argument| {
+                if (argument.default) |default| {
+                    diagnostics.check(
+                        builtin.name,
+                        "inline default literal",
+                        shared_verify.verifyInlineDefaultLiteral(default.value, default.inline_default, default.inline_zig),
+                    );
+                }
+            }
+        }
+        for (builtin.operators) |operator| {
+            diagnostics.check(
+                operator.name,
+                "builtin operator name",
+                shared_verify.verifyNonEmpty("builtin operator name", operator.name),
+            );
+            diagnostics.check(
+                operator.name,
+                "operator return type use",
+                shared_verify.verifyProjectedTypeUse(&plan.types, operator.returns, true, false),
+            );
+            if (operator.right) |right| {
+                diagnostics.check(
+                    operator.name,
+                    "operator right type use",
+                    shared_verify.verifyProjectedTypeUse(&plan.types, right, true, false),
+                );
+            }
+        }
     }
     for (plan.globals.constants) |constant| {
         diagnostics.beginDeclaration(.global_constant, constant.name);
@@ -54,7 +131,25 @@ fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !
     }
     for (plan.native_structures) |structure| {
         diagnostics.beginDeclaration(.native_structure, structure.name);
-        diagnostics.check(structure.name, "native structure", verifyNativeStructureStructure(&plan.types, structure));
+        diagnostics.check(
+            structure.name,
+            "native structure name",
+            shared_verify.verifyNonEmpty("native structure name", structure.name),
+        );
+        for (structure.members) |member| {
+            diagnostics.check(
+                member.name,
+                "native member name",
+                shared_verify.verifyNonEmpty("native member name", member.name),
+            );
+            if (member.semantic_id) |id| {
+                diagnostics.check(
+                    member.name,
+                    "native member semantic id",
+                    shared_verify.verifySemanticId(&plan.types.semantic, id),
+                );
+            }
+        }
     }
     for (plan.singletons) |singleton| {
         diagnostics.beginDeclaration(.singleton, singleton.name);
@@ -67,11 +162,74 @@ fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !
     }
     for (plan.utility_functions) |function| {
         diagnostics.beginDeclaration(.utility_function, function.name);
-        diagnostics.check(function.name, "utility function", verifyUtilityStructure(&plan.types, function));
+        diagnostics.check(
+            function.name,
+            "utility function name",
+            shared_verify.verifyNonEmpty("utility function name", function.name),
+        );
+        diagnostics.check(
+            function.name,
+            "utility function category",
+            shared_verify.verifyNonEmpty("utility function category", function.category),
+        );
+        diagnostics.check(
+            function.name,
+            "utility argument type uses",
+            verifyUtilityStructureArguments(&plan.types, function.arguments, true),
+        );
+        diagnostics.check(
+            function.name,
+            "utility return type use",
+            shared_verify.verifyProjectedTypeUse(&plan.types, function.returns, true, true),
+        );
     }
     for (plan.classes) |class| {
         diagnostics.beginDeclaration(.class, class.name);
-        diagnostics.check(class.name, "class", verifyClassStructureFacts(&plan.types, plan.classes, class));
+        diagnostics.check(
+            class.name,
+            "class binding path",
+            shared_verify.verifyNonEmpty("class binding path", class.binding_path),
+        );
+        diagnostics.check(class.name, "class shell", verifyClassStructure(plan.classes, class, true));
+        diagnostics.check(class.name, "class type uses", verifyClassTypeUses(&plan.types, class, true, false));
+        for (class.methods) |method| {
+            diagnostics.check(method.name, "options policy", verifyClassOptionsPolicy(class.name, method));
+            if (method.options) |options| {
+                for (options.fields) |field| {
+                    diagnostics.check(
+                        field.name,
+                        "class options field name",
+                        shared_verify.verifyNonEmpty("class options field name", field.name),
+                    );
+                    diagnostics.check(
+                        method.name,
+                        "inline default literal",
+                        shared_verify.verifyInlineDefaultLiteral(field.value, field.inline_default, field.inline_zig),
+                    );
+                }
+            }
+            for (method.arguments) |argument| {
+                diagnostics.check(
+                    method.name,
+                    "argument type use",
+                    shared_verify.verifyProjectedTypeUse(&plan.types, argument.type_use, true, true),
+                );
+            }
+            diagnostics.check(
+                method.name,
+                "return type use",
+                shared_verify.verifyProjectedTypeUse(&plan.types, method.returns.type_use, true, true),
+            );
+        }
+        for (class.virtuals) |virtual| {
+            for (virtual.arguments) |argument| {
+                diagnostics.check(
+                    virtual.name,
+                    "virtual argument type use",
+                    shared_verify.verifyProjectedTypeUse(&plan.types, argument.type_use, true, true),
+                );
+            }
+        }
     }
     try diagnostics.finish();
 }
@@ -88,156 +246,60 @@ fn verifyUtilityStructureArguments(pool: *const TypePool, arguments: []const Uti
     }
 }
 
-fn verifyBuiltinStructure(pool: *const TypePool, builtin: Builtin) shared_verify.StructureError!void {
-    try shared_verify.verifyNonEmpty("builtin name", builtin.name);
-    try shared_verify.verifyNonEmpty("builtin self type", builtin.self_type);
-    if (builtin.layout) |members| {
-        for (members) |member| {
-            try shared_verify.verifyNonEmpty("builtin member name", member.name);
-            try shared_verify.verifyBuiltinMemberType(pool, member);
-        }
+fn verifyBuiltinOptionsPolicy(builtin_name: []const u8, method: Method) shared_verify.StructureError!void {
+    const expected_options = !method.is_vararg and plan_mod.argumentsHaveDefault(method.arguments);
+    if (method.has_options == expected_options) return;
+    shared_verify.report(
+        "builtin method {s}.{s}: has_options = {}, planned defaults require {}",
+        .{ builtin_name, method.name, method.has_options, expected_options },
+    );
+    return error.FactDisagreement;
+}
+
+fn verifyClassOptionsPolicy(class_name: []const u8, method: ClassMethod) shared_verify.StructureError!void {
+    const expected_options = !method.is_virtual and !method.is_vararg and
+        plan_mod.classArgumentsHaveDefault(method.arguments);
+    if ((method.options != null) != expected_options) {
+        shared_verify.report(
+            "class {s} method {s}: options struct disagrees with the default policy",
+            .{ class_name, method.name },
+        );
+        return error.FactDisagreement;
     }
-    for (builtin.methods) |method| {
-        try shared_verify.verifyNonEmpty("builtin method name", method.name);
-        try verifyStructureArguments(pool, method.arguments, false);
-        for (method.arguments) |argument| {
-            if (argument.default) |default| try shared_verify.verifyInlineDefaultLiteral(
-                default.value,
-                default.inline_default,
-                default.inline_zig,
-            );
-        }
-        try shared_verify.verifyProjectedTypeUse(pool, method.returns, true, false);
-        const expected_options = !method.is_vararg and plan_mod.argumentsHaveDefault(method.arguments);
-        if (method.has_options != expected_options) {
+    if (method.options != null) {
+        const options_name = method.options_name orelse {
             shared_verify.report(
-                "builtin method {s}.{s}: has_options = {}, planned defaults require {}",
-                .{ builtin.name, method.name, method.has_options, expected_options },
+                "class {s} method {s}: options struct without options_name",
+                .{ class_name, method.name },
             );
             return error.FactDisagreement;
-        }
-    }
-    for (builtin.constructors) |constructor| {
-        try verifyStructureArguments(pool, constructor.arguments, false);
-        for (constructor.arguments) |argument| {
-            if (argument.default) |default| try shared_verify.verifyInlineDefaultLiteral(
-                default.value,
-                default.inline_default,
-                default.inline_zig,
-            );
-        }
-    }
-    for (builtin.operators) |operator| {
-        try shared_verify.verifyNonEmpty("builtin operator name", operator.name);
-        try shared_verify.verifyProjectedTypeUse(pool, operator.returns, true, false);
-        if (operator.right) |right| try shared_verify.verifyProjectedTypeUse(pool, right, true, false);
-    }
-}
-
-fn verifyNativeStructureStructure(pool: *const TypePool, structure: NativeStructure) shared_verify.StructureError!void {
-    try shared_verify.verifyNonEmpty("native structure name", structure.name);
-    for (structure.members) |member| {
-        try shared_verify.verifyNonEmpty("native member name", member.name);
-        if (member.semantic_id) |id| try shared_verify.verifySemanticId(&pool.semantic, id);
-    }
-}
-
-fn verifyUtilityStructure(pool: *const TypePool, function: UtilityFunction) shared_verify.StructureError!void {
-    try shared_verify.verifyNonEmpty("utility function name", function.name);
-    try shared_verify.verifyNonEmpty("utility function category", function.category);
-    try verifyUtilityStructureArguments(pool, function.arguments, true);
-    try shared_verify.verifyProjectedTypeUse(pool, function.returns, true, true);
-}
-
-fn verifyClassStructureFacts(pool: *const TypePool, classes: []const Class, class: Class) shared_verify.StructureError!void {
-    try shared_verify.verifyNonEmpty("class binding path", class.binding_path);
-    try verifyClassStructure(classes, class);
-    try verifyClassTypeUses(pool, class, true);
-    for (class.methods) |method| {
-        const expected_options = !method.is_virtual and !method.is_vararg and
-            plan_mod.classArgumentsHaveDefault(method.arguments);
-        if ((method.options != null) != expected_options) {
-            shared_verify.report(
-                "class {s} method {s}: options struct disagrees with the default policy",
-                .{ class.name, method.name },
-            );
-            return error.FactDisagreement;
-        }
-        if (method.options) |options| {
-            const options_name = method.options_name orelse {
-                shared_verify.report(
-                    "class {s} method {s}: options struct without options_name",
-                    .{ class.name, method.name },
-                );
-                return error.FactDisagreement;
-            };
-            try shared_verify.verifyNonEmpty("class options name", options_name);
-            for (options.fields) |field| {
-                try shared_verify.verifyNonEmpty("class options field name", field.name);
-                try shared_verify.verifyInlineDefaultLiteral(
-                    field.value,
-                    field.inline_default,
-                    field.inline_zig,
-                );
-            }
-        }
-        for (method.arguments) |argument| try shared_verify.verifyProjectedTypeUse(pool, argument.type_use, true, true);
-        try shared_verify.verifyProjectedTypeUse(pool, method.returns.type_use, true, true);
-    }
-    for (class.virtuals) |virtual| {
-        for (virtual.arguments) |argument| try shared_verify.verifyProjectedTypeUse(pool, argument.type_use, true, true);
+        };
+        try shared_verify.verifyNonEmpty("class options name", options_name);
     }
 }
 
 const std = @import("std");
-const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const model = @import("../../model/Api.zig");
 const Api = model.Api;
-const Schema = model.Schema;
-const builtin_catalog = @import("../../model/builtin_catalog.zig");
 const declaration = @import("../../model/decl.zig");
-const defaults = @import("../../model/defaults.zig");
-const docs = @import("../../emit/docs.zig");
-const lowered = @import("../../model/lowered.zig");
 const shared_verify = @import("../../model/verify/plan.zig");
-const type_resolver = @import("../../model/types/resolver.zig");
-const TypeResolver = type_resolver.TypeResolver;
 const TypePool = @import("../../model/types/pool.zig").TypePool;
 const Options = @import("../Options.zig");
 
 const plan_mod = @import("../plan.zig");
 const Plan = plan_mod.Plan;
 const Argument = plan_mod.Argument;
-const Builtin = plan_mod.Builtin;
-const Class = plan_mod.Class;
-const ClassArgument = plan_mod.ClassArgument;
 const ClassMethod = plan_mod.ClassMethod;
-const ClassMethodExposure = plan_mod.ClassMethodExposure;
-const ClassProperty = plan_mod.ClassProperty;
-const ClassReturn = plan_mod.ClassReturn;
-const ClassVirtual = plan_mod.ClassVirtual;
 const Declaration = plan_mod.Declaration;
-const Globals = plan_mod.Globals;
-const GlobalEnum = plan_mod.GlobalEnum;
-const Imports = plan_mod.Imports;
-const NativeStructure = plan_mod.NativeStructure;
-const OptionField = plan_mod.OptionField;
-const Singleton = plan_mod.Singleton;
-const TypeUse = plan_mod.TypeUse;
+const Method = plan_mod.Method;
 const UtilityArgument = plan_mod.UtilityArgument;
-const UtilityFunction = plan_mod.UtilityFunction;
-const exposedConstant = plan_mod.exposedConstant;
-const exposedMethod = plan_mod.exposedMethod;
-const exposedProperty = plan_mod.exposedProperty;
-const exposedSignal = plan_mod.exposedSignal;
-const exposedVirtual = plan_mod.exposedVirtual;
 
 const template_mod = @import("../templates.zig");
 
-const plan_schema = @import("verify/schema.zig");
-const verifyAgainstSchema = plan_schema.verifyAgainstSchema;
-const plan_class = @import("verify/class.zig");
-const verifyClassStructure = plan_class.verifyClassStructure;
-const verifyClassTypeUses = plan_class.verifyClassTypeUses;
+const verify_schema = @import("verify/schema.zig");
+const verifyAgainstSchema = verify_schema.verifyAgainstSchema;
+const shared_class = @import("../../model/verify/class.zig");
+const verifyClassStructure = shared_class.verifyClassStructure;
+const verifyClassTypeUses = shared_class.verifyClassTypeUses;

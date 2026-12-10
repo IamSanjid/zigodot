@@ -12,13 +12,7 @@ pub fn render(
     templates: *const template_mod.Set,
     classes_dir: []const u8,
 ) !void {
-    if (planned_class.api_type) |api_type| {
-        const dir = try std.fs.path.join(arena, &.{ classes_dir, api_type });
-        Io.Dir.cwd().createDirPath(io, dir) catch |err| {
-            std.log.err("Failed to create class directory `{s}`: {}", .{ dir, err });
-            return err;
-        };
-    }
+    try class_module.prepareApiDir(arena, io, classes_dir, planned_class.api_type, "class");
     try emitClass(arena, io, options, planned_class, classes, types, templates);
 }
 
@@ -43,7 +37,7 @@ pub fn finish(arena: Allocator, io: Io, options: Options, classes: []const plan.
         .text = try aggregatorImports(arena, io, options, null),
     });
     return class_module.finish(arena, io, options.output_dir, class_refs, .{
-        .header = generated_header,
+        .header = stream_mod.bindgen_generated_header,
         .api_create_label = "class aggregator",
         .api_flush_label = "class aggregator",
         .root_create_label = "classes aggregator",
@@ -59,10 +53,10 @@ fn aggregatorImports(
     api_type: ?[]const u8,
 ) ![]const u8 {
     const relative_path = if (api_type) |api|
-        try std.fmt.allocPrint(arena, "classes/{s}/{s}.zig", .{ api, api })
+        try class_path.apiAggregatorFile(arena, api)
     else
-        "classes/classes.zig";
-    const sections = (try custom_code.readForOutput(arena, io, options.custom_root, relative_path, options.custom_cache)) orelse custom_code.Sections{};
+        class_path.classesAggregatorFile;
+    const sections = (try custom_code.read(arena, io, options.custom_root, relative_path, options.custom_cache)) orelse custom_code.Sections{};
     return sections.imports;
 }
 
@@ -89,7 +83,7 @@ fn emitClass(
     defer stream.flushAndLog(full_path, "class file");
     const writer = stream.writer();
 
-    try writer.writeAll(generated_header);
+    try writer.writeAll(stream_mod.bindgen_generated_header);
     const class_name = planned.name;
     try docs.write(writer, arena, planned.docs.brief, 0, "//!");
     try docs.write(writer, arena, planned.docs.description, 0, "//!");
@@ -207,7 +201,13 @@ fn writeVirtualStruct(
     planned: *const plan.Class,
     sections: custom_code.Sections,
 ) !void {
-    const virtuals = try mergedVirtuals(arena, classes, planned);
+    const virtuals = try plan.mergedVirtuals(
+        arena,
+        classes,
+        planned.virtuals,
+        planned.virtual_exposures,
+        &plan.exposedVirtual,
+    );
     return virtual_mod.writeStruct(
         writer,
         arena,
@@ -218,32 +218,6 @@ fn writeVirtualStruct(
         try indentedExtension(arena, sections, "Optional"),
         try indentedExtension(arena, sections, "Virtual"),
     );
-}
-
-fn mergedVirtuals(
-    arena: Allocator,
-    classes: []const plan.Class,
-    planned: *const plan.Class,
-) ![]const plan.ClassVirtual {
-    var virtuals: std.ArrayList(plan.ClassVirtual) = .empty;
-    try virtuals.appendSlice(arena, planned.virtuals);
-    for (planned.virtual_exposures) |exposure| {
-        try virtuals.append(arena, plan.exposedVirtual(classes, exposure));
-    }
-    return virtuals.items;
-}
-
-fn mergedProperties(
-    arena: Allocator,
-    classes: []const plan.Class,
-    planned: *const plan.Class,
-) ![]const plan.ClassProperty {
-    var properties: std.ArrayList(plan.ClassProperty) = .empty;
-    try properties.appendSlice(arena, planned.properties);
-    for (planned.property_exposures) |exposure| {
-        try properties.append(arena, plan.exposedProperty(classes, exposure));
-    }
-    return properties.items;
 }
 
 fn indentedExtension(
@@ -446,17 +420,25 @@ fn writeClassProperties(
     planned: *const plan.Class,
     sections: custom_code.Sections,
 ) !void {
-    const properties = try mergedProperties(arena, classes, planned);
-    const extension_codes = try arena.alloc([]const u8, properties.len);
-    for (properties, extension_codes) |*property, *slot| {
-        slot.* = try indentedExtension(arena, sections, try names.snake(arena, property.name));
+    const properties = try plan.mergedProperties(
+        arena,
+        classes,
+        planned.properties,
+        planned.property_exposures,
+        &plan.exposedProperty,
+    );
+    const renders = try arena.alloc(property_mod.PropertyRender, properties.len);
+    for (properties, renders) |*property, *slot| {
+        slot.* = .{
+            .property = property,
+            .extension_code = try indentedExtension(arena, sections, try names.snake(arena, property.name)),
+        };
     }
     return property_mod.writeBlock(
         writer,
         arena,
         types,
-        properties,
-        extension_codes,
+        renders,
         try indentedExtension(arena, sections, "Properties"),
     );
 }
@@ -761,14 +743,14 @@ fn writeForwardedMethod(
     types: *const TypePool,
     class_name: []const u8,
     method: *const plan.ClassMethod,
-    wrapper_name: ?[]const u8,
+    wrapper_zig: ?[]const u8,
 ) !void {
     const inherited = method.origin.inherited;
     const has_options = method.has_options;
 
     try writeInheritedReference(writer, method);
     try writer.writeAll("    pub inline fn ");
-    if (wrapper_name) |name| {
+    if (wrapper_zig) |name| {
         try names.writeRawIdent(writer, name);
     } else {
         try common.writeMethod(writer, method.name);
@@ -791,7 +773,7 @@ fn writeForwardedMethod(
     }
     if (has_options) {
         try writer.writeAll(", opt: ");
-        try names.writeRawIdent(writer, inherited.class_name);
+        try names.writeRawIdent(writer, inherited.owner_zig);
         try writer.writeAll(".");
         try writer.writeAll(method.options_name.?);
     }
@@ -799,9 +781,9 @@ fn writeForwardedMethod(
     try writer.writeAll(method.returns.type_use.publicZig(types));
 
     try writer.writeAll(" {\n        return ");
-    try names.writeRawIdent(writer, inherited.class_name);
+    try names.writeRawIdent(writer, inherited.owner_zig);
     try writer.writeAll(".");
-    if (inherited.wrapper_name) |name| {
+    if (inherited.wrapper_zig) |name| {
         try names.writeRawIdent(writer, name);
     } else {
         try common.writeMethod(writer, method.name);
@@ -850,7 +832,7 @@ fn writeForwardedVarargMethod(
     try writer.writeAll(method.returns.type_use.publicZig(types));
 
     try writer.writeAll(" {\n        return ");
-    try names.writeRawIdent(writer, inherited.class_name);
+    try names.writeRawIdent(writer, inherited.owner_zig);
     try writer.writeAll(".");
     try common.writeMethod(writer, method.name);
     try writer.writeAll("(");
@@ -916,21 +898,12 @@ fn writeImports(
     try writer.writeAll("const StringName = builtins.StringName;\n");
     try writer.writeAll("const std = @import(\"std\");\n");
 
-    if (!std.mem.eql(u8, planned.zig_class_name, planned.name)) {
-        try writer.print("const {s} = {s};\n", .{ planned.zig_class_name, planned.name });
-    }
-
-    for (planned.imports.entries) |entry| {
-        if (std.mem.eql(u8, entry.name, planned.name)) continue;
-        try writer.print("const {s} = @import(\"{s}\").{s};\n", .{ entry.zig_name, entry.path, entry.name });
-    }
+    try imports_mod.writeClassImportsTail(writer, planned);
 }
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
-
-const generated_header = "// Generated by bindgen. Do not edit.\n\n";
 
 const diagnostics = @import("../diagnostics.zig");
 const class_module = @import("../emit/class_module.zig");
@@ -939,6 +912,7 @@ const imports_mod = @import("../emit/imports.zig");
 const property_mod = @import("../emit/property.zig");
 const stream_mod = @import("../emit/stream.zig");
 const virtual_mod = @import("../emit/virtual.zig");
+const class_path = @import("../model/class_path.zig");
 const names = @import("../model/names.zig");
 const type_pool = @import("../model/types/pool.zig");
 const TypePool = type_pool.TypePool;

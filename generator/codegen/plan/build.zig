@@ -11,17 +11,17 @@ pub fn build(
     var pool: TypePool = .init(arena);
     benchmark.mark("lowering");
     var resolver = api.resolver;
-    const shared = try lowered.lower(arena, api.schema, config, api.catalog, &resolver, &pool.semantic);
+    const shared = try lowering.lower(arena, api.schema, config, api.catalog, &resolver, &pool.semantic);
 
     benchmark.mark("structural verify");
     try lowered_verify.verify(&shared, &pool.semantic);
     benchmark.mark("plan projection");
     const builtins = try projectBuiltins(arena, io, &pool, &resolver, shared.builtins, options, templates);
-    const singletons = try projectSingletons(arena, shared.singletons);
-    const utility_functions = try projectUtilityFunctions(arena, &pool, &resolver, shared.utility_functions);
+    const singletons = try plan_build.projectSingletons(arena, shared.singletons);
+    const utility_functions = try plan_build.projectUtilityFunctions(arena, &pool, &resolver, shared.utility_functions, null);
     const classes = try buildClasses(arena, io, &pool, &resolver, real_name, shared.classes, options, templates);
-    const native_structures = shared.native_structures;
-    const globals = shared.globals;
+    const native_structures = try projectNativeStructures(arena, shared.native_structures);
+    const globals = try projectGlobals(arena, shared.globals);
     const declarations = try declaration.buildList(arena, Declaration, .{
         .builtin = builtins,
         .class = classes,
@@ -65,61 +65,8 @@ fn projectBuiltinUse(
     scope: type_resolver.Scope,
     shared: lowered.BuiltinTypeUse,
 ) !TypeUse {
-    const projected = try lowered.projectBuiltinTypeUse(pool, resolver, scope, shared);
-    return .{
-        .type_id = projected.type_id,
-        .semantic_id = projected.semantic_id,
-        .scalar = projected.scalar,
-        .is_enum = projected.is_enum,
-        .is_bitfield = projected.is_bitfield,
-        .bitfield_bits = projected.bitfield_bits,
-    };
-}
-
-fn projectUtilityFunctions(
-    arena: Allocator,
-    pool: *TypePool,
-    resolver: *TypeResolver,
-    shared: []const lowered.UtilityFunction,
-) ![]const UtilityFunction {
-    const functions = try arena.alloc(UtilityFunction, shared.len);
-    for (shared, 0..) |function, index| {
-        const arguments = try arena.alloc(UtilityArgument, function.arguments.len);
-        for (function.arguments, 0..) |argument, argument_index| {
-            arguments[argument_index] = .{
-                .name = argument.name,
-                .type_use = try projectUtilityUse(pool, resolver, argument.type_use),
-            };
-        }
-        functions[index] = .{
-            .name = function.name,
-            .description = function.description,
-            .category = function.category,
-            .category_file = try names.snake(arena, function.category),
-            .is_vararg = function.is_vararg,
-            .hash = function.hash,
-            .hash_compatibility = function.hash_compatibility,
-            .arguments = arguments,
-            .returns = try projectUtilityUse(pool, resolver, function.returns),
-        };
-    }
-    return functions;
-}
-
-fn projectUtilityUse(
-    pool: *TypePool,
-    resolver: *TypeResolver,
-    shared: lowered.TypeUse,
-) !TypeUse {
-    const projected = try lowered.projectUtilityTypeUse(pool, resolver, shared);
-    return .{
-        .type_id = projected.type_id,
-        .semantic_id = projected.semantic_id,
-        .scalar = projected.scalar,
-        .is_enum = projected.is_enum,
-        .is_bitfield = projected.is_bitfield,
-        .bitfield_bits = projected.bitfield_bits,
-    };
+    const projected = try project.projectBuiltinTypeUse(pool, resolver, scope, shared);
+    return plan_build.typeUseFromProjected(projected, projected.scalar);
 }
 
 fn projectBuiltin(
@@ -193,6 +140,16 @@ fn projectBuiltin(
         };
     }
 
+    const enums = try arena.alloc(ClassEnum, shared.enums.len);
+    for (shared.enums, 0..) |shared_enum, enum_index| {
+        enums[enum_index] = .{
+            .name = shared_enum.name,
+            .zig_name = shared_enum.zig_name,
+            .is_bitfield = shared_enum.is_bitfield,
+            .values = shared_enum.values,
+        };
+    }
+
     var planned_builtin: Builtin = .{
         .name = shared.name,
         .file_name = try names.snake(arena, shared.name),
@@ -209,10 +166,10 @@ fn projectBuiltin(
         .methods = methods,
         .constructors = constructors,
         .operators = operators,
-        .enums = shared.enums,
+        .enums = enums,
         .imports = imports,
     };
-    const custom_relative = try std.fmt.allocPrint(arena, "builtins/{s}.zig", .{planned_builtin.file_name});
+    const custom_relative = try class_path.customBuiltinPath(arena, planned_builtin.file_name);
     const sections = (try custom_code.read(arena, io, custom_relative, options.custom_cache)) orelse custom_code.Sections{};
     const active_templates = try templates.*.filtered(arena, .builtin, planned_builtin.name, &.{});
     try accountBuiltinFlags(arena, &planned_builtin.imports, &planned_builtin, sections, &active_templates);
@@ -225,18 +182,7 @@ pub fn projectBuiltinMembers(
     resolver: *TypeResolver,
     shared: []const lowered.BuiltinMember,
 ) ![]const Member {
-    const members = try arena.alloc(Member, shared.len);
-    for (shared, 0..) |member, index| {
-        members[index] = .{
-            .name = member.name,
-            .offset = member.offset,
-            .member_type = member.type,
-            .type_id = try lowered.internBuiltinMemberType(pool, resolver, .utility_file, member),
-            .semantic_id = member.semantic_id,
-            .doc = member.doc,
-        };
-    }
-    return members;
+    return plan_build.projectBuiltinMembers(arena, pool, resolver, .utility_file, shared);
 }
 
 fn projectArguments(
@@ -261,17 +207,44 @@ fn projectArguments(
     return arguments;
 }
 
-fn projectSingletons(arena: Allocator, shared: []const lowered.Singleton) ![]const Singleton {
-    const singletons = try arena.alloc(Singleton, shared.len);
-    for (shared, 0..) |singleton, index| {
-        var allocating: Io.Writer.Allocating = .init(arena);
-        try class_path.writeQualifiedName(&allocating.writer, singleton.class);
-        singletons[index] = .{
-            .name = singleton.name,
-            .class_path = allocating.writer.buffered(),
+fn projectGlobals(arena: Allocator, shared: lowered.Globals) !Globals {
+    const constants = try arena.alloc(GlobalConstant, shared.constants.len);
+    for (shared.constants, 0..) |constant, index| {
+        constants[index] = .{
+            .name = constant.name,
+            .value = constant.value,
+            .description = constant.description,
         };
     }
-    return singletons;
+    const enums = try arena.alloc(GlobalEnum, shared.enums.len);
+    for (shared.enums, 0..) |global_enum, index| {
+        enums[index] = .{
+            .name = global_enum.name,
+            .is_bitfield = global_enum.is_bitfield,
+            .values = global_enum.values,
+        };
+    }
+    return .{ .constants = constants, .enums = enums };
+}
+
+fn projectNativeStructures(arena: Allocator, shared: []const lowered.NativeStructure) ![]const NativeStructure {
+    const structures = try arena.alloc(NativeStructure, shared.len);
+    for (shared, 0..) |structure, index| {
+        const members = try arena.alloc(NativeMember, structure.members.len);
+        for (structure.members, 0..) |member, member_index| {
+            members[member_index] = .{
+                .name = member.name,
+                .type = member.type,
+                .semantic_id = member.semantic_id,
+                .array_len = member.array_len,
+            };
+        }
+        structures[index] = .{
+            .name = structure.name,
+            .members = members,
+        };
+    }
+    return structures;
 }
 
 const std = @import("std");
@@ -279,83 +252,50 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const benchmark = @import("../../benchmark.zig");
-const defaults_emit = @import("../../emit/defaults.zig");
 const model = @import("../../model/Api.zig");
 const Api = model.Api;
-const Schema = model.Schema;
-const abi = @import("../../model/abi.zig");
-const builtin_catalog = @import("../../model/builtin_catalog.zig");
 const declaration = @import("../../model/decl.zig");
-const defaults = @import("../../model/defaults.zig");
-const docs = @import("../../emit/docs.zig");
 const lowered = @import("../../model/lowered.zig");
+const lowering = @import("../../model/lowering.zig");
+const plan_build = @import("../../model/plan_build.zig");
 const lowered_verify = @import("../../model/verify/lowered.zig");
 const names = @import("../../model/names.zig");
-const plan_verify = @import("../../model/verify/plan.zig");
-const semantic_types = @import("../../model/types/semantic.zig");
-const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
+const project = @import("../../model/types/project.zig");
 const class_path = @import("../../model/class_path.zig");
 const type_resolver = @import("../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const Options = @import("../Options.zig");
 const custom_code = @import("../custom.zig");
 const template_mod = @import("../templates.zig");
-const type_mapping = @import("../type_mapping.zig");
 
 const plan_mod = @import("../plan.zig");
 const Plan = plan_mod.Plan;
 const Declaration = plan_mod.Declaration;
-const GlobalEnum = plan_mod.GlobalEnum;
-const Singleton = plan_mod.Singleton;
-const UtilityFunction = plan_mod.UtilityFunction;
-const UtilityArgument = plan_mod.UtilityArgument;
 const Builtin = plan_mod.Builtin;
+const ClassEnum = plan_mod.ClassEnum;
+const Globals = plan_mod.Globals;
+const GlobalConstant = plan_mod.GlobalConstant;
+const GlobalEnum = plan_mod.GlobalEnum;
+const NativeStructure = plan_mod.NativeStructure;
+const NativeMember = plan_mod.NativeMember;
 const Imports = plan_mod.Imports;
 const Member = plan_mod.Member;
 const Argument = plan_mod.Argument;
-const Default = plan_mod.Default;
 const Method = plan_mod.Method;
 const Constructor = plan_mod.Constructor;
 const Operator = plan_mod.Operator;
 const TypeUse = plan_mod.TypeUse;
-const Class = plan_mod.Class;
-const ClassMethodExposure = plan_mod.ClassMethodExposure;
-const exposedMethod = plan_mod.exposedMethod;
-const ClassImports = plan_mod.ClassImports;
-const ClassImport = plan_mod.ClassImport;
-const ClassConstant = plan_mod.ClassConstant;
-const ClassEnum = plan_mod.ClassEnum;
-const ClassProperty = plan_mod.ClassProperty;
-const ClassConstantExposure = plan_mod.ClassConstantExposure;
-const exposedConstant = plan_mod.exposedConstant;
-const ClassPropertyExposure = plan_mod.ClassPropertyExposure;
-const exposedProperty = plan_mod.exposedProperty;
-const ClassSignalExposure = plan_mod.ClassSignalExposure;
-const exposedSignal = plan_mod.exposedSignal;
-const ClassVirtualExposure = plan_mod.ClassVirtualExposure;
-const exposedVirtual = plan_mod.exposedVirtual;
-const ClassSignal = plan_mod.ClassSignal;
-const ClassSignalArgument = plan_mod.ClassSignalArgument;
-const ClassVirtual = plan_mod.ClassVirtual;
-const ClassMethod = plan_mod.ClassMethod;
-const ClassArgument = plan_mod.ClassArgument;
-const ClassReturn = plan_mod.ClassReturn;
-const ClassOptions = plan_mod.ClassOptions;
-const OptionField = plan_mod.OptionField;
 
 const shared_build = @import("imports.zig");
 const accountBuiltinFlags = shared_build.accountBuiltinFlags;
-const ClassImportBuilder = shared_build.ClassImportBuilder;
-const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const accountResolvedImports = shared_build.accountResolvedImports;
-const containsName = shared_build.containsName;
 const isHandwritten = shared_build.isHandwritten;
 
-const plan_class = @import("build/class.zig");
-const buildClasses = plan_class.buildClasses;
+const build_class = @import("build/class.zig");
+const buildClasses = build_class.buildClasses;
 
 const plan_defaults = @import("build/defaults.zig");
 const planDefault = plan_defaults.planDefault;

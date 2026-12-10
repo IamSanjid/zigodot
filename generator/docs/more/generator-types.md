@@ -16,11 +16,11 @@ to the file that happens to call it first.
 | C vocabulary | `c_type.zig` | type-name shape (`const`, `*` depth), C primitive names, outer `[*c]` levels, native member declarations | Godot semantics, module roots |
 | Interface C declarations | `interface_types.zig` | wrapper-name mangling, declaration kind, lookup, interface pointer policy | output layout, backend namespaces |
 | Godot spelling rules | `types/rules.zig` | split a raw spelling into base + depth, classify container/enum/primitive, ptrcall primitive slots | resolution, Zig naming |
-| Resolution | `types/resolver.zig` | raw spelling -> `ResolvedType` (semantic ref, Zig spelling, import facts); class index, builtin tables, renames, interface lookup | planning, rendering, file layout |
+| Resolution | `types/resolver.zig` | raw spelling -> `ResolvedType` (semantic ref, Zig spelling, import facts); class index, builtin tables, renames, interface lookup, module roots (`TypeNames`) | planning, rendering, file layout |
 | Semantic identity | `types/ref.zig`, `types/semantic.zig` | the `TypeRef` union and its per-run interning | spelling, imports |
 | Presentation identity | `types/pool.zig` | intern resolved uses by (ref, spelling, imports) -> `TypeId` | semantics, file layout |
-| Naming policy | `names.zig`, `type_names.zig` | engine -> Zig identifier; module roots per backend | type classification |
-| Path vocabulary | `class_path.zig` | output-relative class file paths and dotted class names | import namespaces |
+| Naming policy | `names.zig` | engine -> Zig identifier | type classification |
+| Path vocabulary | `class_path.zig` | output-relative class, aggregator, utility, and builtin file paths; builtin custom keys stay distinct from the builtin output directory; dotted class names | import namespaces |
 | Coverage | `types/coverage.zig` | classify every input spelling for the report | resolution |
 
 ## Where does the `GDExtension` prefix strip happen?
@@ -51,10 +51,11 @@ context, as in `std/zig/Ast.zig` or `std/Build/Step/Compile.zig`.
 
 The adjacent vocabularies keep their own files at `model/` root because they are
 not the Godot type model: `c_type.zig` is C grammar shared with interface
-emission, `interface_types.zig` describes `gdextension_interface.json`, and
-`type_names.zig` is import naming. Putting them under `types/` would make the
-directory mean "anything with a type in it", which is how families turn into
-junk drawers.
+emission, and `interface_types.zig` describes `gdextension_interface.json`.
+Putting them under `types/` would make the directory mean "anything with a type
+in it", which is how families turn into junk drawers. Import naming is not a
+standalone vocabulary: the module roots (`TypeNames`) live in `resolver.zig`
+itself, beside the `Config` that exposes them.
 
 ## Open boundary
 

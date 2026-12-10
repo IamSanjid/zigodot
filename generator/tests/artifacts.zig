@@ -448,7 +448,7 @@ test "codegen whole-file artifacts render byte-identically twice and match the g
             .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
-    const templates = try codegen_templates.load(arena, io);
+    const templates = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     const planned = try codegen_plan_build.build(arena, io, api, options, &templates);
     try codegen_plan_verify.verify(&planned, &api, io, options, &templates);
     try std.testing.expect(planned.globals.constants.len > 0);
@@ -567,7 +567,7 @@ test "class and builtin fixture renders are idempotent and match the golden arti
             .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
-    const codegen_template_set = try codegen_templates.load(arena, io);
+    const codegen_template_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_opts, &codegen_template_set);
     try codegen_plan_verify.verify(&codegen_planned, &codegen_api, io, codegen_opts, &codegen_template_set);
     const codegen_fixture = try fixturePlan(
@@ -647,7 +647,7 @@ test "planned artifact sets cover the generated trees exactly" {
             .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
-    const codegen_template_set = try codegen_templates.load(arena, io);
+    const codegen_template_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_opts, &codegen_template_set);
     try codegen_plan_verify.verify(&codegen_planned, &codegen_api, io, codegen_opts, &codegen_template_set);
     const codegen_set = try codegen_output.plannedArtifacts(arena, &codegen_planned);
@@ -1089,19 +1089,13 @@ fn fixturePlan(
 
 fn dispatchExpectedSet(
     arena: std.mem.Allocator,
-    plan: anytype,
+    plan: *const model_plan.Plan,
     full: *const artifact_set.Set,
     builtin_prefix: []const u8,
     rendered_builtins: []const []const u8,
     rendered_class: []const u8,
     exclude_wrapper: bool,
 ) !artifact_set.Set {
-    comptime {
-        const Planned = guards.HeldType(@TypeOf(plan));
-        guards.requireFields(@TypeOf(plan), .{ "builtins", "classes" });
-        guards.requireFieldType(guards.ElementType(@FieldType(Planned, "builtins")), "file_name", []const u8);
-        guards.requireFieldType(guards.ElementType(@FieldType(Planned, "classes")), "path", []const u8);
-    }
     var excluded: std.ArrayList([]const u8) = .empty;
     if (exclude_wrapper) try excluded.append(arena, "interface.zig");
     for (plan.builtins) |builtin| {
@@ -1127,21 +1121,16 @@ fn containsArtifact(haystack: []const []const u8, needle: []const u8) bool {
 }
 
 fn findBuiltinIndex(
-    planned: anytype,
+    planned: *const model_plan.Plan,
     file_name: []const u8,
 ) !usize {
-    comptime {
-        const Planned = guards.HeldType(@TypeOf(planned));
-        guards.requireFields(@TypeOf(planned), .{"builtins"});
-        guards.requireFieldType(guards.ElementType(@FieldType(Planned, "builtins")), "file_name", []const u8);
-    }
     for (planned.builtins, 0..) |builtin, index| {
         if (std.mem.eql(u8, builtin.file_name, file_name)) return index;
     }
     return error.TestExpectedBuiltinMissing;
 }
 
-fn findClassIndex(planned: anytype, path: []const u8) !usize {
+fn findClassIndex(planned: *const model_plan.Plan, path: []const u8) !usize {
     for (planned.classes, 0..) |planned_class, index| {
         if (std.mem.eql(u8, planned_class.path, path)) return index;
     }
@@ -1239,9 +1228,9 @@ const codegen_plan_build = @import("../codegen/plan/build.zig");
 const codegen_plan_verify = @import("../codegen/plan/verify.zig");
 const codegen_templates = @import("../codegen/templates.zig");
 const faults = @import("../faults.zig");
-const guards = @import("../emit/guards.zig");
 const manifest_mod = @import("../manifest.zig");
 const Api = @import("../model/Api.zig").Api;
 const model_catalog = @import("../model/builtin_catalog.zig");
 const interface_types = @import("../model/interface_types.zig");
+const model_plan = @import("../model/plan.zig");
 const staging_mod = @import("../staging.zig");

@@ -12,13 +12,7 @@ pub fn render(
     templates: *const template_mod.Set,
     classes_dir: []const u8,
 ) !void {
-    if (planned_class.api_type) |api_type| {
-        const dir = try std.fs.path.join(arena, &.{ classes_dir, api_type });
-        Io.Dir.cwd().createDirPath(io, dir) catch |err| {
-            std.log.err("Failed to create codegen class directory `{s}`: {}", .{ dir, err });
-            return err;
-        };
-    }
+    try class_module.prepareApiDir(arena, io, classes_dir, planned_class.api_type, "codegen class");
     try emitClass(arena, io, options, planned_class, classes, types, templates);
 }
 
@@ -28,7 +22,7 @@ pub fn finish(arena: Allocator, io: Io, options: Options, classes: []const plan.
         class_ref.* = .{ .name = planned_class.name, .api_type = planned_class.api_type };
     }
     return class_module.finish(arena, io, options.output_dir, class_refs, .{
-        .header = generated_header,
+        .header = stream_mod.codegen_generated_header,
         .api_create_label = "codegen file",
         .api_flush_label = "codegen class aggregator",
         .root_create_label = "codegen file",
@@ -65,7 +59,7 @@ fn emitClass(
     const writer = stream.writer();
 
     const class_name = planned.name;
-    try writer.writeAll(generated_header);
+    try writer.writeAll(stream_mod.codegen_generated_header);
     try docs.write(writer, arena, planned.docs.brief, 0, "//!");
     try docs.write(writer, arena, planned.docs.description, 0, "//!");
     try writer.writeAll("\n");
@@ -265,7 +259,13 @@ fn writeVirtuals(
     classes: []const plan.Class,
     planned: *const plan.Class,
 ) !void {
-    const virtuals = try mergedVirtuals(arena, classes, planned);
+    const virtuals = try plan.mergedVirtuals(
+        arena,
+        classes,
+        planned.virtuals,
+        planned.virtual_exposures,
+        &plan.exposedVirtual,
+    );
     return virtual_mod.writeStruct(
         writer,
         arena,
@@ -276,32 +276,6 @@ fn writeVirtuals(
         "",
         try virtualMetaText(arena, virtuals),
     );
-}
-
-fn mergedVirtuals(
-    arena: Allocator,
-    classes: []const plan.Class,
-    planned: *const plan.Class,
-) ![]const plan.ClassVirtual {
-    var virtuals: std.ArrayList(plan.ClassVirtual) = .empty;
-    try virtuals.appendSlice(arena, planned.virtuals);
-    for (planned.virtual_exposures) |exposure| {
-        try virtuals.append(arena, plan.exposedVirtual(classes, exposure));
-    }
-    return virtuals.items;
-}
-
-fn mergedProperties(
-    arena: Allocator,
-    classes: []const plan.Class,
-    planned: *const plan.Class,
-) ![]const plan.ClassProperty {
-    var properties: std.ArrayList(plan.ClassProperty) = .empty;
-    try properties.appendSlice(arena, planned.properties);
-    for (planned.property_exposures) |exposure| {
-        try properties.append(arena, plan.exposedProperty(classes, exposure));
-    }
-    return properties.items;
 }
 
 fn virtualMetaText(
@@ -416,15 +390,22 @@ fn writeProperties(
     classes: []const plan.Class,
     planned: *const plan.Class,
 ) !void {
-    const properties = try mergedProperties(arena, classes, planned);
-    const extension_codes = try arena.alloc([]const u8, properties.len);
-    for (extension_codes) |*slot| slot.* = "";
+    const properties = try plan.mergedProperties(
+        arena,
+        classes,
+        planned.properties,
+        planned.property_exposures,
+        &plan.exposedProperty,
+    );
+    const renders = try arena.alloc(property_mod.PropertyRender, properties.len);
+    for (properties, renders) |*property, *slot| {
+        slot.* = .{ .property = property };
+    }
     return property_mod.writeBlock(
         writer,
         arena,
         types,
-        properties,
-        extension_codes,
+        renders,
         "",
     );
 }
@@ -942,14 +923,7 @@ fn writeImports(
     if (planned.imports.ownership) try writer.print("const ownership = @import(\"{s}ownership.zig\");\n", .{prefix});
     if (planned.imports.variant_args) try writer.print("const variant_args = @import(\"{s}variant_args.zig\");\n", .{prefix});
 
-    if (!std.mem.eql(u8, planned.zig_class_name, planned.name)) {
-        try writer.print("const {s} = {s};\n", .{ planned.zig_class_name, planned.name });
-    }
-
-    for (planned.imports.entries) |entry| {
-        if (std.mem.eql(u8, entry.name, planned.name)) continue;
-        try writer.print("const {s} = @import(\"{s}\").{s};\n", .{ entry.zig_name, entry.path, entry.name });
-    }
+    try imports_mod.writeClassImportsTail(writer, planned);
 }
 
 test "codegen class renderer compiles" {
@@ -1246,7 +1220,7 @@ fn initSignalTestPlan(arena: Allocator, classes: []const Api.Class) !SignalPlan 
         .resolver = resolver,
         .header_report = .{},
     };
-    const templates = try template_mod.load(arena, std.testing.io);
+    const templates = try template_mod.load(arena, std.testing.io, Options.default_custom_root);
     return .{
         .planned = try plan_build.build(arena, std.testing.io, api, signalTestOptions(), &templates),
     };
@@ -1532,11 +1506,10 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const generated_header = "// Generated by codegen. Do not edit.\n\n";
-
 const diagnostics = @import("../diagnostics.zig");
 const class_module = @import("../emit/class_module.zig");
 const docs = @import("../emit/docs.zig");
+const imports_mod = @import("../emit/imports.zig");
 const property_mod = @import("../emit/property.zig");
 const stream_mod = @import("../emit/stream.zig");
 const virtual_mod = @import("../emit/virtual.zig");

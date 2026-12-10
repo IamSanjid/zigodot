@@ -27,6 +27,21 @@ pub fn prepare(arena: Allocator, io: Io, output_dir: []const u8, label: []const 
     return classes_dir;
 }
 
+pub fn prepareApiDir(
+    arena: Allocator,
+    io: Io,
+    classes_dir: []const u8,
+    api_type: ?[]const u8,
+    label: []const u8,
+) !void {
+    const resolved_api_type = api_type orelse return;
+    const dir = try std.fs.path.join(arena, &.{ classes_dir, resolved_api_type });
+    Io.Dir.cwd().createDirPath(io, dir) catch |err| {
+        std.log.err("Failed to create {s} directory `{s}`: {}", .{ label, dir, err });
+        return err;
+    };
+}
+
 pub fn finish(
     arena: Allocator,
     io: Io,
@@ -60,8 +75,7 @@ fn writeApiAggregator(
     }
     aggregator.sortEntries(entries.items);
 
-    const dir = try std.fs.path.join(arena, &.{ output_dir, "classes", api_type });
-    const path = try std.fs.path.join(arena, &.{ dir, try std.mem.concat(arena, u8, &.{ api_type, ".zig" }) });
+    const path = try std.fs.path.join(arena, &.{ output_dir, try class_path.apiAggregatorFile(arena, api_type) });
     const file = try createAggregatorFile(io, path, spec.api_create_label);
     defer file.close(io);
 
@@ -95,7 +109,7 @@ fn writeRootAggregator(
     aggregator.sortNames(api_types.items);
     aggregator.sortEntries(outside.items);
 
-    const path = try std.fs.path.join(arena, &.{ output_dir, "classes", "classes.zig" });
+    const path = try std.fs.path.join(arena, &.{ output_dir, class_path.classesAggregatorFile });
     const file = try createAggregatorFile(io, path, spec.root_create_label);
     defer file.close(io);
 
@@ -132,6 +146,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
+const class_path = @import("../model/class_path.zig");
 const aggregator = @import("aggregator.zig");
 const imports_mod = @import("imports.zig");
 const stream_mod = @import("stream.zig");

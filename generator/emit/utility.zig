@@ -7,29 +7,16 @@ pub const AggregatorSpec = struct {
 };
 
 pub fn generate(
+    comptime Backend: type,
     comptime Options: type,
-    comptime WriteCategory: type,
-    comptime WriteAggregator: type,
     arena: Allocator,
     io: Io,
     types: *const TypePool,
     utility_functions: []const UtilityFunction,
-    output_dir: []const u8,
     options: Options,
     label: []const u8,
-    write_category: WriteCategory,
-    write_aggregator: WriteAggregator,
 ) !void {
-    comptime {
-        guards.requireFnShape(WriteCategory, "write_category", void, .{
-            Allocator, Io, *const TypePool, []const UtilityFunction, Options, UtilityCategory,
-        });
-        guards.requireFnShape(WriteAggregator, "write_aggregator", void, .{
-            Allocator, Io, Options, []const UtilityCategory,
-        });
-    }
-
-    const utility_dir = try std.fs.path.join(arena, &.{ output_dir, "utility" });
+    const utility_dir = try std.fs.path.join(arena, &.{ options.output_dir, "utility" });
     Io.Dir.cwd().createDirPath(io, utility_dir) catch |err| {
         std.log.err("Failed to create {s} directory `{s}`: {}", .{ label, utility_dir, err });
         return err;
@@ -54,9 +41,9 @@ pub fn generate(
     }.lessThan);
 
     for (categories.items) |category| {
-        try write_category(arena, io, types, utility_functions, options, category);
+        try Backend.writeCategory(arena, io, types, utility_functions, options, category);
     }
-    try write_aggregator(arena, io, options, categories.items);
+    try Backend.writeAggregator(arena, io, options, categories.items);
 }
 
 pub fn writeAggregator(
@@ -67,7 +54,7 @@ pub fn writeAggregator(
     spec: AggregatorSpec,
     extra_imports: []const u8,
 ) !void {
-    const path = try std.fs.path.join(arena, &.{ output_dir, "utility", "utility.zig" });
+    const path = try std.fs.path.join(arena, &.{ output_dir, class_path.utilityAggregatorFile });
     const file = Io.Dir.cwd().createFile(io, path, .{}) catch |err| {
         std.log.err("Failed to create {s} `{s}`: {}", .{ spec.create_label, path, err });
         return err;
@@ -87,12 +74,12 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
+const class_path = @import("../model/class_path.zig");
 const model_plan = @import("../model/plan.zig");
 const UtilityCategory = model_plan.UtilityCategory;
 const UtilityFunction = model_plan.UtilityFunction;
 const type_pool = @import("../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
 const aggregator = @import("aggregator.zig");
-const guards = @import("guards.zig");
 const stream_mod = @import("stream.zig");
 const text_mod = @import("text.zig");

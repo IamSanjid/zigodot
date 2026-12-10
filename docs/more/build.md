@@ -34,8 +34,7 @@ build contract.
 | `zig build bindgen` | raw generated bindings | Uses `gdext_bindgen_output_dir`. |
 | `zig build codegen` | codegen output | Runs codegen only (no bindgen); uses `gdext_codegen_output_dir`. `zig build gen` runs both backends. |
 | `zig build scan` | example class namespaces | Example scaffold; two scans configured in `build.zig`. |
-| `zig build test-gen` | generator test binary | Host-side generator tests. |
-| `zig build gen-bench` | cache-owned work roots | Opt-in generator harness: holds a run lock, runs bindgen and codegen for three iterations, reports per-backend and total wall time (median/min/max) plus deterministic output budgets (files, bytes, lines, tree hash), and compares or writes a stored baseline. `-- --warm` reuses one output root to measure the re-run path; the work tree is otherwise deleted after every run; `-- --keep` retains it, `-- --update-baseline` accepts a budget change, and `-- --iterations=N` changes the loop. Not part of `gen` or `test`. |
+| `zig build test-gen` | generator test binary | Host-side generator tests. Pass `-Dtest-filter=<text>` to run matching tests only. |
 | `zig build test-bindings` | bindings test binary | Hand-written bindings-layer tests: `src/godot/bindings/tests.zig` is the test root (imported by the hand-written `bindings.zig` hook) and covers the atomic lazy entry-point helpers in `lazy.zig`. It regenerates bindings/codegen first. Kept separate from `test-godot` because the bindings module is a separate Zig module. The action is built by `build/tests.zig`. |
 | `zig build test-godot` | test binary | Hand-written layer tests: regenerates first, then builds and runs `src/godot/tests.zig` (which imports `tests/all.zig`) and analyzes generated modules. The action is built by `build/tests.zig`. |
 | `zig build test-compile-errors` | nothing (analysis only) | Compiles one probe root per pinned diagnostic under `src/godot/tests/compile_errors/` with `expect_errors`; passes only when the expected text matches. Step defined in `build.zig`; probes built by `build/tests.zig`. |
@@ -59,6 +58,12 @@ is that `zig build test` depends on `test-godot` and `test-bindings`;
 template self-tests that `test` and `test-godot` never depend on. The test root
 follows `gdext_codegen_output_dir` and the bindings root
 `gdext_bindgen_output_dir`, so moving a layer moves its expected test tree.
+
+The generator import-graph check is a local maintainer tool, not a build
+step: from the repository root, run
+`zig run .notes/layer-check/layer_check.zig` manually. It walks
+`generator/` and checks every `@import` edge against the layer matrix in
+`.notes/layer-check/layers_scan.zig`.
 
 `build/tests.zig` builds the test actions: `godotTests`, `bindingsTests`,
 `compileErrorProbes`, and `liveTests` (which returns the game-process and direct
@@ -363,6 +368,7 @@ choose the bundle root with `--prefix`.
 | `-Dgdext_member_init` | `zero` | Initialization of generated extern struct members. |
 | `-Dgdext_strip_deprecation` | `false` | Strip deprecated interface/API members from generated output. |
 | `-Dgodot_bin` | PATH search | Godot executable used only by the `test-godot-live*` steps; when omitted, `addRun` searches PATH for `godot`/`godot4` and fails the step if none is found. |
+| `-Dtest-filter` | none | Only run generator tests matching this filter with `test-gen`. |
 | `-Doutdir` | none; required by `zig build template` | Generated-project destination; must be empty or nonexistent. |
 | `-Dname` | outdir basename | Generated project name; converted to snake_case (`NameIdent`) for the package name, entry symbol, and `.gdextension` filename. |
 | `-Dlevel` | `default` | `default` or `minimal` template scaffold; an unknown value fails configuration. |

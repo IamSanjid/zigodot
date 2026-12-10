@@ -1,4 +1,3 @@
-/// `virtuals` is own virtuals followed by exposed inherited virtuals.
 /// `required_extra`, `optional_extra`, and `struct_extra` are emitted verbatim.
 pub fn writeStruct(
     writer: *Io.Writer,
