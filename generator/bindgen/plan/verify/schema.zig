@@ -1,4 +1,11 @@
-pub fn verifyAgainstSchema(plan: *const Plan, api: *const Api, diagnostics: *shared_verify.Diagnostics) !void {
+pub fn verifyAgainstSchema(
+    plan: *const Plan,
+    api: *const Api,
+    diagnostics: *shared_verify.Diagnostics,
+    io: Io,
+    options: Options,
+    templates: *const template_mod.Set,
+) !void {
     const schema = api.schema;
     const resolver = &api.resolver;
 
@@ -36,7 +43,7 @@ pub fn verifyAgainstSchema(plan: *const Plan, api: *const Api, diagnostics: *sha
     }
     for (plan.classes) |class| {
         diagnostics.beginDeclaration(.class, class.name);
-        try verifyClass(&plan.types, api, plan, class);
+        try verifyClass(&plan.types, api, plan, class, io, options, templates);
     }
     try verifySharedClassArguments(plan);
 
@@ -49,6 +56,34 @@ pub fn verifyAgainstSchema(plan: *const Plan, api: *const Api, diagnostics: *sha
         .singleton = plan.singletons,
         .utility_function = plan.utility_functions,
     });
+}
+
+fn verifyGlobals(globals: Globals, schema: Schema) !void {
+    for (globals.constants, schema.global_constants) |planned, declared| {
+        if (!std.mem.eql(u8, planned.name, declared.name)) {
+            return fail(
+                "global constant `{s}` planned out of schema order (`{s}`)",
+                .{ planned.name, declared.name },
+            );
+        }
+        if (planned.value != declared.value) {
+            return fail(
+                "global constant {s}: planned value {d}, declaration has {d}",
+                .{ declared.name, planned.value, declared.value },
+            );
+        }
+    }
+    for (globals.enums, schema.global_enums) |planned, declared| {
+        if (!std.mem.eql(u8, planned.name, declared.name)) {
+            return fail(
+                "global enum `{s}` planned out of schema order (`{s}`)",
+                .{ planned.name, declared.name },
+            );
+        }
+        if (planned.zig_name.len == 0) {
+            return fail("global enum {s}: planned generated name is empty", .{planned.name});
+        }
+    }
 }
 
 fn verifySharedClassArguments(plan: *const Plan) !void {
@@ -64,8 +99,22 @@ fn verifySharedClassArguments(plan: *const Plan) !void {
             }
             const owned = plan.classes[exposure.owner_class_index].methods[exposure.member_index];
             const view = exposedMethod(plan.classes, exposure);
-            try expectSharedArguments("method", class.name, owned.name, view.arguments, owned.arguments);
-            try expectSharedReturns("method", class.name, owned.name, view.returns, owned.returns);
+            try shared_exposure.expectSharedArguments(
+                "method",
+                class.name,
+                owned.name,
+                view.arguments.len,
+                @intFromPtr(view.arguments.ptr),
+                owned.arguments.len,
+                @intFromPtr(owned.arguments.ptr),
+            );
+            try shared_exposure.expectSharedReturns(
+                "method",
+                class.name,
+                owned.name,
+                @intFromPtr(view.returns),
+                @intFromPtr(owned.returns),
+            );
         }
         for (class.virtual_exposures) |exposure| {
             if (exposure.owner_class_index >= plan.classes.len or
@@ -75,8 +124,22 @@ fn verifySharedClassArguments(plan: *const Plan) !void {
             }
             const owned = plan.classes[exposure.owner_class_index].virtuals[exposure.member_index];
             const view = exposedVirtual(plan.classes, exposure);
-            try expectSharedArguments("virtual", class.name, owned.name, view.arguments, owned.arguments);
-            try expectSharedReturns("virtual", class.name, owned.name, view.returns, owned.returns);
+            try shared_exposure.expectSharedArguments(
+                "virtual",
+                class.name,
+                owned.name,
+                view.arguments.len,
+                @intFromPtr(view.arguments.ptr),
+                owned.arguments.len,
+                @intFromPtr(owned.arguments.ptr),
+            );
+            try shared_exposure.expectSharedReturns(
+                "virtual",
+                class.name,
+                owned.name,
+                @intFromPtr(view.returns),
+                @intFromPtr(owned.returns),
+            );
         }
         for (class.signal_exposures) |exposure| {
             if (exposure.owner_class_index >= plan.classes.len or
@@ -86,45 +149,42 @@ fn verifySharedClassArguments(plan: *const Plan) !void {
             }
             const owned = plan.classes[exposure.owner_class_index].signals[exposure.member_index];
             const view = exposedSignal(plan.classes, exposure);
-            try expectSharedArguments("signal", class.name, owned.name, view.arguments, owned.arguments);
+            try shared_exposure.expectSharedArguments(
+                "signal",
+                class.name,
+                owned.name,
+                view.arguments.len,
+                @intFromPtr(view.arguments.ptr),
+                owned.arguments.len,
+                @intFromPtr(owned.arguments.ptr),
+            );
         }
     }
 }
 
-fn expectSharedArguments(
-    comptime kind: []const u8,
-    class_name: []const u8,
-    member_name: []const u8,
-    borrowed: anytype,
-    owned: @TypeOf(borrowed),
-) !void {
-    if (borrowed.len != owned.len) {
-        return fail(
-            "class {s} {s} {s}: inherited argument count {d}, declaring entry has {d}",
-            .{ class_name, kind, member_name, borrowed.len, owned.len },
-        );
+fn builtinShellView(arena: Allocator, builtin: Builtin) !BuiltinShellView {
+    const methods = try arena.alloc(BuiltinShellView.MethodFact, builtin.methods.len);
+    for (builtin.methods, methods) |method, *fact| {
+        fact.* = .{
+            .name = method.name,
+            .description = method.description,
+            .is_vararg = method.is_vararg,
+            .is_const = method.is_const,
+            .is_static = method.is_static,
+            .hash = method.hash,
+            .hash_compatibility = method.hash_compatibility,
+            .arguments = method.arguments,
+        };
     }
-    if (borrowed.len != 0 and @intFromPtr(borrowed.ptr) != @intFromPtr(owned.ptr)) {
-        return fail(
-            "class {s} {s} {s}: inherited arguments are a copy, not the declaring entry's slice",
-            .{ class_name, kind, member_name },
-        );
-    }
-}
-
-fn expectSharedReturns(
-    comptime kind: []const u8,
-    class_name: []const u8,
-    member_name: []const u8,
-    borrowed: anytype,
-    owned: @TypeOf(borrowed),
-) !void {
-    if (@intFromPtr(borrowed) != @intFromPtr(owned)) {
-        return fail(
-            "class {s} {s} {s}: inherited return spec is a copy, not the declaring entry's",
-            .{ class_name, kind, member_name },
-        );
-    }
+    return .{
+        .name = builtin.name,
+        .docs = builtin.docs,
+        .has_destructor = builtin.has_destructor,
+        .methods = methods,
+        .constructors = builtin.constructors,
+        .operators = builtin.operators,
+        .enums = builtin.enums,
+    };
 }
 
 fn verifyBuiltin(
@@ -137,8 +197,20 @@ fn verifyBuiltin(
     if (!std.mem.eql(u8, builtin.name, entry.name)) {
         return fail("builtin `{s}` was planned for catalog entry `{s}`", .{ builtin.name, entry.name });
     }
-    if (api.resolver.builtinClass(entry.name)) |declared| {
-        try verifyBuiltinShell(builtin, declared);
+    var file_buffer: [256]u8 = undefined;
+    var fixed: Io.Writer = .fixed(&file_buffer);
+    names.writeSnake(&fixed, entry.name) catch {
+        return fail("builtin {s}: file name exceeds the verifier buffer", .{entry.name});
+    };
+    if (!std.mem.eql(u8, builtin.file_name, fixed.buffered())) {
+        return fail(
+            "builtin {s}: planned file name `{s}`, schema spells `{s}`",
+            .{ entry.name, builtin.file_name, fixed.buffered() },
+        );
+    }
+    const declared = api.resolver.builtinClass(entry.name);
+    if (declared) |class| {
+        try verifyBuiltinShell(try builtinShellView(api.resolver.arena, builtin), class);
     } else if (builtin.docs.brief != null or builtin.docs.description != null or
         builtin.has_destructor or builtin.methods.len != 0 or builtin.constructors.len != 0 or
         builtin.operators.len != 0 or builtin.enums.len != 0)
@@ -156,7 +228,7 @@ fn verifyBuiltin(
         );
     }
 
-    const expected_layout: ?[]const model.MemberOffset = if (entry.class != null)
+    const expected_layout: ?[]const model.MemberOffset = if (declared != null)
         builtin_catalog.findOffsets(offsets, entry.name)
     else
         null;
@@ -215,7 +287,7 @@ fn verifyBuiltin(
         try shared_verify.verifyScalarTypeUse(types, method.returns);
         try verifyResultInit(types, entry.name, method.name, method.returns);
         const expected_has_options = !method.is_vararg and
-            option_fields.hasBuiltinOptions(method.arguments);
+            plan_mod.argumentsHaveDefault(method.arguments);
         if (method.has_options != expected_has_options) {
             return fail(
                 "builtin {s} method {s}: has_options is {}, option fields require {}",
@@ -245,111 +317,29 @@ fn verifyBuiltin(
             accountImports(&expected_imports, types, right);
         }
     }
+    expected_imports.lazy = builtinUsesLazy(
+        builtin.has_destructor,
+        builtin.constructors.len,
+        builtin.operators.len,
+        builtin.methods,
+    );
     if (!importsEqual(builtin.imports, expected_imports)) {
         return fail(
-            "builtin {s}: planned imports {{classes={}, enums={}, native={}}}, signatures require {{classes={}, enums={}, native={}}}",
+            "builtin {s}: planned imports {{classes={}, enums={}, native={}, interface={}, lazy={}}}, signatures require {{classes={}, enums={}, native={}, interface={}, lazy={}}}",
             .{
                 entry.name,
                 builtin.imports.classes,
                 builtin.imports.enums,
                 builtin.imports.native,
+                builtin.imports.interface,
+                builtin.imports.lazy,
                 expected_imports.classes,
                 expected_imports.enums,
                 expected_imports.native,
+                expected_imports.interface,
+                expected_imports.lazy,
             },
         );
-    }
-}
-
-fn verifyBuiltinShell(builtin: Builtin, declared: *const model.BuiltinClass) !void {
-    if (!optionalStringsEqual(builtin.docs.brief, declared.brief_description)) {
-        return fail("builtin {s}: planned brief description differs from the declaration", .{builtin.name});
-    }
-    if (!optionalStringsEqual(builtin.docs.description, declared.description)) {
-        return fail("builtin {s}: planned description differs from the declaration", .{builtin.name});
-    }
-    if (builtin.has_destructor != declared.has_destructor) {
-        return fail("builtin {s}: planned has_destructor disagrees with the declaration", .{builtin.name});
-    }
-    try shared_verify.expectCount("builtin methods", builtin.methods.len, declared.methods.len);
-    for (builtin.methods, declared.methods) |planned, decl| {
-        if (!std.mem.eql(u8, planned.name, decl.name)) {
-            return fail("builtin {s}: method `{s}` planned under `{s}`", .{ builtin.name, planned.name, decl.name });
-        }
-        if (!optionalStringsEqual(planned.description, decl.description)) {
-            return fail("builtin {s} method {s}: planned description differs from the declaration", .{ builtin.name, decl.name });
-        }
-        if (planned.is_vararg != decl.is_vararg or planned.is_const != decl.is_const or
-            planned.is_static != decl.is_static)
-        {
-            return fail("builtin {s} method {s}: planned flags disagree with the declaration", .{ builtin.name, decl.name });
-        }
-        if (planned.hash != decl.hash or !std.mem.eql(u32, planned.hash_compatibility, decl.hash_compatibility)) {
-            return fail("builtin {s} method {s}: planned hashes disagree with the declaration", .{ builtin.name, decl.name });
-        }
-        try shared_verify.expectCount("builtin method arguments", planned.arguments.len, decl.arguments.len);
-        for (planned.arguments, decl.arguments) |argument, declared_argument| {
-            try verifyBuiltinArgument(argument, declared_argument, builtin.name, decl.name);
-        }
-    }
-    try shared_verify.expectCount("builtin constructors", builtin.constructors.len, declared.constructors.len);
-    for (builtin.constructors, declared.constructors) |planned, decl| {
-        if (planned.index != decl.index) {
-            return fail("builtin {s}: constructor {d} planned for index {d}", .{ builtin.name, decl.index, planned.index });
-        }
-        if (!optionalStringsEqual(planned.description, decl.description)) {
-            return fail("builtin {s} constructor {d}: planned description differs from the declaration", .{ builtin.name, decl.index });
-        }
-        try shared_verify.expectCount("builtin constructor arguments", planned.arguments.len, decl.arguments.len);
-        for (planned.arguments, decl.arguments) |argument, declared_argument| {
-            try verifyBuiltinArgument(argument, declared_argument, builtin.name, "constructor");
-        }
-    }
-    try shared_verify.expectCount("builtin operators", builtin.operators.len, declared.operators.len);
-    for (builtin.operators, declared.operators) |planned, decl| {
-        if (!std.mem.eql(u8, planned.name, decl.name)) {
-            return fail("builtin {s}: operator `{s}` planned under `{s}`", .{ builtin.name, planned.name, decl.name });
-        }
-        if (!optionalStringsEqual(planned.description, decl.description)) {
-            return fail("builtin {s} operator {s}: planned description differs from the declaration", .{ builtin.name, decl.name });
-        }
-        if (!optionalStringsEqual(planned.right_type, decl.right_type)) {
-            return fail("builtin {s} operator {s}: planned right type differs from the declaration", .{ builtin.name, decl.name });
-        }
-    }
-    try shared_verify.expectCount("builtin enums", builtin.enums.len, declared.enums.len);
-    for (builtin.enums, declared.enums) |planned, decl| {
-        if (!std.mem.eql(u8, planned.name, decl.name)) {
-            return fail("builtin {s}: enum `{s}` planned under `{s}`", .{ builtin.name, planned.name, decl.name });
-        }
-    }
-}
-
-fn verifyBuiltinArgument(
-    planned: Argument,
-    declared: model.Argument,
-    owner: []const u8,
-    member: []const u8,
-) !void {
-    if (!std.mem.eql(u8, planned.name, declared.name)) {
-        return fail("{s} {s}: argument `{s}` planned under `{s}`", .{ owner, member, planned.name, declared.name });
-    }
-    if (!std.mem.eql(u8, planned.type, declared.type)) {
-        return fail("{s} {s} argument {s}: planned type `{s}`, declaration has `{s}`", .{
-            owner, member, declared.name, planned.type, declared.type,
-        });
-    }
-    if ((planned.default == null) != (declared.default_value == null)) {
-        return fail("{s} {s} argument {s}: planned default disagrees with the declaration", .{
-            owner, member, declared.name,
-        });
-    }
-    if (planned.default) |default| {
-        if (!std.mem.eql(u8, default.value, declared.default_value.?)) {
-            return fail("{s} {s} argument {s}: planned default `{s}`, declaration has `{s}`", .{
-                owner, member, declared.name, default.value, declared.default_value.?,
-            });
-        }
     }
 }
 
@@ -404,76 +394,12 @@ fn verifyNativeStructure(structure: NativeStructure, declared: model.NativeStruc
     }
 }
 
-fn verifySingleton(
-    resolver: *const type_resolver.TypeResolver,
-    singleton: Singleton,
-    declared: model.Singleton,
-) !void {
-    if (!std.mem.eql(u8, singleton.name, declared.name)) {
-        return fail(
-            "singleton `{s}` planned out of schema order (`{s}`)",
-            .{ singleton.name, declared.name },
-        );
-    }
-    const info = resolver.classInfo(declared.type) orelse return fail(
-        "planned singleton {s} names unknown class type {s}",
-        .{ singleton.name, declared.type },
-    );
-    var buf: [256]u8 = undefined;
-    var fixed: Io.Writer = .fixed(&buf);
-    try class_path.writeQualifiedName(&fixed, info.class);
-    if (!std.mem.eql(u8, singleton.class_path, fixed.buffered())) {
-        return fail(
-            "singleton {s}: planned class path `{s}`, expected `{s}`",
-            .{ singleton.name, singleton.class_path, fixed.buffered() },
-        );
-    }
-}
-
-fn verifyGlobals(globals: Globals, schema: Schema) !void {
-    for (globals.constants, schema.global_constants) |planned, declared| {
-        if (!std.mem.eql(u8, planned.name, declared.name)) {
-            return fail(
-                "global constant `{s}` planned out of schema order (`{s}`)",
-                .{ planned.name, declared.name },
-            );
-        }
-        if (planned.value != declared.value) {
-            return fail(
-                "global constant {s}: planned value {d}, declaration has {d}",
-                .{ declared.name, planned.value, declared.value },
-            );
-        }
-    }
-    for (globals.enums, schema.global_enums) |planned, declared| {
-        if (!std.mem.eql(u8, planned.name, declared.name)) {
-            return fail(
-                "global enum `{s}` planned out of schema order (`{s}`)",
-                .{ planned.name, declared.name },
-            );
-        }
-        if (planned.zig_name.len == 0) {
-            return fail("global enum {s}: planned generated name is empty", .{planned.name});
-        }
-    }
-}
-
 fn verifyUtilityFunction(
     types: *const TypePool,
     function: UtilityFunction,
     declared: model.UtilityFunction,
 ) !void {
-    if (!std.mem.eql(u8, function.name, declared.name)) {
-        return fail(
-            "utility function `{s}` planned out of schema order (`{s}`)",
-            .{ function.name, declared.name },
-        );
-    }
-    try shared_verify.expectCount("utility arguments", function.arguments.len, declared.arguments.len);
-    for (function.arguments) |argument| {
-        try shared_verify.verifyScalarTypeUse(types, argument.type_use);
-    }
-    try shared_verify.verifyScalarTypeUse(types, function.returns);
+    try shared_schema.verifyUtilityFunction(types, function, declared);
     try verifyResultInit(types, "utility", function.name, function.returns);
 }
 
@@ -489,8 +415,12 @@ const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
 const model = @import("../../../model/Api.zig");
 const names = @import("../../../model/names.zig");
-const option_fields = @import("../../../model/options.zig");
-const shared_verify = @import("../../../model/plan_verify.zig");
+const shared_verify = @import("../../../model/verify/plan.zig");
+const shared_exposure = @import("../../../model/verify/exposure.zig");
+const shared_schema = @import("../../../model/verify/schema.zig");
+const verifyBuiltinShell = shared_schema.verifyBuiltinShell;
+const BuiltinShellView = shared_schema.BuiltinShellView;
+const verifySingleton = shared_schema.verifySingleton;
 const class_path = @import("../../../model/class_path.zig");
 const type_resolver = @import("../../../model/types/resolver.zig");
 
@@ -534,12 +464,13 @@ const verifyArgumentDefault = helpers.verifyArgumentDefault;
 const verifyResultInit = helpers.verifyResultInit;
 
 const shared_build = @import("../imports.zig");
+const template_mod = @import("../../templates.zig");
+const builtinUsesLazy = shared_build.builtinUsesLazy;
 const ClassImportBuilder = shared_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
 const containsName = shared_build.containsName;
-const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 
 const plan_class = @import("class.zig");
 const verifyClass = plan_class.verifyClass;

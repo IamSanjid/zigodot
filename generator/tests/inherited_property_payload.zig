@@ -58,12 +58,14 @@ test "custom extend on an inherited property renders the owner descriptor from t
     const parsed = try Schema.parse(arena, src);
     const catalog = try builtin_catalog.collect(arena, parsed.value, config);
     const api = try Api.init(arena, parsed.value, config, catalog);
-    const planned = try bindgen_plan_build.build(arena, api, bindgen_options{
+    const build_options: bindgen_options = .{
         .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
         .interface_json = "interface.json",
         .output_dir = "bindgen-out",
-    });
-    try bindgen_plan_verify.verify(&planned, &api);
+    };
+    const template_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
+    const planned = try bindgen_plan_build.build(arena, io, api, build_options, &template_set);
+    try bindgen_plan_verify.verify(&planned, &api, io, build_options, &template_set);
 
     const base = findClass(planned.classes, "HoverPayloadBase");
     const child = findClass(planned.classes, "HoverPayloadChild");
@@ -101,7 +103,6 @@ test "custom extend on an inherited property renders the owner descriptor from t
         \\// @section_end extend payload_index
         \\
     );
-    const template_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
     const render_options: bindgen_options = .{
         .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
         .interface_json = "interface.json",

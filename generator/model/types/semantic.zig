@@ -6,35 +6,26 @@ pub const SemanticTypeId = enum(u32) {
 };
 
 pub const SemanticTypes = struct {
-    arena: Allocator,
-
-    entries: std.ArrayList(TypeRef) = .empty,
-
-    ids: std.HashMapUnmanaged(TypeRef, SemanticTypeId, Context, std.hash_map.default_max_load_percentage) = .empty,
+    inner: Interner(TypeRef, SemanticTypeId, Context),
 
     pub fn init(arena: Allocator) SemanticTypes {
-        return .{ .arena = arena };
+        return .{ .inner = .init(arena) };
     }
 
     pub fn intern(self: *SemanticTypes, semantic_ref: TypeRef) Allocator.Error!SemanticTypeId {
-        const gop = try self.ids.getOrPutContext(self.arena, semantic_ref, .{});
-        if (gop.found_existing) return gop.value_ptr.*;
-        const id: SemanticTypeId = @fromBackingInt(@intCast(self.entries.items.len));
-        try self.entries.append(self.arena, semantic_ref);
-        gop.value_ptr.* = id;
-        return id;
+        return self.inner.intern(semantic_ref);
     }
 
     pub fn ref(self: *const SemanticTypes, id: SemanticTypeId) TypeRef {
-        return self.entries.items[@backingInt(id)];
+        return self.inner.get(id);
     }
 
     pub fn lookup(self: *const SemanticTypes, semantic_ref: TypeRef) ?SemanticTypeId {
-        return self.ids.getContext(semantic_ref, .{});
+        return self.inner.lookup(semantic_ref);
     }
 
     pub fn len(self: *const SemanticTypes) usize {
-        return self.entries.items.len;
+        return self.inner.len();
     }
 };
 
@@ -124,5 +115,7 @@ test "lookup answers identity questions without interning" {
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
+const type_intern = @import("intern.zig");
+const Interner = type_intern.Interner;
 const type_ref = @import("ref.zig");
 const TypeRef = type_ref.TypeRef;

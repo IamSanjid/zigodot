@@ -1,10 +1,13 @@
 pub fn buildClasses(
     arena: Allocator,
+    io: Io,
     types: *TypePool,
     api: *const Api,
     resolver: *type_resolver.TypeResolver,
     real_name: []const u8,
     shared: []const lowered.Class,
+    options: Options,
+    templates: *const template_mod.Set,
 ) ![]const Class {
     const classes = try arena.alloc(Class, api.resolver.infos.len);
 
@@ -48,8 +51,20 @@ pub fn buildClasses(
             index,
             classes,
         );
+        const sections = try custom_code.loadClassSections(
+            arena,
+            io,
+            options.custom_root,
+            options.custom_cache,
+            &classes[index],
+            false,
+        );
+        const active_templates = try templates.*.filtered(arena, .class, classes[index].name, classes[index].template_ancestry);
         var builder: ClassImportBuilder = .{ .arena = arena, .types = types };
-        try accountClassImports(&builder, classes, classes[index]);
+        try accountClassImports(&builder, classes, classes[index], .{
+            .sections = sections,
+            .templates = &active_templates,
+        });
         classes[index].imports = try builder.finish(&api.resolver, classes[index].api_type, classes[index].name);
     }
     return classes;
@@ -257,10 +272,9 @@ const declaration = @import("../../../model/decl.zig");
 const defaults = @import("../../../model/defaults.zig");
 const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
-const lowered_verify = @import("../../../model/lowered_verify.zig");
+const lowered_verify = @import("../../../model/verify/lowered.zig");
 const names = @import("../../../model/names.zig");
-const option_fields = @import("../../../model/options.zig");
-const plan_verify = @import("../../../model/plan_verify.zig");
+const plan_verify = @import("../../../model/verify/plan.zig");
 const semantic_types = @import("../../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../../../model/types/pool.zig");
@@ -270,7 +284,9 @@ const type_ref = @import("../../../model/types/ref.zig");
 const class_path = @import("../../../model/class_path.zig");
 const type_resolver = @import("../../../model/types/resolver.zig");
 const Options = @import("../../Options.zig");
+const custom_code = @import("../../custom.zig");
 const default_emit = @import("../../default_emit.zig");
+const template_mod = @import("../../templates.zig");
 const variant_support = @import("../../variant_support.zig");
 
 const shared_build = @import("../imports.zig");
@@ -278,7 +294,6 @@ const ClassImportBuilder = shared_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
-const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 
 const plan_mod = @import("../../plan.zig");
 const Plan = plan_mod.Plan;

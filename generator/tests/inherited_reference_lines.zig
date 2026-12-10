@@ -92,18 +92,6 @@ test "inherited reference lines follow the docs-hover policy" {
     const bindgen_api = try Api.init(arena, parsed.value, config, catalog);
     const codegen_api = try Api.init(arena, parsed.value, config, catalog);
 
-    const bindgen_planned = try bindgen_plan_build.build(arena, bindgen_api, bindgen_options{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
-        .interface_json = "interface.json",
-        .output_dir = "bindgen-out",
-    });
-    try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api);
-    const codegen_planned = try codegen_plan_build.build(arena, codegen_api, codegen_options{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
-        .output_dir = "codegen-out",
-    });
-    try codegen_plan_verify.verify(&codegen_planned, &codegen_api);
-
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const tmp_root = try std.fmt.allocPrint(arena, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
@@ -114,6 +102,16 @@ test "inherited reference lines follow the docs-hover policy" {
         .interface_json = "interface.json",
         .output_dir = try std.fs.path.join(arena, &.{ tmp_root, "bindgen" }),
     };
+    const codegen_templates_set = try codegen_templates.load(arena, io);
+    const codegen_opts: codegen_options = .{
+        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
+        .output_dir = try std.fs.path.join(arena, &.{ tmp_root, "codegen" }),
+    };
+
+    const bindgen_planned = try bindgen_plan_build.build(arena, io, bindgen_api, bindgen_opts, &bindgen_templates_set);
+    try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api, io, bindgen_opts, &bindgen_templates_set);
+    const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_opts, &codegen_templates_set);
+    try codegen_plan_verify.verify(&codegen_planned, &codegen_api, io, codegen_opts, &codegen_templates_set);
     const bindgen_dir = try bindgen_class_gen.prepare(arena, io, bindgen_opts);
     for (bindgen_planned.classes) |*planned_class| {
         try bindgen_class_gen.render(arena, io, bindgen_opts, planned_class, bindgen_planned.classes, &bindgen_planned.types, &bindgen_templates_set, bindgen_dir);
@@ -161,11 +159,6 @@ test "inherited reference lines follow the docs-hover policy" {
     try std.testing.expectEqual(@as(usize, 0), countOccurrences(timer_src, "Largest id."));
     try std.testing.expectEqual(@as(usize, 0), countOccurrences(timer_src, "Instance name."));
 
-    const codegen_templates_set = try codegen_templates.load(arena, io);
-    const codegen_opts: codegen_options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
-        .output_dir = try std.fs.path.join(arena, &.{ tmp_root, "codegen" }),
-    };
     const codegen_dir = try codegen_class_gen.prepare(arena, io, codegen_opts);
     for (codegen_planned.classes) |*planned_class| {
         try codegen_class_gen.render(arena, io, codegen_opts, planned_class, codegen_planned.classes, &codegen_planned.types, &codegen_templates_set, codegen_dir);

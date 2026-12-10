@@ -6,33 +6,24 @@ pub const TypeId = enum(u32) {
 };
 
 pub const TypePool = struct {
-    arena: Allocator,
-
     semantic: SemanticTypes,
 
-    entries: std.ArrayList(ResolvedType) = .empty,
-
-    ids: std.HashMapUnmanaged(ResolvedType, TypeId, Context, std.hash_map.default_max_load_percentage) = .empty,
+    inner: Interner(ResolvedType, TypeId, Context),
 
     pub fn init(arena: Allocator) TypePool {
-        return .{ .arena = arena, .semantic = .init(arena) };
+        return .{ .semantic = .init(arena), .inner = .init(arena) };
     }
 
     pub fn intern(self: *TypePool, value: ResolvedType) Allocator.Error!TypeId {
-        const gop = try self.ids.getOrPutContext(self.arena, value, .{});
-        if (gop.found_existing) return gop.value_ptr.*;
-        const id: TypeId = @fromBackingInt(@intCast(self.entries.items.len));
-        try self.entries.append(self.arena, value);
-        gop.value_ptr.* = id;
-        return id;
+        return self.inner.intern(value);
     }
 
     pub fn resolved(self: *const TypePool, id: TypeId) ResolvedType {
-        return self.entries.items[@backingInt(id)];
+        return self.inner.get(id);
     }
 
     pub fn len(self: *const TypePool) usize {
-        return self.entries.items.len;
+        return self.inner.len();
     }
 };
 
@@ -204,8 +195,10 @@ test "ids are stable insertion-order indexes" {
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
+const type_intern = @import("intern.zig");
+const Interner = type_intern.Interner;
+const resolved_type = @import("resolved.zig");
+const ResolvedType = resolved_type.ResolvedType;
 const semantic_types = @import("semantic.zig");
 const SemanticTypes = semantic_types.SemanticTypes;
 const type_ref = @import("ref.zig");
-const type_resolver = @import("resolver.zig");
-const ResolvedType = type_resolver.ResolvedType;

@@ -5,67 +5,41 @@ pub fn render(
     options: Options,
     templates: *const template_mod.Set,
 ) !void {
-    const builtins_dir = try builtin_gen.prepare(arena, io, options);
-    const classes_dir = try class_gen.prepare(arena, io, options);
-
-    var categories: Categories = .{};
-    for (planned.declarations) |entry| {
-        switch (entry) {
-            .builtin => |builtin| try builtin_gen.render(arena, io, options, builtin, planned, templates, builtins_dir),
-            .class => |planned_class| try class_gen.render(
-                arena,
-                io,
-                options,
-                planned_class,
-                planned.classes,
-                &planned.types,
-                templates,
-                classes_dir,
-            ),
-            .global_constant, .global_enum => try dispatchCategory(&categories, .globals, arena, io, planned, options),
-            .native_structure => try dispatchCategory(&categories, .native, arena, io, planned, options),
-            .singleton => try dispatchCategory(&categories, .singletons, arena, io, planned, options),
-            .utility_function => try dispatchCategory(&categories, .utility, arena, io, planned, options),
-        }
-
-        try faults.afterRenderUnit();
-    }
-
-    try builtin_gen.finish(arena, io, planned, options, builtins_dir);
-    try class_gen.finish(arena, io, options, planned.classes);
-
-    for (std.enums.values(Category)) |category| {
-        try dispatchCategory(&categories, category, arena, io, planned, options);
-    }
-    categories.expectComplete();
+    const hooks = .{
+        .prepare = prepare,
+        .render_builtin = builtin_gen.render,
+        .render_class = class_gen.render,
+        .finish = finish,
+        .render_category = renderCategory,
+    };
+    try emit_dispatch.render(*const plan.Plan, Options, @TypeOf(hooks), arena, io, planned, options, templates, hooks);
 }
 
-const Category = enum { globals, native, singletons, utility };
+fn prepare(arena: Allocator, io: Io, options: Options) !emit_dispatch.Dirs {
+    return .{
+        .builtins = try builtin_gen.prepare(arena, io, options),
+        .classes = try class_gen.prepare(arena, io, options),
+    };
+}
 
-const Categories = struct {
-    claimed: [std.enums.values(Category).len]bool = @splat(false),
-
-    fn claim(self: *Categories, category: Category) bool {
-        const index = @backingInt(category);
-        if (self.claimed[index]) return false;
-        self.claimed[index] = true;
-        return true;
-    }
-
-    fn expectComplete(self: *const Categories) void {
-        for (self.claimed) |claimed| std.debug.assert(claimed);
-    }
-};
-
-fn dispatchCategory(
-    categories: *Categories,
-    category: Category,
+fn finish(
     arena: Allocator,
     io: Io,
     planned: *const plan.Plan,
     options: Options,
+    dirs: emit_dispatch.Dirs,
 ) !void {
-    if (!categories.claim(category)) return;
+    try builtin_gen.finish(arena, io, planned, options, dirs.builtins);
+    try class_gen.finish(arena, io, options, planned.classes);
+}
+
+fn renderCategory(
+    arena: Allocator,
+    io: Io,
+    planned: *const plan.Plan,
+    options: Options,
+    category: emit_dispatch.Category,
+) !void {
     switch (category) {
         .globals => try global_gen.generate(arena, io, planned.globals, options),
         .native => try native_gen.generate(arena, io, planned, options),
@@ -74,23 +48,11 @@ fn dispatchCategory(
     }
 }
 
-test "category claims start every whole-file renderer exactly once" {
-    var categories: Categories = .{};
-
-    try std.testing.expect(categories.claim(.globals));
-    try std.testing.expect(!categories.claim(.globals));
-    try std.testing.expect(categories.claim(.native));
-    try std.testing.expect(!categories.claim(.native));
-    try std.testing.expect(categories.claim(.singletons));
-    try std.testing.expect(categories.claim(.utility));
-    categories.expectComplete();
-}
-
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const faults = @import("../faults.zig");
+const emit_dispatch = @import("../emit/dispatch.zig");
 const Options = @import("Options.zig");
 const builtin_gen = @import("builtin.zig");
 const class_gen = @import("class.zig");

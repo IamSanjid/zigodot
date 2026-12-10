@@ -1,9 +1,15 @@
-pub fn verify(plan: *const Plan, api: *const Api) !void {
+pub fn verify(
+    plan: *const Plan,
+    api: *const Api,
+    io: Io,
+    options: Options,
+    templates: *const template_mod.Set,
+) !void {
     var bundle: shared_verify.Diagnostics = .{};
     shared_verify.beginBundle(&bundle);
     defer shared_verify.endBundle();
 
-    verifyAgainstSchema(plan, api, &bundle) catch |err| {
+    verifyAgainstSchema(plan, api, &bundle, io, options, templates) catch |err| {
         _ = bundle.finish() catch {};
         return err;
     };
@@ -67,7 +73,11 @@ fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !
             diagnostics.check(method.name, "options policy", verifyBuiltinOptionsPolicy(method));
             for (method.arguments) |argument| {
                 if (argument.default) |default| {
-                    diagnostics.check(method.name, "inline default literal", shared_verify.verifyInlineDefaultLiteral(default));
+                    diagnostics.check(
+                        method.name,
+                        "inline default literal",
+                        shared_verify.verifyInlineDefaultLiteral(default.value, default.inline_default, default.inline_zig),
+                    );
                 }
             }
         }
@@ -169,7 +179,7 @@ fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !
         diagnostics.check(
             function.name,
             "utility argument type uses",
-            verifyStructureArguments(&plan.types, function.arguments, true),
+            verifyUtilityStructureArguments(&plan.types, function.arguments, true),
         );
         diagnostics.check(
             function.name,
@@ -179,8 +189,8 @@ fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !
     }
     for (plan.classes) |class| {
         diagnostics.beginDeclaration(.class, class.name);
-        diagnostics.check(class.name, "class shell", shared_verify.verifyClassStructure(plan.classes, class));
-        diagnostics.check(class.name, "class type uses", shared_verify.verifyClassTypeUses(&plan.types, class, true));
+        diagnostics.check(class.name, "class shell", verifyClassStructure(plan.classes, class));
+        diagnostics.check(class.name, "class type uses", verifyClassTypeUses(&plan.types, class, true));
         for (class.signals) |signal| {
             for (signal.arguments) |argument| {
                 diagnostics.check(
@@ -194,7 +204,7 @@ fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !
             diagnostics.check(
                 method.name,
                 "argument default order",
-                shared_verify.verifyDefaultOrder(method.name, method.arguments),
+                shared_verify.verifyClassDefaultOrder(method.name, method.arguments),
             );
             for (method.arguments) |argument| {
                 diagnostics.check(
@@ -203,7 +213,11 @@ fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !
                     shared_verify.verifyProjectedTypeUse(&plan.types, argument.type_use, true, true),
                 );
                 if (argument.default) |default| {
-                    diagnostics.check(method.name, "inline default literal", shared_verify.verifyInlineDefaultLiteral(default));
+                    diagnostics.check(
+                        method.name,
+                        "inline default literal",
+                        shared_verify.verifyInlineDefaultLiteral(default.value, default.inline_default, default.inline_zig),
+                    );
                 }
             }
             diagnostics.check(
@@ -217,14 +231,20 @@ fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !
     try diagnostics.finish();
 }
 
-fn verifyStructureArguments(pool: *const TypePool, arguments: anytype, require_scalar: bool) !void {
+fn verifyStructureArguments(pool: *const TypePool, arguments: []const Argument, require_scalar: bool) !void {
+    for (arguments) |argument| {
+        try shared_verify.verifyProjectedTypeUse(pool, argument.type_use, true, require_scalar);
+    }
+}
+
+fn verifyUtilityStructureArguments(pool: *const TypePool, arguments: []const UtilityArgument, require_scalar: bool) !void {
     for (arguments) |argument| {
         try shared_verify.verifyProjectedTypeUse(pool, argument.type_use, true, require_scalar);
     }
 }
 
 fn verifyBuiltinOptionsPolicy(method: Method) shared_verify.StructureError!void {
-    const expected_options = !method.is_vararg and option_fields.hasBuiltinOptions(method.arguments);
+    const expected_options = !method.is_vararg and plan_mod.argumentsHaveDefault(method.arguments);
     if (method.has_options == expected_options) return;
     shared_verify.report(
         "builtin method {s}: has_options is {}, planned defaults require {}",
@@ -234,13 +254,18 @@ fn verifyBuiltinOptionsPolicy(method: Method) shared_verify.StructureError!void 
 }
 
 fn verifyClassOptionsPolicy(class_name: []const u8, method: ClassMethod) shared_verify.StructureError!void {
-    const expected_options = !method.is_virtual and !method.is_vararg and option_fields.hasBuiltinOptions(method.arguments);
-    if (method.has_options == expected_options) return;
-    shared_verify.report(
-        "class {s} method {s}: has_options is {}, planned defaults require {}",
-        .{ class_name, method.name, method.has_options, expected_options },
-    );
-    return error.FactDisagreement;
+    const expected_options = !method.is_virtual and !method.is_vararg and
+        plan_mod.classArgumentsHaveDefault(method.arguments);
+    if (method.has_options != expected_options or (method.options_name != null) != expected_options) {
+        shared_verify.report(
+            "class {s} method {s}: has_options is {}, planned defaults require {}",
+            .{ class_name, method.name, method.has_options, expected_options },
+        );
+        return error.FactDisagreement;
+    }
+    if (method.options_name) |options_name| {
+        try shared_verify.verifyNonEmpty("class method options_name", options_name);
+    }
 }
 
 const std = @import("std");
@@ -255,8 +280,7 @@ const docs = @import("../../emit/docs.zig");
 const lowered = @import("../../model/lowered.zig");
 const model = @import("../../model/Api.zig");
 const names = @import("../../model/names.zig");
-const option_fields = @import("../../model/options.zig");
-const shared_verify = @import("../../model/plan_verify.zig");
+const shared_verify = @import("../../model/verify/plan.zig");
 const type_resolver = @import("../../model/types/resolver.zig");
 
 const Api = model.Api;
@@ -284,6 +308,7 @@ const Method = plan_mod.Method;
 const NativeStructure = plan_mod.NativeStructure;
 const Singleton = plan_mod.Singleton;
 const TypeUse = plan_mod.TypeUse;
+const UtilityArgument = plan_mod.UtilityArgument;
 const UtilityFunction = plan_mod.UtilityFunction;
 const exposedConstant = plan_mod.exposedConstant;
 const exposedMethod = plan_mod.exposedMethod;
@@ -291,5 +316,10 @@ const exposedProperty = plan_mod.exposedProperty;
 const exposedSignal = plan_mod.exposedSignal;
 const exposedVirtual = plan_mod.exposedVirtual;
 
+const template_mod = @import("../templates.zig");
+
 const schema = @import("verify/schema.zig");
 const verifyAgainstSchema = schema.verifyAgainstSchema;
+const plan_class = @import("verify/class.zig");
+const verifyClassStructure = plan_class.verifyClassStructure;
+const verifyClassTypeUses = plan_class.verifyClassTypeUses;

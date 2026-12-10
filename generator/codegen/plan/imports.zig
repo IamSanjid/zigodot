@@ -35,6 +35,58 @@ pub fn isHandwritten(name: []const u8) bool {
     return false;
 }
 
+pub const ClassFlagInputs = struct {
+    sections: custom_code.Sections = .{},
+
+    templates: *const template_mod.Set,
+
+    strip_deprecation: bool = false,
+};
+
+pub fn accountBuiltinFlags(
+    arena: Allocator,
+    imports: *Imports,
+    builtin: *const Builtin,
+    sections: custom_code.Sections,
+    templates: *const template_mod.Set,
+) !void {
+    imports.std = imports.std or (!builtin.top_level and builtin.size != null) or customUsesStd(sections, templates);
+    for (builtin.methods) |method| {
+        if (!method.is_vararg) continue;
+        const generated_name = try names.camel(arena, method.name);
+        if (isOverridden(sections, templates, .builtin, generated_name)) continue;
+        imports.variant_args = true;
+        return;
+    }
+}
+
+fn customUsesStd(sections: custom_code.Sections, templates: *const template_mod.Set) bool {
+    for (sections.methods) |section| {
+        if (usesStd(section.code)) return true;
+    }
+    for (sections.replacements) |section| {
+        if (usesStd(section.code)) return true;
+    }
+    for (templates.list(.builtin)) |template| {
+        if (usesStd(template.code)) return true;
+    }
+    return false;
+}
+
+fn usesStd(code: []const u8) bool {
+    return std.mem.indexOf(u8, code, "std.") != null;
+}
+
+fn isOverridden(
+    sections: custom_code.Sections,
+    templates: *const template_mod.Set,
+    artifact: template_mod.Artifact,
+    generated_name: []const u8,
+) bool {
+    if (sections.replacementIndex(generated_name) != null) return true;
+    return templates.find(.{ .artifact = artifact, .method = generated_name }) != null;
+}
+
 pub const ClassImportBuilder = struct {
     arena: Allocator,
     types: *const TypePool,
@@ -43,6 +95,10 @@ pub const ClassImportBuilder = struct {
     seen: std.hash_map.String(void) = .empty,
     native: bool = false,
     enums: bool = false,
+    signal: bool = false,
+    construct: bool = false,
+    ownership: bool = false,
+    variant_args: bool = false,
 
     fn accountTypeUse(self: *ClassImportBuilder, type_use: TypeUse) !void {
         const resolved = self.types.resolved(type_use.type_id);
@@ -79,11 +135,24 @@ pub const ClassImportBuilder = struct {
             .entries = entries,
             .native = self.native,
             .enums = self.enums,
+            .signal = self.signal,
+            .construct = self.construct,
+            .ownership = self.ownership,
+            .variant_args = self.variant_args,
         };
     }
 };
 
-pub fn accountClassImports(builder: *ClassImportBuilder, classes: []const Class, class: Class) !void {
+pub fn accountClassImports(
+    builder: *ClassImportBuilder,
+    classes: []const Class,
+    class: Class,
+    inputs: ClassFlagInputs,
+) !void {
+    builder.signal = class.signals.len != 0 or class.signal_exposures.len != 0;
+    builder.construct = class.is_instantiable and !class.is_singleton;
+    if (builder.construct and !inputs.strip_deprecation) builder.ownership = true;
+
     if (class.ancestors.len != 0) try builder.accountName(class.ancestors[0]);
 
     for ([_]bool{ true, false }) |required| {
@@ -109,11 +178,11 @@ pub fn accountClassImports(builder: *ClassImportBuilder, classes: []const Class,
 
     var imported_ancestors: usize = 0;
     for (class.methods) |*method| {
-        try accountClassMethodImports(builder, class, method, &imported_ancestors);
+        try accountClassMethodImports(builder, class, method, &imported_ancestors, inputs);
     }
     for (class.method_exposures) |exposure| {
         const method = exposedMethod(classes, exposure);
-        try accountClassMethodImports(builder, class, &method, &imported_ancestors);
+        try accountClassMethodImports(builder, class, &method, &imported_ancestors, inputs);
     }
     while (imported_ancestors < class.ancestors.len) : (imported_ancestors += 1) {
         try builder.accountName(class.ancestors[imported_ancestors]);
@@ -125,7 +194,12 @@ fn accountClassMethodImports(
     class: Class,
     method: *const ClassMethod,
     imported_ancestors: *usize,
+    inputs: ClassFlagInputs,
 ) !void {
+    if (!isOverridden(inputs.sections, inputs.templates, .class, method.zig_name)) {
+        if (method.returns.is_refcounted_class) builder.ownership = true;
+        if (method.is_vararg and !method.is_virtual and method.origin == .own) builder.variant_args = true;
+    }
     if (method.origin == .inherited) {
         const ancestor_index = method.origin.inherited.ancestor_index;
         while (imported_ancestors.* <= ancestor_index) : (imported_ancestors.* += 1) {
@@ -147,7 +221,7 @@ fn accountClassMethodImports(
         if (argument.default_value != null) continue;
         try builder.accountTypeUse(argument.type_use);
     }
-    if (method.origin == .inherited and method.options != null) {
+    if (method.origin == .inherited and method.options_name != null) {
         const ancestor_index = method.origin.inherited.ancestor_index;
         if (ancestor_index < class.ancestors.len) {
             try builder.accountName(class.ancestors[ancestor_index]);
@@ -163,7 +237,38 @@ pub fn containsName(names_list: []const []const u8, name: []const u8) bool {
     return false;
 }
 
-pub const writeSingletonClassPath = class_path.writeQualifiedName;
+test "virtual vararg methods do not import variant_args" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var types: TypePool = .init(arena);
+
+    const void_id = try types.intern(.{ .ref = .void, .zig = "void" });
+    const templates: template_mod.Set = .{};
+
+    const cases = [_]struct { is_virtual: bool, expected_variant_args: bool }{
+        .{ .is_virtual = true, .expected_variant_args = false },
+        .{ .is_virtual = false, .expected_variant_args = true },
+    };
+    for (cases) |case| {
+        const method: ClassMethod = .{
+            .name = "virtual_vararg_void",
+            .zig_name = "virtual_vararg_void",
+            .is_vararg = true,
+            .is_virtual = case.is_virtual,
+            .arguments = &.{},
+            .returns = &.{ .type_use = .{ .type_id = void_id } },
+            .origin = .own,
+        };
+        var class: Class = std.mem.zeroes(Class);
+        class.name = "Node";
+        class.methods = &.{method};
+
+        var builder: ClassImportBuilder = .{ .arena = arena, .types = &types };
+        try accountClassImports(&builder, &.{}, class, .{ .templates = &templates });
+        try std.testing.expectEqual(case.expected_variant_args, builder.variant_args);
+    }
+}
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -173,10 +278,13 @@ const model = @import("../../model/Api.zig");
 const abi = @import("../../model/abi.zig");
 const class_path = @import("../../model/class_path.zig");
 const names = @import("../../model/names.zig");
-const plan_verify = @import("../../model/plan_verify.zig");
+const plan_verify = @import("../../model/verify/plan.zig");
 const type_resolver = @import("../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const TypePool = @import("../../model/types/pool.zig").TypePool;
+const custom_code = @import("../custom.zig");
+const template_mod = @import("../templates.zig");
+const Builtin = @import("../plan.zig").Builtin;
 const ClassImports = @import("../plan.zig").ClassImports;
 const ClassImport = @import("../plan.zig").ClassImport;
 const Class = @import("../plan.zig").Class;

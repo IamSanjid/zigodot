@@ -14,11 +14,14 @@ test {
     _ = @import("emit/aggregator.zig");
     _ = @import("emit/defaults.zig");
     _ = @import("emit/docs.zig");
+    _ = @import("emit/guards.zig");
     _ = @import("emit/imports.zig");
     _ = @import("emit/name_cache.zig");
     _ = @import("emit/stream.zig");
     _ = @import("emit/text.zig");
-    _ = @import("emit/member_type.zig");
+    _ = @import("emit/dispatch.zig");
+    _ = @import("emit/output.zig");
+    _ = @import("emit/utility.zig");
 
     _ = @import("overlay/custom.zig");
     _ = @import("overlay/templates.zig");
@@ -32,9 +35,10 @@ test {
     _ = @import("model/api_version.zig");
     _ = @import("model/decl.zig");
     _ = @import("model/defaults.zig");
+    _ = @import("model/interface_types.zig");
     _ = @import("model/lowered.zig");
-    _ = @import("model/options.zig");
     _ = @import("model/names.zig");
+    _ = @import("model/primitive.zig");
     _ = @import("model/types/rules.zig");
     _ = @import("model/types/ref.zig");
     _ = @import("model/types/semantic.zig");
@@ -44,13 +48,14 @@ test {
     _ = @import("model/types/resolver.zig");
     _ = @import("model/types/pool.zig");
     _ = @import("model/types/coverage.zig");
-    _ = @import("model/plan_verify.zig");
-    _ = @import("model/lowered_verify.zig");
+    _ = @import("model/verify/plan.zig");
+    _ = @import("model/verify/exposure.zig");
+    _ = @import("model/verify/schema.zig");
+    _ = @import("model/verify/lowered.zig");
 
     _ = @import("bindgen/enum_utils.zig");
     _ = @import("bindgen/abi_emit.zig");
     _ = @import("bindgen/Options.zig");
-    _ = @import("bindgen/Registry.zig");
     _ = @import("bindgen/common.zig");
     _ = @import("bindgen/type_spelling.zig");
     _ = @import("bindgen/custom.zig");

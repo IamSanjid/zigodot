@@ -1,8 +1,8 @@
-pub fn writeType(writer: *Io.Writer, registry: Registry, raw_type: []const u8) !void {
+pub fn writeType(writer: *Io.Writer, registry: interface_types.Registry, raw_type: []const u8) !void {
     const raw = std.mem.trim(u8, raw_type, " ");
     if (raw.len == 0) return error.EmptyTypeName;
 
-    if (c_aliases.get(raw)) |mapped| {
+    if (cAlias(raw)) |mapped| {
         try writer.writeAll(mapped);
         return;
     }
@@ -48,11 +48,11 @@ fn writeGdiFallback(writer: *Io.Writer, base: []const u8) !void {
 
 const Resolved = struct {
     name: []const u8,
-    kind: Registry.Kind,
+    kind: interface_types.Kind,
 };
 
-fn resolveBase(registry: Registry, base: []const u8) ?Resolved {
-    if (c_aliases.get(base)) |mapped| return .{ .name = mapped, .kind = .alias };
+fn resolveBase(registry: interface_types.Registry, base: []const u8) ?Resolved {
+    if (cAlias(base)) |mapped| return .{ .name = mapped, .kind = .alias };
     if (registry.get(base)) |entry| return .{ .name = entry.zig, .kind = entry.kind };
     return null;
 }
@@ -61,22 +61,13 @@ fn writePointer(writer: *Io.Writer, resolved: Resolved, is_const: bool) !void {
     try interface_types.writePointer(writer, "", resolved.name, resolved.kind, is_const);
 }
 
-pub const c_aliases = std.StaticStringMap([]const u8).initComptime(.{
+fn cAlias(name: []const u8) ?[]const u8 {
+    return primitive.interfaceAlias(name) orelse interface_aliases.get(name);
+}
+
+const interface_aliases = std.StaticStringMap([]const u8).initComptime(.{
     .{ "GDExtensionBool", "bool" },
     .{ "size_t", "usize" },
-    .{ "uint64_t", "u64" },
-    .{ "uint32_t", "u32" },
-    .{ "uint16_t", "u16" },
-    .{ "uint8_t", "u8" },
-    .{ "int64_t", "i64" },
-    .{ "int32_t", "i32" },
-    .{ "int16_t", "i16" },
-    .{ "int8_t", "i8" },
-    .{ "float", "f32" },
-    .{ "double", "f64" },
-    .{ "bool", "bool" },
-    .{ "char", "u8" },
-    .{ "void", "void" },
     .{ "void*", "?*anyopaque" },
     .{ "const void*", "?*const anyopaque" },
     .{ "const char*", "[*c]const u8" },
@@ -101,7 +92,7 @@ test "primitive and wrapper type names" {
         .{ .name = "GDExtensionBool", .data = .{ .alias = .{ .type = "uint8_t" } } },
         .{ .name = "GDExtensionClassSet", .data = .{ .function = .{ .arguments = &.{} } } },
     };
-    const registry = try Registry.init(arena_state.allocator(), &types, false);
+    const registry = try interface_types.Registry.init(arena_state.allocator(), &types, false);
 
     const cases = [_]struct { raw: []const u8, expected: []const u8 }{
         .{ .raw = "GDExtensionBool", .expected = "bool" },
@@ -131,7 +122,7 @@ test "primitive and wrapper type names" {
 }
 
 test "unknown bare types fall back to gdi" {
-    const registry: Registry = .{ .entries = &.{} };
+    const registry: interface_types.Registry = .{};
     var aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer aw.deinit();
     try writeType(&aw.writer, registry, "mystery_t");
@@ -144,5 +135,5 @@ const Io = std.Io;
 const diagnostics = @import("../diagnostics.zig");
 const InterfaceJson = @import("../input/InterfaceJson.zig");
 const c_type = @import("../model/c_type.zig");
+const primitive = @import("../model/primitive.zig");
 const interface_types = @import("../model/interface_types.zig");
-const Registry = @import("Registry.zig");

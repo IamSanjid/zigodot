@@ -1,9 +1,12 @@
 pub fn buildClasses(
     arena: Allocator,
+    io: Io,
     pool: *TypePool,
     resolver: *TypeResolver,
     real_name: []const u8,
     shared: []const lowered.Class,
+    options: Options,
+    templates: *const template_mod.Set,
 ) ![]const Class {
     const classes = try arena.alloc(Class, resolver.infos.len);
 
@@ -32,8 +35,14 @@ pub fn buildClasses(
             index,
             classes,
         );
+        const sections = (try custom_code.read(arena, io, classes[index].custom_path, options.custom_cache)) orelse custom_code.Sections{};
+        const active_templates = try templates.*.filtered(arena, .class, classes[index].name, classes[index].template_ancestry);
         var builder: ClassImportBuilder = .{ .arena = arena, .types = pool };
-        try accountClassImports(&builder, classes, classes[index]);
+        try accountClassImports(&builder, classes, classes[index], .{
+            .sections = sections,
+            .templates = &active_templates,
+            .strip_deprecation = options.api.strip_deprecation,
+        });
         classes[index].imports = try builder.finish(resolver, classes[index].api_type, classes[index].name);
     }
     return classes;
@@ -70,7 +79,7 @@ fn buildClass(
         .docs = shared.docs,
         .path = shared.path,
         .custom_path = shared.path,
-        .binding_path = try type_mapping.bindingClassPath(arena, class),
+        .binding_path = try class_path.bindingName(arena, class),
         .is_singleton = shared.is_singleton,
         .is_instantiable = shared.is_instantiable,
         .is_refcounted = shared.is_refcounted,
@@ -107,7 +116,7 @@ fn buildClassEnums(
             try seen.append(arena, class_enum.name);
             try enums.append(arena, .{
                 .name = class_enum.name,
-                .binding_path = try type_mapping.bindingClassPath(arena, declaring.class),
+                .binding_path = try class_path.bindingName(arena, declaring.class),
             });
         }
         current = if (shared.ancestor_indices.len == 0) null else shared.ancestor_indices[0];
@@ -222,14 +231,14 @@ const Api = model.Api;
 const Schema = model.Schema;
 const abi = @import("../../../model/abi.zig");
 const builtin_catalog = @import("../../../model/builtin_catalog.zig");
+const class_path = @import("../../../model/class_path.zig");
 const declaration = @import("../../../model/decl.zig");
 const defaults = @import("../../../model/defaults.zig");
 const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
-const lowered_verify = @import("../../../model/lowered_verify.zig");
+const lowered_verify = @import("../../../model/verify/lowered.zig");
 const names = @import("../../../model/names.zig");
-const option_fields = @import("../../../model/options.zig");
-const plan_verify = @import("../../../model/plan_verify.zig");
+const plan_verify = @import("../../../model/verify/plan.zig");
 const semantic_types = @import("../../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../../../model/types/pool.zig");
@@ -237,7 +246,8 @@ const TypePool = type_pool.TypePool;
 const type_resolver = @import("../../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const Options = @import("../../Options.zig");
-const type_mapping = @import("../../type_mapping.zig");
+const custom_code = @import("../../custom.zig");
+const template_mod = @import("../../templates.zig");
 
 const plan_mod = @import("../../plan.zig");
 const Plan = plan_mod.Plan;
@@ -287,7 +297,6 @@ const accountImports = shared_build.accountImports;
 const accountResolvedImports = shared_build.accountResolvedImports;
 const containsName = shared_build.containsName;
 const isHandwritten = shared_build.isHandwritten;
-const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 
 const plan_members = @import("members.zig");
 const ProjectionCache = plan_members.ProjectionCache;

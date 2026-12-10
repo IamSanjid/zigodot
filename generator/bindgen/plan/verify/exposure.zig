@@ -1,295 +1,177 @@
 pub fn verifyClassConstantExposures(plan: *const Plan, api: *const Api, class: Class) !void {
-    const resolver = &api.resolver;
-    var previous_ancestor: usize = 0;
-    var saw_inherited = false;
-    var seen_names: std.StringHashMapUnmanaged(void) = .empty;
-    for (class.constants) |constant| try seen_names.put(resolver.arena, constant.name, {});
-    for (class.constant_exposures) |exposure| {
-        if (exposure.ancestor_index >= class.ancestors.len) {
-            shared_verify.report(
-                "class {s} constant exposure: ancestor_index {d} is out of bounds for {d} ancestors",
-                .{ class.name, exposure.ancestor_index, class.ancestors.len },
-            );
-            return error.AncestorIndexOutOfBounds;
-        }
-        if (saw_inherited and exposure.ancestor_index < previous_ancestor) {
-            return fail(
-                "class {s} constant exposure: exposures are not grouped by ancestor (index {d} after {d})",
-                .{ class.name, exposure.ancestor_index, previous_ancestor },
-            );
-        }
-        previous_ancestor = exposure.ancestor_index;
-        saw_inherited = true;
-        if (exposure.owner_class_index >= plan.classes.len) {
-            return fail(
-                "class {s} constant exposure: owner class index {d} is out of bounds",
-                .{ class.name, exposure.owner_class_index },
-            );
-        }
-        const ancestor_name = class.ancestors[exposure.ancestor_index];
-        const owner_class = plan.classes[exposure.owner_class_index];
-        if (!std.mem.eql(u8, owner_class.name, ancestor_name)) {
-            return fail(
-                "class {s} constant exposure: owner class `{s}`, ancestor {d} is `{s}`",
-                .{ class.name, owner_class.name, exposure.ancestor_index, ancestor_name },
-            );
-        }
-        if (exposure.member_index >= owner_class.constants.len) {
-            return fail(
-                "class {s} constant exposure: owner member index {d} is out of bounds for {d} own constants",
-                .{ class.name, exposure.member_index, owner_class.constants.len },
-            );
-        }
-        const owner_constant = owner_class.constants[exposure.member_index];
-        if (owner_constant.origin != .own) {
-            return fail(
-                "class {s} constant exposure: owner entry {s} is not an own constant",
-                .{ class.name, owner_constant.name },
-            );
-        }
-        if (exposure.owner_has_docs != docs.hasText(owner_constant.description)) {
-            return fail(
-                "class {s} constant exposure {s}: owner_has_docs is {}, declaring entry says {}",
-                .{ class.name, owner_constant.name, exposure.owner_has_docs, docs.hasText(owner_constant.description) },
-            );
-        }
-        if (seen_names.contains(owner_constant.name)) {
-            return fail(
-                "class {s} constant exposure {s}: shadowed name is still exposed",
-                .{ class.name, owner_constant.name },
-            );
-        }
-        try seen_names.put(resolver.arena, owner_constant.name, {});
-    }
+    return verifyExposures(plan, api, class, .{
+        .own_field = "constants",
+        .exposures_field = "constant_exposures",
+        .kind = "constant",
+        .grouped_noun = "exposures",
+        .own_plural = "own constants",
+        .own_singular = "an own constant",
+    });
 }
 
 pub fn verifyClassPropertyExposures(plan: *const Plan, api: *const Api, class: Class) !void {
-    const resolver = &api.resolver;
-    var previous_ancestor: usize = 0;
-    var saw_inherited = false;
-    var seen_names: std.StringHashMapUnmanaged(void) = .empty;
-    for (class.properties) |property| try seen_names.put(resolver.arena, property.name, {});
-    for (class.property_exposures) |exposure| {
-        if (exposure.ancestor_index >= class.ancestors.len) {
-            shared_verify.report(
-                "class {s} property exposure: ancestor_index {d} is out of bounds for {d} ancestors",
-                .{ class.name, exposure.ancestor_index, class.ancestors.len },
-            );
-            return error.AncestorIndexOutOfBounds;
-        }
-        if (saw_inherited and exposure.ancestor_index < previous_ancestor) {
-            return fail(
-                "class {s} property exposure: exposures are not grouped by ancestor (index {d} after {d})",
-                .{ class.name, exposure.ancestor_index, previous_ancestor },
-            );
-        }
-        previous_ancestor = exposure.ancestor_index;
-        saw_inherited = true;
-        if (exposure.owner_class_index >= plan.classes.len) {
-            return fail(
-                "class {s} property exposure: owner class index {d} is out of bounds",
-                .{ class.name, exposure.owner_class_index },
-            );
-        }
-        const ancestor_name = class.ancestors[exposure.ancestor_index];
-        const owner_class = plan.classes[exposure.owner_class_index];
-        if (!std.mem.eql(u8, owner_class.name, ancestor_name)) {
-            return fail(
-                "class {s} property exposure: owner class `{s}`, ancestor {d} is `{s}`",
-                .{ class.name, owner_class.name, exposure.ancestor_index, ancestor_name },
-            );
-        }
-        if (exposure.member_index >= owner_class.properties.len) {
-            return fail(
-                "class {s} property exposure: owner member index {d} is out of bounds for {d} own properties",
-                .{ class.name, exposure.member_index, owner_class.properties.len },
-            );
-        }
-        const owner_property = owner_class.properties[exposure.member_index];
-        if (owner_property.origin != .own) {
-            return fail(
-                "class {s} property exposure: owner entry {s} is not an own property",
-                .{ class.name, owner_property.name },
-            );
-        }
-        if (exposure.owner_has_docs != docs.hasText(owner_property.description)) {
-            return fail(
-                "class {s} property exposure {s}: owner_has_docs is {}, declaring entry says {}",
-                .{ class.name, owner_property.name, exposure.owner_has_docs, docs.hasText(owner_property.description) },
-            );
-        }
-        if (seen_names.contains(owner_property.name)) {
-            return fail(
-                "class {s} property exposure {s}: shadowed name is still exposed",
-                .{ class.name, owner_property.name },
-            );
-        }
-        try seen_names.put(resolver.arena, owner_property.name, {});
-    }
+    return verifyExposures(plan, api, class, .{
+        .own_field = "properties",
+        .exposures_field = "property_exposures",
+        .kind = "property",
+        .grouped_noun = "exposures",
+        .own_plural = "own properties",
+        .own_singular = "an own property",
+    });
 }
 
 pub fn verifyClassSignalExposures(plan: *const Plan, api: *const Api, class: Class) !void {
-    const resolver = &api.resolver;
+    return verifyExposures(plan, api, class, .{
+        .own_field = "signals",
+        .exposures_field = "signal_exposures",
+        .kind = "signal",
+        .grouped_noun = "descriptors",
+        .own_plural = "own signals",
+        .own_singular = "an own signal",
+    });
+}
+
+fn verifySignalPayload(
+    class: Class,
+    exposure: ClassSignalExposure,
+    owner_signal: ClassSignal,
+) !void {
     const expected_is_object = std.mem.eql(u8, class.name, "Object");
-    var previous_ancestor: usize = 0;
-    var saw_inherited = false;
-    var seen_names: std.StringHashMapUnmanaged(void) = .empty;
-    for (class.signals) |signal| try seen_names.put(resolver.arena, signal.name, {});
-    for (class.signal_exposures) |exposure| {
-        if (exposure.ancestor_index >= class.ancestors.len) {
-            shared_verify.report(
-                "class {s} signal exposure: ancestor_index {d} is out of bounds for {d} ancestors",
-                .{ class.name, exposure.ancestor_index, class.ancestors.len },
-            );
-            return error.AncestorIndexOutOfBounds;
-        }
-        if (saw_inherited and exposure.ancestor_index < previous_ancestor) {
-            return fail(
-                "class {s} signal exposure: descriptors are not grouped by ancestor (index {d} after {d})",
-                .{ class.name, exposure.ancestor_index, previous_ancestor },
-            );
-        }
-        previous_ancestor = exposure.ancestor_index;
-        saw_inherited = true;
-        if (exposure.owner_class_index >= plan.classes.len) {
-            return fail(
-                "class {s} signal exposure: owner class index {d} is out of bounds",
-                .{ class.name, exposure.owner_class_index },
-            );
-        }
-        const ancestor_name = class.ancestors[exposure.ancestor_index];
-        const owner_class = plan.classes[exposure.owner_class_index];
-        if (!std.mem.eql(u8, owner_class.name, ancestor_name)) {
-            return fail(
-                "class {s} signal exposure: owner class `{s}`, ancestor {d} is `{s}`",
-                .{ class.name, owner_class.name, exposure.ancestor_index, ancestor_name },
-            );
-        }
-        if (exposure.member_index >= owner_class.signals.len) {
-            return fail(
-                "class {s} signal exposure: owner member index {d} is out of bounds for {d} own signals",
-                .{ class.name, exposure.member_index, owner_class.signals.len },
-            );
-        }
-        const owner_signal = owner_class.signals[exposure.member_index];
-        if (owner_signal.origin != .own) {
-            return fail(
-                "class {s} signal exposure: owner entry {s} is not an own signal",
-                .{ class.name, owner_signal.name },
-            );
-        }
-        if (!std.mem.eql(u8, exposure.class_name, class.name)) {
-            return fail(
-                "class {s} signal exposure {s}: descriptor targets class {s}",
-                .{ class.name, owner_signal.name, exposure.class_name },
-            );
-        }
-        if (exposure.is_object != expected_is_object) {
-            return fail(
-                "class {s} signal exposure {s}: is_object is {}, expected {}",
-                .{ class.name, owner_signal.name, exposure.is_object, expected_is_object },
-            );
-        }
-        if (exposure.owner_has_docs != docs.hasText(owner_signal.description)) {
-            return fail(
-                "class {s} signal exposure {s}: owner_has_docs is {}, declaring entry says {}",
-                .{ class.name, owner_signal.name, exposure.owner_has_docs, docs.hasText(owner_signal.description) },
-            );
-        }
-        if (seen_names.contains(owner_signal.name)) {
-            return fail(
-                "class {s} signal exposure {s}: shadowed name is still exposed",
-                .{ class.name, owner_signal.name },
-            );
-        }
-        try seen_names.put(resolver.arena, owner_signal.name, {});
+    if (!std.mem.eql(u8, exposure.class_name, class.name)) {
+        return fail(
+            "class {s} signal exposure {s}: descriptor targets class {s}",
+            .{ class.name, owner_signal.name, exposure.class_name },
+        );
+    }
+    if (exposure.is_object != expected_is_object) {
+        return fail(
+            "class {s} signal exposure {s}: is_object is {}, expected {}",
+            .{ class.name, owner_signal.name, exposure.is_object, expected_is_object },
+        );
     }
 }
 
 pub fn verifyClassVirtualExposures(plan: *const Plan, api: *const Api, class: Class) !void {
-    const resolver = &api.resolver;
-    const info = resolver.classInfo(class.name) orelse return fail(
-        "class {s}: planned name is not a resolver class",
-        .{class.name},
+    return verifyExposures(plan, api, class, .{
+        .own_field = "virtuals",
+        .exposures_field = "virtual_exposures",
+        .kind = "virtual",
+        .grouped_noun = "hooks",
+        .own_plural = "own virtuals",
+        .own_singular = "an own virtual",
+        .need_info = true,
+    });
+}
+
+fn verifyVirtualPayload(
+    resolver: *const type_resolver.TypeResolver,
+    info: *const type_resolver.Info,
+    class: Class,
+    exposure: ClassVirtualExposure,
+    owner_virtual: ClassVirtual,
+    ancestor_name: []const u8,
+) !void {
+    const expected_zig_name = info.virtualName(owner_virtual.name);
+    if (!std.mem.eql(u8, exposure.zig_name, expected_zig_name)) {
+        return fail(
+            "class {s} virtual exposure {s}: hook spelling `{s}`, expected `{s}`",
+            .{ class.name, owner_virtual.name, exposure.zig_name, expected_zig_name },
+        );
+    }
+    const ancestor_info = resolver.classInfo(ancestor_name) orelse return fail(
+        "class {s} virtual exposure: ancestor `{s}` is not a resolver class",
+        .{ class.name, ancestor_name },
     );
+    const expected_declaring = ancestor_info.virtualName(owner_virtual.name);
+    if (!std.mem.eql(u8, exposure.declaring_zig_name, expected_declaring)) {
+        return fail(
+            "class {s} virtual exposure {s}: declaring spelling `{s}`, expected `{s}`",
+            .{ class.name, owner_virtual.name, exposure.declaring_zig_name, expected_declaring },
+        );
+    }
+}
+
+fn verifyExposures(
+    plan: *const Plan,
+    api: *const Api,
+    class: Class,
+    comptime surface: Surface,
+) !void {
+    const resolver = &api.resolver;
+    const info: ?*const type_resolver.Info = if (surface.need_info)
+        resolver.classInfo(class.name) orelse return fail(
+            "class {s}: planned name is not a resolver class",
+            .{class.name},
+        )
+    else
+        null;
     var previous_ancestor: usize = 0;
     var saw_inherited = false;
     var seen_names: std.StringHashMapUnmanaged(void) = .empty;
-    for (class.virtuals) |virtual| try seen_names.put(resolver.arena, virtual.name, {});
-    for (class.virtual_exposures) |exposure| {
+    for (@field(class, surface.own_field)) |member| try seen_names.put(resolver.arena, member.name, {});
+    for (@field(class, surface.exposures_field)) |exposure| {
         if (exposure.ancestor_index >= class.ancestors.len) {
             shared_verify.report(
-                "class {s} virtual exposure: ancestor_index {d} is out of bounds for {d} ancestors",
-                .{ class.name, exposure.ancestor_index, class.ancestors.len },
+                "class {s} {s} exposure: ancestor_index {d} is out of bounds for {d} ancestors",
+                .{ class.name, surface.kind, exposure.ancestor_index, class.ancestors.len },
             );
             return error.AncestorIndexOutOfBounds;
         }
         if (saw_inherited and exposure.ancestor_index < previous_ancestor) {
             return fail(
-                "class {s} virtual exposure: hooks are not grouped by ancestor (index {d} after {d})",
-                .{ class.name, exposure.ancestor_index, previous_ancestor },
+                "class {s} {s} exposure: {s} are not grouped by ancestor (index {d} after {d})",
+                .{ class.name, surface.kind, surface.grouped_noun, exposure.ancestor_index, previous_ancestor },
             );
         }
         previous_ancestor = exposure.ancestor_index;
         saw_inherited = true;
         if (exposure.owner_class_index >= plan.classes.len) {
             return fail(
-                "class {s} virtual exposure: owner class index {d} is out of bounds",
-                .{ class.name, exposure.owner_class_index },
+                "class {s} {s} exposure: owner class index {d} is out of bounds",
+                .{ class.name, surface.kind, exposure.owner_class_index },
             );
         }
         const ancestor_name = class.ancestors[exposure.ancestor_index];
         const owner_class = plan.classes[exposure.owner_class_index];
         if (!std.mem.eql(u8, owner_class.name, ancestor_name)) {
             return fail(
-                "class {s} virtual exposure: owner class `{s}`, ancestor {d} is `{s}`",
-                .{ class.name, owner_class.name, exposure.ancestor_index, ancestor_name },
+                "class {s} {s} exposure: owner class `{s}`, ancestor {d} is `{s}`",
+                .{ class.name, surface.kind, owner_class.name, exposure.ancestor_index, ancestor_name },
             );
         }
-        if (exposure.member_index >= owner_class.virtuals.len) {
+        const owner_members = @field(owner_class, surface.own_field);
+        if (exposure.member_index >= owner_members.len) {
             return fail(
-                "class {s} virtual exposure: owner member index {d} is out of bounds for {d} own virtuals",
-                .{ class.name, exposure.member_index, owner_class.virtuals.len },
+                "class {s} {s} exposure: owner member index {d} is out of bounds for {d} {s}",
+                .{ class.name, surface.kind, exposure.member_index, owner_members.len, surface.own_plural },
             );
         }
-        const owner_virtual = owner_class.virtuals[exposure.member_index];
-        if (owner_virtual.origin != .own) {
+        const owner_member = owner_members[exposure.member_index];
+        if (owner_member.origin != .own) {
             return fail(
-                "class {s} virtual exposure: owner entry {s} is not an own virtual",
-                .{ class.name, owner_virtual.name },
+                "class {s} {s} exposure: owner entry {s} is not {s}",
+                .{ class.name, surface.kind, owner_member.name, surface.own_singular },
             );
         }
-        const expected_zig_name = info.virtualName(owner_virtual.name);
-        if (!std.mem.eql(u8, exposure.zig_name, expected_zig_name)) {
+        if (comptime std.mem.eql(u8, surface.kind, "signal")) {
+            try verifySignalPayload(class, exposure, owner_member);
+        } else if (comptime surface.need_info) {
+            try verifyVirtualPayload(resolver, info.?, class, exposure, owner_member, ancestor_name);
+        }
+        const expected_has_docs = docs.hasText(owner_member.description);
+        if (exposure.owner_has_docs != expected_has_docs) {
             return fail(
-                "class {s} virtual exposure {s}: hook spelling `{s}`, expected `{s}`",
-                .{ class.name, owner_virtual.name, exposure.zig_name, expected_zig_name },
+                "class {s} {s} exposure {s}: owner_has_docs is {}, declaring entry says {}",
+                .{ class.name, surface.kind, owner_member.name, exposure.owner_has_docs, expected_has_docs },
             );
         }
-        const ancestor_info = resolver.classInfo(ancestor_name) orelse return fail(
-            "class {s} virtual exposure: ancestor `{s}` is not a resolver class",
-            .{ class.name, ancestor_name },
-        );
-        const expected_declaring = ancestor_info.virtualName(owner_virtual.name);
-        if (!std.mem.eql(u8, exposure.declaring_zig_name, expected_declaring)) {
+        if (seen_names.contains(owner_member.name)) {
             return fail(
-                "class {s} virtual exposure {s}: declaring spelling `{s}`, expected `{s}`",
-                .{ class.name, owner_virtual.name, exposure.declaring_zig_name, expected_declaring },
+                "class {s} {s} exposure {s}: shadowed name is still exposed",
+                .{ class.name, surface.kind, owner_member.name },
             );
         }
-        if (exposure.owner_has_docs != docs.hasText(owner_virtual.description)) {
-            return fail(
-                "class {s} virtual exposure {s}: owner_has_docs is {}, declaring entry says {}",
-                .{ class.name, owner_virtual.name, exposure.owner_has_docs, docs.hasText(owner_virtual.description) },
-            );
-        }
-        if (seen_names.contains(owner_virtual.name)) {
-            return fail(
-                "class {s} virtual exposure {s}: shadowed name is still exposed",
-                .{ class.name, owner_virtual.name },
-            );
-        }
-        try seen_names.put(resolver.arena, owner_virtual.name, {});
+        try seen_names.put(resolver.arena, owner_member.name, {});
     }
 }
 
@@ -344,6 +226,12 @@ pub fn verifyClassVirtual(
             .{ class.name, decl.name, virtual.declaring_zig_name, expected_declaring },
         );
     }
+    if (virtual.owner_zig_name != null) {
+        return fail(
+            "class {s} virtual {s}: owner name {?s}, expected null",
+            .{ class.name, decl.name, virtual.owner_zig_name },
+        );
+    }
     try verifyClassVirtualDeclaration(virtual, decl, class.name);
     try shared_verify.expectCount("class virtual arguments", virtual.arguments.len, decl.arguments.len);
     for (virtual.arguments) |argument| {
@@ -353,21 +241,7 @@ pub fn verifyClassVirtual(
     try shared_verify.verifyScalarTypeUse(types, virtual.returns.*);
 }
 
-pub fn findDeclaredVirtual(
-    resolver: *const type_resolver.TypeResolver,
-    info: *const type_resolver.Info,
-    raw_name: []const u8,
-) ?model.ClassMethod {
-    var current: ?*const type_resolver.Info = info;
-    while (current) |class_info| {
-        for (class_info.class.methods) |method| {
-            if (!method.is_virtual) continue;
-            if (std.mem.eql(u8, method.name, raw_name)) return method;
-        }
-        current = resolver.baseInfo(class_info);
-    }
-    return null;
-}
+pub const findDeclaredVirtual = shared_exposure.findDeclaredVirtual;
 
 pub fn verifyClassVirtualDeclaration(
     virtual: ClassVirtual,
@@ -422,8 +296,9 @@ const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
 const model = @import("../../../model/Api.zig");
 const names = @import("../../../model/names.zig");
-const option_fields = @import("../../../model/options.zig");
-const shared_verify = @import("../../../model/plan_verify.zig");
+const shared_verify = @import("../../../model/verify/plan.zig");
+const shared_exposure = @import("../../../model/verify/exposure.zig");
+const Surface = shared_exposure.Surface;
 const type_resolver = @import("../../../model/types/resolver.zig");
 
 const Api = model.Api;
@@ -441,8 +316,10 @@ const ClassMethod = plan_mod.ClassMethod;
 const ClassMethodExposure = plan_mod.ClassMethodExposure;
 const ClassProperty = plan_mod.ClassProperty;
 const ClassReturn = plan_mod.ClassReturn;
+const ClassSignal = plan_mod.ClassSignal;
 const ClassSignalExposure = plan_mod.ClassSignalExposure;
 const ClassVirtual = plan_mod.ClassVirtual;
+const ClassVirtualExposure = plan_mod.ClassVirtualExposure;
 const Declaration = plan_mod.Declaration;
 const Globals = plan_mod.Globals;
 const GlobalEnum = plan_mod.GlobalEnum;
@@ -470,4 +347,3 @@ const ClassImportBuilder = shared_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
-const writeSingletonClassPath = shared_build.writeSingletonClassPath;

@@ -22,7 +22,7 @@ pub const BuiltinCatalog = struct {
             if (type_rules.isBuiltinPrimitiveName(size_entry.name) or api.hasBuiltin(size_entry.name)) continue;
             if (size_entry.size == 0) continue;
             if (!try hasCustom(arena, io, options.custom_root, size_entry.name)) continue;
-            try entries.append(arena, .{ .name = size_entry.name, .class = null, .size = size_entry.size });
+            try entries.append(arena, .{ .name = size_entry.name, .size = size_entry.size });
         }
 
         return .{ .entries = try entries.toOwnedSlice(arena) };

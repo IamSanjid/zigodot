@@ -28,8 +28,50 @@ pub const Error = error{
     UnsupportedVirtualDefault,
 };
 
+pub fn code(err: Error) diagnostics.Code {
+    return switch (err) {
+        error.TypeIdOutOfBounds => .type_id_out_of_bounds,
+        error.TypeUseFactMismatch => .type_use_fact_mismatch,
+        error.ScalarFactMismatch => .scalar_fact_mismatch,
+        error.PrimitiveTypeUseMismatch => .primitive_type_use_mismatch,
+        error.DeclarationMismatch => .declaration_mismatch,
+        error.PlanCoverageMismatch => .plan_coverage_mismatch,
+        error.SemanticIdOutOfBounds => .semantic_id_out_of_bounds,
+        error.SemanticTableMismatch => .semantic_table_mismatch,
+        error.EmptyFact => .empty_fact,
+        error.IndexOutOfBounds => .index_out_of_bounds,
+        error.FactDisagreement => .fact_disagreement,
+        error.DefaultOrderMismatch => .default_order_mismatch,
+        error.UnsupportedVarargDefault => .unsupported_vararg_default,
+        error.UnsupportedVirtualDefault => .unsupported_virtual_default,
+    };
+}
+
 pub fn report(comptime fmt: []const u8, args: anytype) void {
     diagnostics.note(fmt, args);
+}
+
+pub const VerifyFailure = error{
+    PlanInvariant,
+
+    AncestorIndexOutOfBounds,
+};
+
+pub fn fail(comptime fmt: []const u8, args: anytype) VerifyFailure {
+    report(fmt, args);
+    return error.PlanInvariant;
+}
+
+pub fn importsEqual(a: Imports, b: Imports) bool {
+    return a.classes == b.classes and a.enums == b.enums and a.native == b.native and
+        a.interface == b.interface and a.lazy == b.lazy and a.std == b.std and
+        a.variant_args == b.variant_args;
+}
+
+pub fn optionalStringsEqual(a: ?[]const u8, b: ?[]const u8) bool {
+    const left = a orelse return b == null;
+    const right = b orelse return false;
+    return std.mem.eql(u8, left, right);
 }
 
 pub fn beginBundle(bundle: *Diagnostics) void {
@@ -56,18 +98,7 @@ pub fn verifyTypePool(pool: *const TypePool) Error!void {
     }
 }
 
-fn requireFields(comptime T: type, comptime fields: anytype) void {
-    inline for (fields) |field| {
-        if (!@hasField(T, field)) {
-            @compileError(std.fmt.comptimePrint("{s} is missing field `{s}`", .{ @typeName(T), field }));
-        }
-    }
-}
-
-/// `type_use` is any plan type use carrying `type_id`, `is_enum`,
-/// `is_bitfield`, `bitfield_bits`, and `scalar`.
-pub fn verifyTypeUse(pool: *const TypePool, type_use: anytype) Error!void {
-    comptime requireFields(@TypeOf(type_use), .{ "type_id", "is_enum", "is_bitfield", "bitfield_bits", "scalar" });
+pub fn verifyTypeUse(pool: *const TypePool, type_use: TypeUse) Error!void {
     const id: TypeId = type_use.type_id;
     try verifyTypeId(pool, id);
 
@@ -141,7 +172,7 @@ pub fn verifyTypeUse(pool: *const TypePool, type_use: anytype) Error!void {
     }
 }
 
-pub fn verifyScalarTypeUse(pool: *const TypePool, type_use: anytype) Error!void {
+pub fn verifyScalarTypeUse(pool: *const TypePool, type_use: TypeUse) Error!void {
     try verifyTypeUse(pool, type_use);
     if (type_use.scalar != null) return;
 
@@ -226,14 +257,12 @@ pub fn verifySemanticScalar(
     }
 }
 
-/// `type_use` has `verifyTypeUse`'s fields plus `semantic_id`.
 pub fn verifyProjectedTypeUse(
     pool: *const TypePool,
-    type_use: anytype,
+    type_use: TypeUse,
     require_semantic: bool,
     require_scalar: bool,
 ) StructureError!void {
-    comptime requireFields(@TypeOf(type_use), .{ "type_id", "is_enum", "is_bitfield", "bitfield_bits", "scalar", "semantic_id" });
     if (require_scalar) {
         try verifyScalarTypeUse(pool, type_use);
     } else {
@@ -256,7 +285,7 @@ pub fn verifyProjectedTypeUse(
     }
 }
 
-pub fn verifyBuiltinMemberType(pool: *const TypePool, member: anytype) StructureError!void {
+pub fn verifyBuiltinMemberType(pool: *const TypePool, member: Member) StructureError!void {
     const type_id: ?TypeId = member.type_id;
     const semantic_id: ?SemanticTypeId = member.semantic_id;
     if (type_id == null) {
@@ -292,14 +321,42 @@ pub fn verifyOptionalNonEmpty(label: []const u8, text: ?[]const u8) StructureErr
     return verifyNonEmpty(label, value);
 }
 
-pub fn verifyDefaultOrder(owner: []const u8, arguments: anytype) StructureError!void {
+pub fn verifyDefaultOrderFor(comptime T: type, owner: []const u8, arguments: []const T) StructureError!void {
+    comptime {
+        if (!@hasDecl(T, "hasDefault")) {
+            @compileError(std.fmt.comptimePrint("{s} must declare hasDefault() for verifyDefaultOrderFor", .{@typeName(T)}));
+        }
+        const has_default = @typeInfo(@TypeOf(T.hasDefault)).@"fn";
+        if (has_default.param_types.len != 1) {
+            @compileError(std.fmt.comptimePrint("{s}.hasDefault must take one parameter", .{@typeName(T)}));
+        }
+        const param_type = has_default.param_types[0] orelse
+            @compileError(std.fmt.comptimePrint("{s}.hasDefault parameter must be concrete", .{@typeName(T)}));
+        if (param_type != T) {
+            @compileError(std.fmt.comptimePrint("{s}.hasDefault must take {s}, not {s}", .{
+                @typeName(T),
+                @typeName(T),
+                @typeName(param_type),
+            }));
+        }
+        const return_type = has_default.return_type orelse
+            @compileError(std.fmt.comptimePrint("{s}.hasDefault must return bool", .{@typeName(T)}));
+        if (return_type != bool) {
+            @compileError(std.fmt.comptimePrint("{s}.hasDefault must return bool, not {s}", .{
+                @typeName(T),
+                @typeName(return_type),
+            }));
+        }
+        if (!@hasField(T, "name")) {
+            @compileError(std.fmt.comptimePrint("{s} must carry a `name` field for verifyDefaultOrderFor", .{@typeName(T)}));
+        }
+        if (@FieldType(T, "name") != []const u8) {
+            @compileError(std.fmt.comptimePrint("{s}.name must be []const u8", .{@typeName(T)}));
+        }
+    }
     var saw_default = false;
     for (arguments) |argument| {
-        const has_default = if (@hasField(@TypeOf(argument), "default_value"))
-            argument.default_value != null
-        else
-            argument.default != null;
-        if (has_default) {
+        if (argument.hasDefault()) {
             saw_default = true;
         } else if (saw_default) {
             report("closed plan fact `{s}`: required argument {s} follows a defaulted one", .{ owner, argument.name });
@@ -308,139 +365,154 @@ pub fn verifyDefaultOrder(owner: []const u8, arguments: anytype) StructureError!
     }
 }
 
-pub fn verifyInlineDefaultLiteral(default: anytype) StructureError!void {
-    if (!default.inline_default) {
-        if (default.inline_zig != null) {
-            report("planned default `{s}`: optional field carries an inline literal", .{default.value});
+pub fn verifyDefaultOrder(owner: []const u8, arguments: []const Argument) StructureError!void {
+    return verifyDefaultOrderFor(Argument, owner, arguments);
+}
+
+pub fn verifyClassDefaultOrder(owner: []const u8, arguments: []const ClassArgument) StructureError!void {
+    return verifyDefaultOrderFor(ClassArgument, owner, arguments);
+}
+
+pub fn verifyInlineDefaultLiteral(
+    value: []const u8,
+    inline_default: bool,
+    inline_zig: ?[]const u8,
+) StructureError!void {
+    if (!inline_default) {
+        if (inline_zig != null) {
+            report("planned default `{s}`: optional field carries an inline literal", .{value});
             return error.FactDisagreement;
         }
         return;
     }
-    const literal: ?[]const u8 = default.inline_zig;
-    const rendered = literal orelse {
-        report("planned default `{s}`: inline field is missing its rendered literal", .{default.value});
+    const rendered = inline_zig orelse {
+        report("planned default `{s}`: inline field is missing its rendered literal", .{value});
         return error.EmptyFact;
     };
     if (rendered.len == 0) {
-        report("planned default `{s}`: rendered inline literal is empty", .{default.value});
+        report("planned default `{s}`: rendered inline literal is empty", .{value});
         return error.EmptyFact;
     }
 }
 
-pub fn verifyClassStructure(classes: anytype, shell: anytype) StructureError!void {
-    try verifyNonEmpty("class name", shell.name);
-    try verifyNonEmpty("class zig name", shell.zig_class_name);
-    try verifyNonEmpty("class root prefix", shell.root_prefix);
-    try verifyNonEmpty("class path", shell.path);
-    try verifyOptionalNonEmpty("class API type", shell.api_type);
-    try verifyOptionalNonEmpty("class inherits", shell.inherits);
-    try verifyOptionalNonEmpty("class inherits zig", shell.inherits_zig);
+pub fn verifyAncestry(
+    class_name: []const u8,
+    ancestors: []const []const u8,
+    template_ancestry: []const []const u8,
+    inherits: ?[]const u8,
+) StructureError!void {
+    for (ancestors) |ancestor| try verifyNonEmpty("class ancestor", ancestor);
+    for (template_ancestry) |ancestor| try verifyNonEmpty("class template ancestor", ancestor);
 
-    for (shell.ancestors) |ancestor| try verifyNonEmpty("class ancestor", ancestor);
-    for (shell.template_ancestry) |ancestor| try verifyNonEmpty("class template ancestor", ancestor);
-
-    if (shell.ancestors.len == 0) {
-        if (shell.inherits != null or shell.inherits_zig != null) {
-            report("class {s}: root class carries an inheritance fact", .{shell.name});
+    if (ancestors.len == 0) {
+        if (inherits != null) {
+            report("root class {s} carries an inheritance fact", .{class_name});
             return error.FactDisagreement;
         }
-        if (shell.template_ancestry.len != 1 or !std.mem.eql(u8, shell.template_ancestry[0], shell.name)) {
-            report("class {s}: root template ancestry is not just the class itself", .{shell.name});
+        if (template_ancestry.len != 1 or !std.mem.eql(u8, template_ancestry[0], class_name)) {
+            report("root class {s}: template ancestry is not just the class", .{class_name});
             return error.FactDisagreement;
         }
-    } else {
-        if (shell.inherits == null or shell.inherits_zig == null) {
-            report("class {s}: derived class is missing its inheritance fact", .{shell.name});
-            return error.EmptyFact;
-        }
-        if (!std.mem.eql(u8, shell.inherits.?, shell.ancestors[0])) {
-            report(
-                "class {s}: inherits `{s}` but the first ancestor is `{s}`",
-                .{ shell.name, shell.inherits.?, shell.ancestors[0] },
-            );
-            return error.FactDisagreement;
-        }
-        if (shell.template_ancestry.len != shell.ancestors.len + 1) {
-            report(
-                "class {s}: template ancestry has {d} entries for {d} ancestors",
-                .{ shell.name, shell.template_ancestry.len, shell.ancestors.len },
-            );
-            return error.FactDisagreement;
-        }
-        if (!std.mem.eql(u8, shell.template_ancestry[0], shell.name)) {
-            report("class {s}: template ancestry does not begin at the class", .{shell.name});
-            return error.FactDisagreement;
-        }
-        for (shell.ancestors, shell.template_ancestry[1..]) |ancestor, template_ancestor| {
-            if (!std.mem.eql(u8, ancestor, template_ancestor)) {
-                report("class {s}: template ancestry disagrees at `{s}`", .{ shell.name, ancestor });
-                return error.FactDisagreement;
-            }
-            if (!containsClassName(classes, ancestor)) {
-                report("class {s}: ancestor `{s}` has no planned class shell", .{ shell.name, ancestor });
-                return error.IndexOutOfBounds;
-            }
-        }
+        return;
     }
 
-    for (shell.methods) |method| {
-        try verifyNonEmpty("class method name", method.name);
-        try verifyNonEmpty("class method zig name", method.zig_name);
-        for (method.arguments) |argument| try verifyNonEmpty("class argument name", argument.name);
-        switch (method.origin) {
-            .own => {},
-            .inherited => {
-                report("class {s} method {s}: inherited entries belong to method exposures", .{ shell.name, method.name });
-                return error.FactDisagreement;
-            },
+    const first = inherits orelse {
+        report("derived class {s} is missing its inherited name", .{class_name});
+        return error.EmptyFact;
+    };
+    if (!std.mem.eql(u8, first, ancestors[0])) {
+        report(
+            "class {s}: inherits `{s}` but the first ancestor is `{s}`",
+            .{ class_name, first, ancestors[0] },
+        );
+        return error.FactDisagreement;
+    }
+    if (template_ancestry.len != ancestors.len + 1) {
+        report(
+            "class {s}: template ancestry has {d} entries for {d} ancestors",
+            .{ class_name, template_ancestry.len, ancestors.len },
+        );
+        return error.FactDisagreement;
+    }
+    if (!std.mem.eql(u8, template_ancestry[0], class_name)) {
+        report("class {s}: template ancestry does not begin at the class", .{class_name});
+        return error.FactDisagreement;
+    }
+    for (ancestors, template_ancestry[1..]) |ancestor, template_ancestor| {
+        if (!std.mem.eql(u8, ancestor, template_ancestor)) {
+            report("class {s}: template ancestry disagrees at `{s}`", .{ class_name, ancestor });
+            return error.FactDisagreement;
         }
     }
 }
 
-pub fn verifyClassTypeUses(pool: *const TypePool, shell: anytype, require_scalar: bool) StructureError!void {
-    for (shell.properties) |property| {
-        try verifyNonEmpty("class property name", property.name);
-        if (property.multi_type) {
-            if (property.type_use != null) {
-                report("class {s} property {s}: multi-type property carries a type use", .{ shell.name, property.name });
-                return error.FactDisagreement;
-            }
-            continue;
-        }
-        const type_use = property.type_use orelse {
-            report("class {s} property {s}: single-type property is missing its type use", .{ shell.name, property.name });
-            return error.EmptyFact;
+pub fn verifyClassArgumentNames(
+    class_name: []const u8,
+    member_name: []const u8,
+    name: []const u8,
+    planned_zig_name: ?[]const u8,
+    planned_member_name: ?[]const u8,
+    planned_actual_name: ?[]const u8,
+) StructureError!void {
+    if (planned_zig_name) |zig_name| {
+        var zig_buffer: [512]u8 = undefined;
+        var zig_fixed: Io.Writer = .fixed(&zig_buffer);
+        names.writeArgName(&zig_fixed, name, 0) catch {
+            report("class {s} {s} argument {s}: zig_name exceeds the verifier buffer", .{ class_name, member_name, name });
+            return error.FactDisagreement;
         };
-        try verifyProjectedTypeUse(pool, type_use, true, require_scalar);
-    }
-    for (shell.signals) |signal| {
-        try verifyNonEmpty("class signal name", signal.name);
-        try verifyNonEmpty("class signal zig name", signal.zig_name);
-        for (signal.arguments) |argument| {
-            try verifyNonEmpty("class signal argument name", argument.name);
-            try verifyProjectedTypeUse(pool, argument.type_use, true, false);
+        if (!std.mem.eql(u8, zig_name, zig_fixed.buffered())) {
+            report(
+                "class {s} {s} argument {s}: planned zig_name `{s}`, shared naming policy spells `{s}`",
+                .{ class_name, member_name, name, zig_name, zig_fixed.buffered() },
+            );
+            return error.FactDisagreement;
         }
     }
-    for (shell.virtuals) |virtual| {
-        try verifyNonEmpty("class virtual name", virtual.name);
-        try verifyNonEmpty("class virtual zig name", virtual.zig_name);
-        for (virtual.arguments) |argument| {
-            try verifyNonEmpty("class virtual argument name", argument.name);
-            try verifyProjectedTypeUse(pool, argument.type_use, true, require_scalar);
+    if (planned_member_name) |argument_member_name| {
+        var member_buffer: [512]u8 = undefined;
+        var member_fixed: Io.Writer = .fixed(&member_buffer);
+        names.writeMemberIdent(&member_fixed, name) catch {
+            report("class {s} {s} argument {s}: member_name exceeds the verifier buffer", .{ class_name, member_name, name });
+            return error.FactDisagreement;
+        };
+        if (!std.mem.eql(u8, argument_member_name, member_fixed.buffered())) {
+            report(
+                "class {s} {s} argument {s}: planned member_name `{s}`, shared naming policy spells `{s}`",
+                .{ class_name, member_name, name, argument_member_name, member_fixed.buffered() },
+            );
+            return error.FactDisagreement;
         }
-        try verifyProjectedTypeUse(pool, virtual.returns.*, true, require_scalar);
     }
-}
-
-fn containsClassName(classes: anytype, name: []const u8) bool {
-    for (classes) |candidate| {
-        if (std.mem.eql(u8, candidate.name, name)) return true;
+    if (planned_actual_name) |actual_name| {
+        var actual_buffer: [512]u8 = undefined;
+        var actual_fixed: Io.Writer = .fixed(&actual_buffer);
+        names.writePrefixedIdent(&actual_fixed, "actual_", name) catch {
+            report("class {s} {s} argument {s}: actual_name exceeds the verifier buffer", .{ class_name, member_name, name });
+            return error.FactDisagreement;
+        };
+        if (!std.mem.eql(u8, actual_name, actual_fixed.buffered())) {
+            report(
+                "class {s} {s} argument {s}: planned actual_name `{s}`, shared naming policy spells `{s}`",
+                .{ class_name, member_name, name, actual_name, actual_fixed.buffered() },
+            );
+            return error.FactDisagreement;
+        }
     }
-    return false;
 }
 
 fn internTestType(pool: *TypePool, ref: TypeRef, zig: []const u8) !TypeId {
     return pool.intern(.{ .ref = ref, .zig = zig });
+}
+
+fn makeMember(type_id: ?TypeId, semantic_id: ?SemanticTypeId) Member {
+    return .{
+        .name = "value",
+        .offset = 0,
+        .member_type = .{ .builtin = "Vector3" },
+        .type_id = type_id,
+        .semantic_id = semantic_id,
+    };
 }
 
 test "verifyTypeId checks bounds and verifies the pool" {
@@ -468,26 +540,20 @@ test "verifyBuiltinMemberType requires id/ref agreement and scalar nullability" 
 
     const vector3_id = try internTestType(&pool, .{ .builtin = "Vector3" }, "Vector3");
     const vector3_semantic = try pool.semantic.intern(.{ .builtin = "Vector3" });
-    const Member = struct {
-        name: []const u8 = "value",
-        type_id: ?TypeId = null,
-        semantic_id: ?SemanticTypeId = null,
-    };
-
-    try verifyBuiltinMemberType(&pool, Member{ .type_id = vector3_id, .semantic_id = vector3_semantic });
-    try verifyBuiltinMemberType(&pool, Member{});
+    try verifyBuiltinMemberType(&pool, makeMember(vector3_id, vector3_semantic));
+    try verifyBuiltinMemberType(&pool, makeMember(null, null));
     try std.testing.expectError(
         error.EmptyFact,
-        verifyBuiltinMemberType(&pool, Member{ .type_id = vector3_id }),
+        verifyBuiltinMemberType(&pool, makeMember(vector3_id, null)),
     );
     try std.testing.expectError(
         error.FactDisagreement,
-        verifyBuiltinMemberType(&pool, Member{ .semantic_id = vector3_semantic }),
+        verifyBuiltinMemberType(&pool, makeMember(null, vector3_semantic)),
     );
     const vector2_semantic = try pool.semantic.intern(.{ .builtin = "Vector2" });
     try std.testing.expectError(
         error.FactDisagreement,
-        verifyBuiltinMemberType(&pool, Member{ .type_id = vector3_id, .semantic_id = vector2_semantic }),
+        verifyBuiltinMemberType(&pool, makeMember(vector3_id, vector2_semantic)),
     );
 }
 
@@ -501,30 +567,22 @@ test "verifyTypeUse requires the enum facts to match the reference" {
         .{ .enum_ref = .{ .name = "MouseButtonMask", .bitfield = true, .bitfield_bits = 64 } },
         "enums.MouseButtonMask",
     );
-    const Use = struct {
-        type_id: TypeId,
-        scalar: ?abi.Scalar = null,
-        is_enum: bool = false,
-        is_bitfield: bool = false,
-        bitfield_bits: u8 = 32,
-    };
-
-    try verifyTypeUse(&pool, Use{ .type_id = mask_id, .is_enum = true, .is_bitfield = true, .bitfield_bits = 64 });
+    try verifyTypeUse(&pool, TypeUse{ .type_id = mask_id, .is_enum = true, .is_bitfield = true, .bitfield_bits = 64 });
     try std.testing.expectError(
         error.TypeUseFactMismatch,
-        verifyTypeUse(&pool, Use{ .type_id = mask_id }),
+        verifyTypeUse(&pool, TypeUse{ .type_id = mask_id }),
     );
     try std.testing.expectError(
         error.TypeUseFactMismatch,
-        verifyTypeUse(&pool, Use{ .type_id = mask_id, .is_enum = true, .bitfield_bits = 64 }),
+        verifyTypeUse(&pool, TypeUse{ .type_id = mask_id, .is_enum = true, .bitfield_bits = 64 }),
     );
     try std.testing.expectError(
         error.TypeUseFactMismatch,
-        verifyTypeUse(&pool, Use{ .type_id = mask_id, .is_enum = true, .is_bitfield = true, .bitfield_bits = 32 }),
+        verifyTypeUse(&pool, TypeUse{ .type_id = mask_id, .is_enum = true, .is_bitfield = true, .bitfield_bits = 32 }),
     );
     try std.testing.expectError(
         error.ScalarFactMismatch,
-        verifyTypeUse(&pool, Use{
+        verifyTypeUse(&pool, TypeUse{
             .type_id = mask_id,
             .is_enum = true,
             .is_bitfield = true,
@@ -543,26 +601,18 @@ test "verifyTypeUse accepts scalar facts on int/float/bool references only" {
     const bool_id = try internTestType(&pool, .boolean, "bool");
     const float_id = try internTestType(&pool, .floatValue, "f32");
     const builtin_id = try internTestType(&pool, .{ .builtin = "Vector2" }, "builtins.Vector2");
-    const Use = struct {
-        type_id: TypeId,
-        scalar: ?abi.Scalar = null,
-        is_enum: bool = false,
-        is_bitfield: bool = false,
-        bitfield_bits: u8 = 32,
-    };
+    try verifyTypeUse(&pool, TypeUse{ .type_id = int_id, .scalar = .{ .slot = .int64, .public_type = "i32" } });
+    try verifyTypeUse(&pool, TypeUse{ .type_id = bool_id, .scalar = .{ .slot = .bool8, .public_type = "bool" } });
 
-    try verifyTypeUse(&pool, Use{ .type_id = int_id, .scalar = .{ .slot = .int64, .public_type = "i32" } });
-    try verifyTypeUse(&pool, Use{ .type_id = bool_id, .scalar = .{ .slot = .bool8, .public_type = "bool" } });
-
-    try verifyTypeUse(&pool, Use{ .type_id = float_id, .scalar = .{ .slot = .float64, .public_type = "f64" } });
+    try verifyTypeUse(&pool, TypeUse{ .type_id = float_id, .scalar = .{ .slot = .float64, .public_type = "f64" } });
 
     try std.testing.expectError(
         error.ScalarFactMismatch,
-        verifyTypeUse(&pool, Use{ .type_id = int_id, .scalar = .{ .slot = .bool8, .public_type = "bool" } }),
+        verifyTypeUse(&pool, TypeUse{ .type_id = int_id, .scalar = .{ .slot = .bool8, .public_type = "bool" } }),
     );
     try std.testing.expectError(
         error.ScalarFactMismatch,
-        verifyTypeUse(&pool, Use{ .type_id = builtin_id, .scalar = .{ .slot = .int64, .public_type = "i64" } }),
+        verifyTypeUse(&pool, TypeUse{ .type_id = builtin_id, .scalar = .{ .slot = .int64, .public_type = "i64" } }),
     );
 }
 
@@ -573,25 +623,17 @@ test "verifyTypeUse checks scalar-free primitive spellings and scalar-carrying p
 
     const int_id = try internTestType(&pool, .integer, "i64");
     const broken_float_id = try internTestType(&pool, .floatValue, "builtins.Vector2");
-    const Use = struct {
-        type_id: TypeId,
-        scalar: ?abi.Scalar = null,
-        is_enum: bool = false,
-        is_bitfield: bool = false,
-        bitfield_bits: u8 = 32,
-    };
-
-    try verifyTypeUse(&pool, Use{ .type_id = int_id });
+    try verifyTypeUse(&pool, TypeUse{ .type_id = int_id });
     try std.testing.expectError(
         error.PrimitiveTypeUseMismatch,
-        verifyTypeUse(&pool, Use{ .type_id = broken_float_id }),
+        verifyTypeUse(&pool, TypeUse{ .type_id = broken_float_id }),
     );
 
     try std.testing.expectError(
         error.PrimitiveTypeUseMismatch,
-        verifyScalarTypeUse(&pool, Use{ .type_id = int_id }),
+        verifyScalarTypeUse(&pool, TypeUse{ .type_id = int_id }),
     );
-    try verifyScalarTypeUse(&pool, Use{ .type_id = int_id, .scalar = .{ .slot = .int64, .public_type = "i64" } });
+    try verifyScalarTypeUse(&pool, TypeUse{ .type_id = int_id, .scalar = .{ .slot = .int64, .public_type = "i64" } });
 }
 
 test "expectCount reports exact-coverage mismatches" {
@@ -601,22 +643,24 @@ test "expectCount reports exact-coverage mismatches" {
 
 const std = @import("std");
 const builtin = @import("builtin");
+const Io = std.Io;
 
-const diagnostics = @import("../diagnostics.zig");
-const abi = @import("abi.zig");
-const semantic_types = @import("types/semantic.zig");
+const diagnostics = @import("../../diagnostics.zig");
+const abi = @import("../abi.zig");
+const names = @import("../names.zig");
+const plan_model = @import("../plan.zig");
+const Argument = plan_model.Argument;
+const ClassArgument = plan_model.ClassArgument;
+const Imports = plan_model.Imports;
+const Member = plan_model.Member;
+const TypeUse = plan_model.TypeUse;
+const semantic_types = @import("../types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const SemanticTypes = semantic_types.SemanticTypes;
-const type_pool = @import("types/pool.zig");
+const type_pool = @import("../types/pool.zig");
 const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;
-const type_ref = @import("types/ref.zig");
+const type_ref = @import("../types/ref.zig");
 const TypeRef = type_ref.TypeRef;
 
-pub const Code = diagnostics.Code;
-
-pub const DeclarationKind = diagnostics.DeclarationKind;
-
 pub const Diagnostics = diagnostics.Collector;
-
-pub const Input = diagnostics.Input;

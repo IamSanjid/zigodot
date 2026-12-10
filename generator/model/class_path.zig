@@ -27,6 +27,23 @@ pub fn outputFile(arena: Allocator, class: *const ExtensionApiJson.Class) ![]con
     return file(arena, class, output_root);
 }
 
+/// Dotted binding path including the `classes` root, e.g. `classes.core.Engine`.
+pub fn writeBindingName(writer: *Io.Writer, class: *const ExtensionApiJson.Class) !void {
+    try writer.writeAll(output_root);
+    if (class.api_type) |api_type| {
+        try writer.writeByte('.');
+        try writer.writeAll(api_type);
+    }
+    try writer.writeByte('.');
+    try writer.writeAll(class.name);
+}
+
+pub fn bindingName(arena: Allocator, class: *const ExtensionApiJson.Class) ![]const u8 {
+    var buffer: Io.Writer.Allocating = .init(arena);
+    try writeBindingName(&buffer.writer, class);
+    return buffer.written();
+}
+
 /// Dotted path inside the `classes` namespace, e.g. `core.Engine`.
 pub fn writeQualifiedName(writer: *Io.Writer, class: *const ExtensionApiJson.Class) !void {
     if (class.api_type) |api_type| {
@@ -51,6 +68,22 @@ test "class paths group by api type and snake-case the file name" {
         "classes/main_loop.zig",
         try file(arena, &root, output_root),
     );
+}
+
+test "binding names keep the classes root" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const grouped: ExtensionApiJson.Class = .{ .name = "Engine", .api_type = "core" };
+    const root: ExtensionApiJson.Class = .{ .name = "Performance" };
+    try std.testing.expectEqualStrings("classes.core.Engine", try bindingName(arena, &grouped));
+    try std.testing.expectEqualStrings("classes.Performance", try bindingName(arena, &root));
+
+    var buffer: [64]u8 = undefined;
+    var writer: Io.Writer = .fixed(&buffer);
+    try writeBindingName(&writer, &grouped);
+    try std.testing.expectEqualStrings("classes.core.Engine", writer.buffered());
 }
 
 test "qualified names drop the classes root" {

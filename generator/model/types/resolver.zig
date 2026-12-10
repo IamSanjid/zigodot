@@ -37,16 +37,7 @@ pub const ResolveKeyContext = struct {
     }
 };
 
-pub const ResolvedType = struct {
-    ref: type_ref.TypeRef,
-    zig: []const u8,
-
-    import_class: ?[]const u8 = null,
-    import_native: bool = false,
-    import_enums: bool = false,
-    import_interface: bool = false,
-    use_classes: bool = false,
-};
+pub const ResolvedType = resolved_type.ResolvedType;
 
 pub const Info = struct {
     class: *const ExtensionApiJson.Class,
@@ -66,7 +57,6 @@ pub const TypeResolver = struct {
     builtin_classes: []const ExtensionApiJson.BuiltinClass,
     real_type: []const u8,
     renames: std.hash_map.String([]const u8),
-    builtin_names: []const []const u8,
     /// Lookup tables over the arrays above; they are queried per resolved
     /// type, so a scan would be repeated thousands of times.
     builtin_name_set: std.hash_map.String(void) = .empty,
@@ -74,7 +64,7 @@ pub const TypeResolver = struct {
     names: TypeNames = .{},
     /// C declarations of `gdextension_interface.json`, used to spell raw C
     /// types that leak into `extension_api.json`.
-    interface: interface_types.Types = .{},
+    interface: interface_types.Registry = .{},
     /// Successful resolutions, keyed by spelling, position, and scope. Only
     /// `resolve*` mutates it, which is why those take `*TypeResolver`. A copy
     /// of the resolver shares this map's backing allocation, so resolve through
@@ -90,7 +80,7 @@ pub const TypeResolver = struct {
     /// import namespace and the interface declaration lookup.
     pub const Config = struct {
         names: TypeNames = .{},
-        interface: interface_types.Types = .{},
+        interface: interface_types.Registry = .{},
     };
 
     pub fn init(arena: Allocator, api: ExtensionApiJson, real_type: []const u8, builtin_names: []const []const u8) !TypeResolver {
@@ -189,7 +179,6 @@ pub const TypeResolver = struct {
             .builtin_classes = builtin_classes,
             .real_type = real_type,
             .renames = try buildRenames(arena, api),
-            .builtin_names = builtin_names,
             .names = config.names,
             .interface = config.interface,
         };
@@ -405,7 +394,7 @@ pub const TypeResolver = struct {
         self: *const TypeResolver,
         raw: []const u8,
         spelling: type_rules.Spelling,
-        entry: interface_types.Entry,
+        entry: interface_types.InterfaceType,
     ) !ResolvedType {
         var buffer: Io.Writer.Allocating = .init(self.arena);
         const writer = &buffer.writer;
@@ -1129,7 +1118,7 @@ test "interface C types resolve through their generated wrappers" {
         &.{},
         .{
             .names = .bindgen,
-            .interface = try interface_types.Types.init(arena, &interface_decls),
+            .interface = try interface_types.Registry.init(arena, &interface_decls, false),
         },
     );
     const init_function = try bindgen_resolver.resolve("const GDExtensionInitializationFunction*", .argument);
@@ -1150,7 +1139,7 @@ test "interface C types resolve through their generated wrappers" {
         &.{},
         .{
             .names = .codegen,
-            .interface = try interface_types.Types.init(arena, &interface_decls),
+            .interface = try interface_types.Registry.init(arena, &interface_decls, false),
         },
     );
     const codegen_init = try codegen_resolver.resolve("GDExtensionInitializationFunction*", .argument);
@@ -1201,6 +1190,7 @@ const InterfaceJson = @import("../../input/InterfaceJson.zig");
 const interface_types = @import("../interface_types.zig");
 const names = @import("../names.zig");
 const type_names = @import("../type_names.zig");
+const resolved_type = @import("resolved.zig");
 const type_ref = @import("ref.zig");
 const type_rules = @import("rules.zig");
 

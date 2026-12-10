@@ -1,6 +1,5 @@
 pub const Entry = struct {
     name: []const u8,
-    class: ?*const ExtensionApiJson.BuiltinClass,
     size: usize,
 };
 
@@ -21,7 +20,7 @@ pub fn collect(arena: Allocator, api: ExtensionApiJson, config: BuildConfigurati
         if (type_rules.isBuiltinPrimitiveName(class.name)) continue;
         const size = findSize(sizes, class.name) orelse continue;
         if (size == 0) continue;
-        try entries.append(arena, .{ .name = class.name, .class = class, .size = size });
+        try entries.append(arena, .{ .name = class.name, .size = size });
     }
     return entries.toOwnedSlice(arena);
 }
@@ -84,7 +83,6 @@ test "collect keeps declared builtins in order" {
     try std.testing.expectEqual(@as(usize, 2), entries.len);
     try std.testing.expectEqualStrings("String", entries[0].name);
     try std.testing.expectEqual(@as(usize, 8), entries[0].size);
-    try std.testing.expect(entries[0].class != null);
     try std.testing.expectEqualStrings("StringName", entries[1].name);
 
     const collected_names = try names(std.testing.allocator, entries);

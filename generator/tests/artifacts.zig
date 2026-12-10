@@ -152,7 +152,7 @@ test "mid-render failure through the real bindgen run discards staging and prese
         catalog.entries,
         .{
             .names = .bindgen,
-            .interface = try interface_types.Types.init(arena, interface_json.types),
+            .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
 
@@ -445,11 +445,12 @@ test "codegen whole-file artifacts render byte-identically twice and match the g
         builtins,
         .{
             .names = .codegen,
-            .interface = try interface_types.Types.init(arena, interface_json.types),
+            .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
-    const planned = try codegen_plan_build.build(arena, api, options);
-    try codegen_plan_verify.verify(&planned, &api);
+    const templates = try codegen_templates.load(arena, io);
+    const planned = try codegen_plan_build.build(arena, io, api, options, &templates);
+    try codegen_plan_verify.verify(&planned, &api, io, options, &templates);
     try std.testing.expect(planned.globals.constants.len > 0);
 
     var tmp = std.testing.tmpDir(.{});
@@ -510,18 +511,19 @@ test "class and builtin fixture renders are idempotent and match the golden arti
         bindgen_catalog_entries.entries,
         .{
             .names = .bindgen,
-            .interface = try interface_types.Types.init(arena, interface_json.types),
+            .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
-    const bindgen_planned = try bindgen_plan_build.build(arena, bindgen_api, bindgen_opts);
-    try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api);
+    const bindgen_template_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
+    const bindgen_planned = try bindgen_plan_build.build(arena, io, bindgen_api, bindgen_opts, &bindgen_template_set);
+    try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api, io, bindgen_opts, &bindgen_template_set);
     const bindgen_fixture = try fixturePlan(
         bindgen_plan.Plan,
         arena,
         &bindgen_planned,
         &.{
-            try findBuiltinIndex(arena, &bindgen_planned, "variant"),
-            try findBuiltinIndex(arena, &bindgen_planned, "rid"),
+            try findBuiltinIndex(&bindgen_planned, "variant"),
+            try findBuiltinIndex(&bindgen_planned, "rid"),
         },
         try findClassIndex(&bindgen_planned, "classes/core/script_language.zig"),
     );
@@ -538,7 +540,6 @@ test "class and builtin fixture renders are idempotent and match the golden arti
     );
 
     var bindgen_runs: [2][]const u8 = undefined;
-    const bindgen_template_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
     for (&bindgen_runs, [_][]const u8{ "bindgen-a", "bindgen-b" }) |*run_dir, name| {
         run_dir.* = try std.fs.path.join(arena, &.{ tmp_root, name });
         try Io.Dir.cwd().createDirPath(io, run_dir.*);
@@ -563,16 +564,17 @@ test "class and builtin fixture renders are idempotent and match the golden arti
         codegen_catalog_entries,
         .{
             .names = .codegen,
-            .interface = try interface_types.Types.init(arena, interface_json.types),
+            .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
-    const codegen_planned = try codegen_plan_build.build(arena, codegen_api, codegen_opts);
-    try codegen_plan_verify.verify(&codegen_planned, &codegen_api);
+    const codegen_template_set = try codegen_templates.load(arena, io);
+    const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_opts, &codegen_template_set);
+    try codegen_plan_verify.verify(&codegen_planned, &codegen_api, io, codegen_opts, &codegen_template_set);
     const codegen_fixture = try fixturePlan(
         codegen_plan.Plan,
         arena,
         &codegen_planned,
-        &.{try findBuiltinIndex(arena, &codegen_planned, "rid")},
+        &.{try findBuiltinIndex(&codegen_planned, "rid")},
         try findClassIndex(&codegen_planned, "classes/core/script_language.zig"),
     );
     const codegen_full = try codegen_output.plannedArtifacts(arena, &codegen_fixture);
@@ -587,7 +589,6 @@ test "class and builtin fixture renders are idempotent and match the golden arti
     );
 
     var codegen_runs: [2][]const u8 = undefined;
-    const codegen_template_set = try codegen_templates.load(arena, io);
     for (&codegen_runs, [_][]const u8{ "codegen-a", "codegen-b" }) |*run_dir, name| {
         run_dir.* = try std.fs.path.join(arena, &.{ tmp_root, name });
         try Io.Dir.cwd().createDirPath(io, run_dir.*);
@@ -622,11 +623,12 @@ test "planned artifact sets cover the generated trees exactly" {
         bindgen_builtins.entries,
         .{
             .names = .bindgen,
-            .interface = try interface_types.Types.init(arena, interface_json.types),
+            .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
-    const bindgen_planned = try bindgen_plan_build.build(arena, bindgen_api, bindgen_opts);
-    try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api);
+    const bindgen_template_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
+    const bindgen_planned = try bindgen_plan_build.build(arena, io, bindgen_api, bindgen_opts, &bindgen_template_set);
+    try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api, io, bindgen_opts, &bindgen_template_set);
     const bindgen_set = try bindgen_output.plannedArtifacts(arena, &bindgen_planned);
     try std.testing.expect(bindgen_set.count() > 0);
 
@@ -642,11 +644,12 @@ test "planned artifact sets cover the generated trees exactly" {
         codegen_builtins,
         .{
             .names = .codegen,
-            .interface = try interface_types.Types.init(arena, interface_json.types),
+            .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
-    const codegen_planned = try codegen_plan_build.build(arena, codegen_api, codegen_opts);
-    try codegen_plan_verify.verify(&codegen_planned, &codegen_api);
+    const codegen_template_set = try codegen_templates.load(arena, io);
+    const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_opts, &codegen_template_set);
+    try codegen_plan_verify.verify(&codegen_planned, &codegen_api, io, codegen_opts, &codegen_template_set);
     const codegen_set = try codegen_output.plannedArtifacts(arena, &codegen_planned);
     try std.testing.expect(codegen_set.count() > 0);
 
@@ -1093,12 +1096,18 @@ fn dispatchExpectedSet(
     rendered_class: []const u8,
     exclude_wrapper: bool,
 ) !artifact_set.Set {
+    comptime {
+        const Planned = guards.HeldType(@TypeOf(plan));
+        guards.requireFields(@TypeOf(plan), .{ "builtins", "classes" });
+        guards.requireFieldType(guards.ElementType(@FieldType(Planned, "builtins")), "file_name", []const u8);
+        guards.requireFieldType(guards.ElementType(@FieldType(Planned, "classes")), "path", []const u8);
+    }
     var excluded: std.ArrayList([]const u8) = .empty;
     if (exclude_wrapper) try excluded.append(arena, "interface.zig");
     for (plan.builtins) |builtin| {
         const path = try std.fmt.allocPrint(arena, "{s}{s}.zig", .{
             builtin_prefix,
-            try names.snake(arena, builtin.name),
+            builtin.file_name,
         });
         if (!containsArtifact(rendered_builtins, path)) try excluded.append(arena, path);
     }
@@ -1118,12 +1127,16 @@ fn containsArtifact(haystack: []const []const u8, needle: []const u8) bool {
 }
 
 fn findBuiltinIndex(
-    arena: std.mem.Allocator,
     planned: anytype,
-    snake_name: []const u8,
+    file_name: []const u8,
 ) !usize {
+    comptime {
+        const Planned = guards.HeldType(@TypeOf(planned));
+        guards.requireFields(@TypeOf(planned), .{"builtins"});
+        guards.requireFieldType(guards.ElementType(@FieldType(Planned, "builtins")), "file_name", []const u8);
+    }
     for (planned.builtins, 0..) |builtin, index| {
-        if (std.mem.eql(u8, try names.snake(arena, builtin.name), snake_name)) return index;
+        if (std.mem.eql(u8, builtin.file_name, file_name)) return index;
     }
     return error.TestExpectedBuiltinMissing;
 }
@@ -1226,9 +1239,9 @@ const codegen_plan_build = @import("../codegen/plan/build.zig");
 const codegen_plan_verify = @import("../codegen/plan/verify.zig");
 const codegen_templates = @import("../codegen/templates.zig");
 const faults = @import("../faults.zig");
+const guards = @import("../emit/guards.zig");
 const manifest_mod = @import("../manifest.zig");
 const Api = @import("../model/Api.zig").Api;
 const model_catalog = @import("../model/builtin_catalog.zig");
 const interface_types = @import("../model/interface_types.zig");
-const names = @import("../model/names.zig");
 const staging_mod = @import("../staging.zig");

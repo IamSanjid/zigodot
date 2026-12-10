@@ -13,44 +13,30 @@ pub const owned_files = [_][]const u8{
 };
 
 pub fn plannedArtifacts(arena: Allocator, planned: *const plan.Plan) !artifact_set.Set {
-    var set: artifact_set.Set = .init(arena);
-
-    for (owned_files) |file| try set.add(file);
-
-    for (planned.builtins) |builtin| {
-        try set.add(try std.fmt.allocPrint(arena, "builtins/{s}.zig", .{
-            try names.snake(arena, builtin.name),
-        }));
+    const builtin_file_names = try arena.alloc([]const u8, planned.builtins.len);
+    for (planned.builtins, builtin_file_names) |builtin, *file_name| {
+        file_name.* = builtin.file_name;
     }
-    try set.add("builtins/builtins.zig");
-    try set.add("builtins/traits.zig");
-
-    for (planned.classes) |planned_class| try set.add(planned_class.path);
-    try set.add("classes/classes.zig");
-    var api_types: std.ArrayList([]const u8) = .empty;
-    for (planned.classes) |planned_class| {
-        const api_type = planned_class.api_type orelse continue;
-        if (imports_mod.contains(api_types.items, api_type)) continue;
-        try api_types.append(arena, api_type);
-        try set.add(try std.fmt.allocPrint(
-            arena,
-            "classes/{s}/{s}.zig",
-            .{ api_type, api_type },
-        ));
+    const classes = try arena.alloc(emit_output.ClassArtifact, planned.classes.len);
+    for (planned.classes, classes) |planned_class, *artifact| {
+        artifact.* = .{ .path = planned_class.path, .api_type = planned_class.api_type };
     }
-
-    var categories: std.ArrayList([]const u8) = .empty;
-    for (planned.utility_functions) |function| {
-        if (imports_mod.contains(categories.items, function.category)) continue;
-        try categories.append(arena, function.category);
-        try set.add(try std.fmt.allocPrint(arena, "utility/{s}.zig", .{
-            try names.snake(arena, function.category),
-        }));
+    const utility_categories = try arena.alloc(plan.UtilityCategory, planned.utility_functions.len);
+    for (planned.utility_functions, utility_categories) |function, *category| {
+        category.* = .{ .name = function.category, .file_name = function.category_file };
     }
-    try set.add("utility/utility.zig");
-
-    try set.seal();
-    return set;
+    return emit_output.plannedArtifacts(arena, .{
+        .builtin_file_names = builtin_file_names,
+        .classes = classes,
+        .utility_categories = utility_categories,
+    }, .{
+        .builtin_dir = "builtins",
+        .extra_builtin_files = &.{
+            "builtins/builtins.zig",
+            "builtins/traits.zig",
+        },
+        .owned_files = &owned_files,
+    });
 }
 
 pub fn plannedManifest(
@@ -58,18 +44,12 @@ pub fn plannedManifest(
     artifacts: *const artifact_set.Set,
     options: Options,
 ) !manifest_mod.Manifest {
-    std.debug.assert(artifacts.sealed);
-    return manifest_mod.build(arena, .{
-        .generator = "bindgen",
-        .identity = &.{
-            try std.fmt.allocPrint(arena, "builtin-build-conf={s}", .{@tagName(options.api.builtin_build_conf)}),
-            try std.fmt.allocPrint(arena, "interface-import={s}", .{options.interface_import}),
-            try std.fmt.allocPrint(arena, "member-initialization={s}", .{@tagName(options.api.member_initialization)}),
-            try std.fmt.allocPrint(arena, "strip-deprecation={}", .{options.api.strip_deprecation}),
-        },
-        .subtrees = &owned_subtrees,
-        .files = artifacts.paths.items,
-    });
+    return emit_output.plannedManifest(arena, artifacts, "bindgen", &.{
+        try std.fmt.allocPrint(arena, "builtin-build-conf={s}", .{@tagName(options.api.builtin_build_conf)}),
+        try std.fmt.allocPrint(arena, "interface-import={s}", .{options.interface_import}),
+        try std.fmt.allocPrint(arena, "member-initialization={s}", .{@tagName(options.api.member_initialization)}),
+        try std.fmt.allocPrint(arena, "strip-deprecation={}", .{options.api.strip_deprecation}),
+    }, &owned_subtrees);
 }
 
 test "owned units stay inside the generated subtrees and top-level files" {
@@ -81,8 +61,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 const artifact_set = @import("../artifact_set.zig");
-const imports_mod = @import("../emit/imports.zig");
+const emit_output = @import("../emit/output.zig");
 const manifest_mod = @import("../manifest.zig");
-const names = @import("../model/names.zig");
 const Options = @import("Options.zig");
 const plan = @import("plan.zig");

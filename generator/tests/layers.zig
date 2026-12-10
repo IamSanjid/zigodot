@@ -47,14 +47,20 @@ test "generator layer boundaries follow input/overlay/emit/cli/model/backends" {
         @embedFile("../emit/aggregator.zig"),
         @embedFile("../emit/defaults.zig"),
         @embedFile("../emit/docs.zig"),
+        @embedFile("../emit/guards.zig"),
         @embedFile("../emit/imports.zig"),
         @embedFile("../emit/name_cache.zig"),
         @embedFile("../emit/stream.zig"),
         @embedFile("../emit/text.zig"),
-        @embedFile("../emit/member_type.zig"),
+        @embedFile("../emit/class_module.zig"),
+        @embedFile("../emit/virtual.zig"),
+        @embedFile("../emit/property.zig"),
+        @embedFile("../emit/dispatch.zig"),
+        @embedFile("../emit/output.zig"),
+        @embedFile("../emit/utility.zig"),
     };
     const emit_forbidden = [_][]const u8{
-        "../input/", "../overlay/", "../cli/", "../bindgen/", "../codegen/",
+        "../input/", "../cli/", "../bindgen/", "../codegen/",
     };
     for (emit) |source| {
         for (emit_forbidden) |forbidden| {
@@ -71,13 +77,15 @@ test "generator layer boundaries follow input/overlay/emit/cli/model/backends" {
         @embedFile("../model/builtin_catalog.zig"),
         @embedFile("../model/builtin_member.zig"),
         @embedFile("../model/names.zig"),
-        @embedFile("../model/options.zig"),
         @embedFile("../model/types/resolver.zig"),
         @embedFile("../model/types/pool.zig"),
         @embedFile("../model/defaults.zig"),
         @embedFile("../model/types/coverage.zig"),
-        @embedFile("../model/plan_verify.zig"),
-        @embedFile("../model/lowered_verify.zig"),
+        @embedFile("../model/verify/plan.zig"),
+        @embedFile("../model/verify/exposure.zig"),
+        @embedFile("../model/verify/schema.zig"),
+        @embedFile("../model/plan.zig"),
+        @embedFile("../model/verify/lowered.zig"),
         @embedFile("../model/builtin_names.zig"),
         @embedFile("../model/types/rules.zig"),
         @embedFile("../model/types/ref.zig"),
@@ -153,7 +161,6 @@ test "backends consume the semantic API facade, never the raw schema input" {
         @embedFile("../bindgen/interface_plan.zig"),
         @embedFile("../bindgen/native.zig"),
         @embedFile("../bindgen/Options.zig"),
-        @embedFile("../bindgen/Registry.zig"),
         @embedFile("../bindgen/plan.zig"),
         @embedFile("../bindgen/plan/imports.zig"),
         @embedFile("../bindgen/plan/build.zig"),
@@ -207,23 +214,25 @@ test "model layering keeps CLI options out of the schema and type helpers" {
 test "structural verifiers are schema-free where claimed" {
     const lowered_allowed = [_][]const u8{
         "std",
-        "plan_verify.zig",
-        "lowered.zig",
-        "types/semantic.zig",
-        "types/ref.zig",
+        "../lowered.zig",
+        "../types/semantic.zig",
+        "../types/ref.zig",
+        "plan.zig",
     };
-    try expectOnlyImports(@embedFile("../model/lowered_verify.zig"), &lowered_allowed);
+    try expectOnlyImports(@embedFile("../model/verify/lowered.zig"), &lowered_allowed);
 
     const shared_allowed = [_][]const u8{
         "std",
         "builtin",
-        "../diagnostics.zig",
-        "abi.zig",
-        "types/semantic.zig",
-        "types/pool.zig",
-        "types/ref.zig",
+        "../../diagnostics.zig",
+        "../abi.zig",
+        "../names.zig",
+        "../plan.zig",
+        "../types/semantic.zig",
+        "../types/pool.zig",
+        "../types/ref.zig",
     };
-    try expectOnlyImports(@embedFile("../model/plan_verify.zig"), &shared_allowed);
+    try expectOnlyImports(@embedFile("../model/verify/plan.zig"), &shared_allowed);
 }
 
 test "interface renderers read planned facts, never raw interface declarations" {
@@ -236,7 +245,7 @@ test "interface renderers read planned facts, never raw interface declarations" 
         @embedFile("../bindgen/enum.zig"),
         @embedFile("../bindgen/common.zig"),
     };
-    const forbidden = [_][]const u8{ "InterfaceJson", "input/", "Registry" };
+    const forbidden = [_][]const u8{ "InterfaceJson", "input/", "interface_types" };
     for (renderers) |source| {
         for (forbidden) |needle| {
             if (std.mem.indexOf(u8, source, needle) != null) {

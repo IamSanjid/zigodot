@@ -1,6 +1,9 @@
 const VerifyTestPlan = struct {
     api: Api,
     planned: Plan,
+    io: Io,
+    options: Options,
+    templates: template_mod.Set,
 };
 
 fn verifyTestSource() []const u8 {
@@ -129,7 +132,15 @@ fn buildVerifyTestPlan(arena: Allocator) !VerifyTestPlan {
         .interface_json = "interface.json",
         .output_dir = "out",
     };
-    return .{ .api = api, .planned = try build(arena, api, options) };
+    const io = std.testing.io;
+    const templates = try template_mod.load(arena, io, options.custom_root);
+    return .{
+        .api = api,
+        .planned = try build(arena, io, api, options, &templates),
+        .io = io,
+        .options = options,
+        .templates = templates,
+    };
 }
 
 test "verify accepts the assembled plan" {
@@ -137,7 +148,7 @@ test "verify accepts the assembled plan" {
     defer arena_state.deinit();
     const fixture = try buildVerifyTestPlan(arena_state.allocator());
 
-    try verify(&fixture.planned, &fixture.api);
+    try verify(&fixture.planned, &fixture.api, fixture.io, fixture.options, &fixture.templates);
 }
 
 test "verify rejects drifted class documentation and paths" {
@@ -145,7 +156,7 @@ test "verify rejects drifted class documentation and paths" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const fixture = try buildVerifyTestPlan(arena);
-    try verify(&fixture.planned, &fixture.api);
+    try verify(&fixture.planned, &fixture.api, fixture.io, fixture.options, &fixture.templates);
 
     const classes = try arena.dupe(Class, fixture.planned.classes);
     var object_index: ?usize = null;
@@ -160,25 +171,25 @@ test "verify rejects drifted class documentation and paths" {
     drifted_docs[index].docs.brief = "Drifted brief.";
     var broken_docs = fixture.planned;
     broken_docs.classes = drifted_docs;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_docs, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_docs, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const drifted_description = try arena.dupe(Class, classes);
     drifted_description[index].docs.description = null;
     var broken_description = fixture.planned;
     broken_description.classes = drifted_description;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_description, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_description, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const drifted_path = try arena.dupe(Class, classes);
     drifted_path[index].path = "classes/core/drifted.zig";
     var broken_path = fixture.planned;
     broken_path.classes = drifted_path;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_path, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_path, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const drifted_custom_path = try arena.dupe(Class, classes);
     drifted_custom_path[index].custom_path = "custom/core/object.zig";
     var broken_custom_path = fixture.planned;
     broken_custom_path.classes = drifted_custom_path;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_custom_path, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_custom_path, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 }
 
 test "verify rejects drifted class shell facts and imports" {
@@ -186,7 +197,7 @@ test "verify rejects drifted class shell facts and imports" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const fixture = try buildVerifyTestPlan(arena);
-    try verify(&fixture.planned, &fixture.api);
+    try verify(&fixture.planned, &fixture.api, fixture.io, fixture.options, &fixture.templates);
 
     const classes = try arena.dupe(Class, fixture.planned.classes);
     var node_index: ?usize = null;
@@ -200,49 +211,58 @@ test "verify rejects drifted class shell facts and imports" {
     drifted_alias[index].zig_class_name = "Drifted";
     var broken_alias = fixture.planned;
     broken_alias.classes = drifted_alias;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_alias, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_alias, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const drifted_prefix = try arena.dupe(Class, classes);
     drifted_prefix[index].root_prefix = "./";
     var broken_prefix = fixture.planned;
     broken_prefix.classes = drifted_prefix;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_prefix, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_prefix, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const drifted_ancestry = try arena.dupe(Class, classes);
     drifted_ancestry[index].template_ancestry = &.{};
     var broken_ancestry = fixture.planned;
     broken_ancestry.classes = drifted_ancestry;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_ancestry, &fixture.api));
+    broken_ancestry.declarations = try declaration.buildList(arena, Declaration, .{
+        .builtin = broken_ancestry.builtins,
+        .class = broken_ancestry.classes,
+        .global_constant = broken_ancestry.globals.constants,
+        .global_enum = broken_ancestry.globals.enums,
+        .native_structure = broken_ancestry.native_structures,
+        .singleton = broken_ancestry.singletons,
+        .utility_function = broken_ancestry.utility_functions,
+    });
+    try std.testing.expectError(error.FactDisagreement, verify(&broken_ancestry, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const drifted_ancestor_paths = try arena.dupe(Class, classes);
     drifted_ancestor_paths[index].ancestor_custom_paths = &.{};
     var broken_ancestor_paths = fixture.planned;
     broken_ancestor_paths.classes = drifted_ancestor_paths;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_ancestor_paths, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_ancestor_paths, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const drifted_api_methods = try arena.dupe(Class, classes);
     drifted_api_methods[index].api_method_names = &.{};
     var broken_api_methods = fixture.planned;
     broken_api_methods.classes = drifted_api_methods;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_api_methods, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_api_methods, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const drifted_reserved = try arena.dupe(Class, classes);
     drifted_reserved[index].reserved_method_names = &.{};
     var broken_reserved = fixture.planned;
     broken_reserved.classes = drifted_reserved;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_reserved, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_reserved, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const drifted_imports = try arena.dupe(Class, classes);
     drifted_imports[index].imports.entries = &.{.{ .name = "Ghost", .zig_name = "Ghost", .path = "ghost.zig" }};
     var broken_imports = fixture.planned;
     broken_imports.classes = drifted_imports;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_imports, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_imports, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const drifted_native = try arena.dupe(Class, classes);
     drifted_native[index].imports.native = true;
     var broken_native = fixture.planned;
     broken_native.classes = drifted_native;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_native, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_native, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 }
 
 test "declarations tag every planned surface in emission order" {
@@ -250,7 +270,7 @@ test "declarations tag every planned surface in emission order" {
     defer arena_state.deinit();
     const fixture = try buildVerifyTestPlan(arena_state.allocator());
     const planned = &fixture.planned;
-    try verify(planned, &fixture.api);
+    try verify(planned, &fixture.api, fixture.io, fixture.options, &fixture.templates);
 
     const expected_total = planned.builtins.len +
         planned.classes.len +
@@ -309,18 +329,18 @@ test "verify rejects drifted declaration lists" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const fixture = try buildVerifyTestPlan(arena);
-    try verify(&fixture.planned, &fixture.api);
+    try verify(&fixture.planned, &fixture.api, fixture.io, fixture.options, &fixture.templates);
     try std.testing.expect(fixture.planned.builtins.len >= 2);
 
     var missing = fixture.planned;
     missing.declarations = fixture.planned.declarations[0 .. fixture.planned.declarations.len - 1];
-    try std.testing.expectError(error.PlanCoverageMismatch, verify(&missing, &fixture.api));
+    try std.testing.expectError(error.PlanCoverageMismatch, verify(&missing, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const repeated = try arena.dupe(Declaration, fixture.planned.declarations);
     repeated[1] = repeated[0];
     var duplicated = fixture.planned;
     duplicated.declarations = repeated;
-    try std.testing.expectError(error.DeclarationMismatch, verify(&duplicated, &fixture.api));
+    try std.testing.expectError(error.DeclarationMismatch, verify(&duplicated, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const reordered = try arena.dupe(Declaration, fixture.planned.declarations);
     var first_class: ?usize = null;
@@ -335,13 +355,13 @@ test "verify rejects drifted declaration lists" {
     reordered[0] = fixture.planned.declarations[class_index];
     var drifted = fixture.planned;
     drifted.declarations = reordered;
-    try std.testing.expectError(error.DeclarationMismatch, verify(&drifted, &fixture.api));
+    try std.testing.expectError(error.DeclarationMismatch, verify(&drifted, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const enums = try arena.dupe(GlobalEnum, fixture.planned.globals.enums);
     std.mem.swap(GlobalEnum, &enums[0], &enums[1]);
     var drifted_globals = fixture.planned;
     drifted_globals.globals.enums = enums;
-    try std.testing.expectError(error.PlanInvariant, verify(&drifted_globals, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&drifted_globals, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 }
 
 test "verify rejects out-of-bounds type ids and coverage gaps" {
@@ -349,7 +369,7 @@ test "verify rejects out-of-bounds type ids and coverage gaps" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const fixture = try buildVerifyTestPlan(arena);
-    try verify(&fixture.planned, &fixture.api);
+    try verify(&fixture.planned, &fixture.api, fixture.io, fixture.options, &fixture.templates);
 
     const classes = try arena.dupe(Class, fixture.planned.classes);
     var corrupted = false;
@@ -370,7 +390,7 @@ test "verify rejects out-of-bounds type ids and coverage gaps" {
 
     var broken = fixture.planned;
     broken.classes = classes;
-    try std.testing.expectError(error.TypeIdOutOfBounds, verify(&broken, &fixture.api));
+    try std.testing.expectError(error.TypeIdOutOfBounds, verify(&broken, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const property_classes = try arena.dupe(Class, fixture.planned.classes);
     corrupted = false;
@@ -388,11 +408,11 @@ test "verify rejects out-of-bounds type ids and coverage gaps" {
     try std.testing.expect(corrupted);
     var broken_property = fixture.planned;
     broken_property.classes = property_classes;
-    try std.testing.expectError(error.TypeIdOutOfBounds, verify(&broken_property, &fixture.api));
+    try std.testing.expectError(error.TypeIdOutOfBounds, verify(&broken_property, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     var missing_builtins = fixture.planned;
     missing_builtins.builtins = fixture.planned.builtins[0..0];
-    try std.testing.expectError(error.PlanCoverageMismatch, verify(&missing_builtins, &fixture.api));
+    try std.testing.expectError(error.PlanCoverageMismatch, verify(&missing_builtins, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 }
 
 test "verify rejects mismatched enum facts and inherited ancestor indexes" {
@@ -422,7 +442,7 @@ test "verify rejects mismatched enum facts and inherited ancestor indexes" {
     try std.testing.expect(corrupted);
     var broken_enum = fixture.planned;
     broken_enum.classes = classes;
-    try std.testing.expectError(error.TypeUseFactMismatch, verify(&broken_enum, &fixture.api));
+    try std.testing.expectError(error.TypeUseFactMismatch, verify(&broken_enum, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const inherited_classes = try arena.dupe(Class, fixture.planned.classes);
     corrupted = false;
@@ -440,7 +460,7 @@ test "verify rejects mismatched enum facts and inherited ancestor indexes" {
     try std.testing.expect(corrupted);
     var broken_ancestor = fixture.planned;
     broken_ancestor.classes = inherited_classes;
-    try std.testing.expectError(error.AncestorIndexOutOfBounds, verify(&broken_ancestor, &fixture.api));
+    try std.testing.expectError(error.AncestorIndexOutOfBounds, verify(&broken_ancestor, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const return_classes = try arena.dupe(Class, fixture.planned.classes);
     corrupted = false;
@@ -456,7 +476,7 @@ test "verify rejects mismatched enum facts and inherited ancestor indexes" {
     try std.testing.expect(corrupted);
     var broken_returns = fixture.planned;
     broken_returns.classes = return_classes;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_returns, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_returns, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const materialized_virtuals = try arena.dupe(Class, fixture.planned.classes);
     corrupted = false;
@@ -472,7 +492,7 @@ test "verify rejects mismatched enum facts and inherited ancestor indexes" {
     try std.testing.expect(corrupted);
     var broken_materialized_virtuals = fixture.planned;
     broken_materialized_virtuals.classes = materialized_virtuals;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_materialized_virtuals, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_materialized_virtuals, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const signal_classes = try arena.dupe(Class, fixture.planned.classes);
     corrupted = false;
@@ -487,7 +507,7 @@ test "verify rejects mismatched enum facts and inherited ancestor indexes" {
     try std.testing.expect(corrupted);
     var broken_signal = fixture.planned;
     broken_signal.classes = signal_classes;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_signal, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_signal, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const virtual_classes = try arena.dupe(Class, fixture.planned.classes);
     corrupted = false;
@@ -502,7 +522,7 @@ test "verify rejects mismatched enum facts and inherited ancestor indexes" {
     try std.testing.expect(corrupted);
     var broken_virtual = fixture.planned;
     broken_virtual.classes = virtual_classes;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_virtual, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_virtual, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 }
 
 test "verify rejects drifted default decisions and result initializers" {
@@ -510,7 +530,7 @@ test "verify rejects drifted default decisions and result initializers" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const fixture = try buildVerifyTestPlan(arena);
-    try verify(&fixture.planned, &fixture.api);
+    try verify(&fixture.planned, &fixture.api, fixture.io, fixture.options, &fixture.templates);
 
     const builtins = try arena.dupe(Builtin, fixture.planned.builtins);
     var corrupted = false;
@@ -539,7 +559,7 @@ test "verify rejects drifted default decisions and result initializers" {
     try std.testing.expect(corrupted);
     var broken_inline = fixture.planned;
     broken_inline.builtins = builtins;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_inline, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_inline, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const stripped_builtins = try arena.dupe(Builtin, fixture.planned.builtins);
     corrupted = false;
@@ -565,7 +585,7 @@ test "verify rejects drifted default decisions and result initializers" {
     try std.testing.expect(corrupted);
     var broken_facts = fixture.planned;
     broken_facts.builtins = stripped_builtins;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_facts, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_facts, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const deinit_classes = try arena.dupe(Class, fixture.planned.classes);
     corrupted = false;
@@ -589,7 +609,7 @@ test "verify rejects drifted default decisions and result initializers" {
     try std.testing.expect(corrupted);
     var broken_deinit = fixture.planned;
     broken_deinit.classes = deinit_classes;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_deinit, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_deinit, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const empty_classes = try arena.dupe(Class, fixture.planned.classes);
     corrupted = false;
@@ -613,7 +633,7 @@ test "verify rejects drifted default decisions and result initializers" {
     try std.testing.expect(corrupted);
     var broken_empty = fixture.planned;
     broken_empty.classes = empty_classes;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_empty, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_empty, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const required_classes = try arena.dupe(Class, fixture.planned.classes);
     corrupted = false;
@@ -642,7 +662,7 @@ test "verify rejects drifted default decisions and result initializers" {
     try std.testing.expect(corrupted);
     var broken_required = fixture.planned;
     broken_required.classes = required_classes;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_required, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_required, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const result_classes = try arena.dupe(Class, fixture.planned.classes);
     corrupted = false;
@@ -664,7 +684,7 @@ test "verify rejects drifted default decisions and result initializers" {
     try std.testing.expect(corrupted);
     var broken_result = fixture.planned;
     broken_result.classes = result_classes;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_result, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_result, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const option_classes = try arena.dupe(Class, fixture.planned.classes);
     corrupted = false;
@@ -682,7 +702,7 @@ test "verify rejects drifted default decisions and result initializers" {
     try std.testing.expect(corrupted);
     var broken_options = fixture.planned;
     broken_options.classes = option_classes;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_options, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_options, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const scalar_builtins = try arena.dupe(Builtin, fixture.planned.builtins);
     corrupted = false;
@@ -712,7 +732,7 @@ test "verify rejects drifted default decisions and result initializers" {
     try std.testing.expect(corrupted);
     var broken_scalar = fixture.planned;
     broken_scalar.builtins = scalar_builtins;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_scalar, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_scalar, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const kind_builtins = try arena.dupe(Builtin, fixture.planned.builtins);
     corrupted = false;
@@ -746,7 +766,7 @@ test "verify rejects drifted default decisions and result initializers" {
     try std.testing.expect(corrupted);
     var broken_kind = fixture.planned;
     broken_kind.builtins = kind_builtins;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_kind, &fixture.api));
+    try std.testing.expectError(error.PlanInvariant, verify(&broken_kind, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 }
 
 test "verify rejects drifted planned inline default literals" {
@@ -754,7 +774,7 @@ test "verify rejects drifted planned inline default literals" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const fixture = try buildVerifyTestPlan(arena);
-    try verify(&fixture.planned, &fixture.api);
+    try verify(&fixture.planned, &fixture.api, fixture.io, fixture.options, &fixture.templates);
 
     const builtins = @constCast(fixture.planned.builtins);
     var corrupted = false;
@@ -772,10 +792,10 @@ test "verify rejects drifted planned inline default literals" {
         if (corrupted) break;
     }
     try std.testing.expect(corrupted);
-    try std.testing.expectError(error.EmptyFact, verify(&fixture.planned, &fixture.api));
+    try std.testing.expectError(error.EmptyFact, verify(&fixture.planned, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
     const class_fixture = try buildVerifyTestPlan(arena);
-    try verify(&class_fixture.planned, &class_fixture.api);
+    try verify(&class_fixture.planned, &class_fixture.api, class_fixture.io, class_fixture.options, &class_fixture.templates);
     const classes = @constCast(class_fixture.planned.classes);
     corrupted = false;
     for (classes) |*class| {
@@ -792,7 +812,7 @@ test "verify rejects drifted planned inline default literals" {
         if (corrupted) break;
     }
     try std.testing.expect(corrupted);
-    try std.testing.expectError(error.FactDisagreement, verify(&class_fixture.planned, &class_fixture.api));
+    try std.testing.expectError(error.FactDisagreement, verify(&class_fixture.planned, &class_fixture.api, class_fixture.io, class_fixture.options, &class_fixture.templates));
 }
 
 const std = @import("std");
@@ -807,8 +827,7 @@ const docs = @import("../emit/docs.zig");
 const lowered = @import("../model/lowered.zig");
 const model = @import("../model/Api.zig");
 const names = @import("../model/names.zig");
-const option_fields = @import("../model/options.zig");
-const shared_verify = @import("../model/plan_verify.zig");
+const shared_verify = @import("../model/verify/plan.zig");
 const type_resolver = @import("../model/types/resolver.zig");
 
 const Api = model.Api;
@@ -845,4 +864,5 @@ const exposedVirtual = plan_mod.exposedVirtual;
 
 const plan_build = @import("../bindgen/plan/build.zig");
 const build = plan_build.build;
+const template_mod = @import("../bindgen/templates.zig");
 const verify = @import("../bindgen/plan/verify.zig").verify;

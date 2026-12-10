@@ -330,7 +330,7 @@ test "build resolves layout, scalars, enums, imports and globals" {
     };
 
     const planned = try build(arena, api, options);
-    try verify(&planned, &api);
+    try verify(&planned, &api, options);
 
     try std.testing.expectEqual(@as(usize, 2), planned.builtins.len);
     try std.testing.expectEqual(@as(usize, 0), planned.classes.len);
@@ -474,7 +474,7 @@ test "build resolves native members, singletons and utility signatures" {
     };
 
     const planned = try build(arena, api, options);
-    try verify(&planned, &api);
+    try verify(&planned, &api, options);
 
     try std.testing.expectEqual(@as(usize, 2), planned.native_structures.len);
     const audio_frame = planned.native_structures[0];
@@ -657,7 +657,7 @@ test "build plans class shells, own wrappers and inherited forwarders" {
     };
 
     const planned = try build(arena, api, options);
-    try verify(&planned, &api);
+    try verify(&planned, &api, options);
 
     try std.testing.expectEqual(@as(usize, 3), planned.classes.len);
     const node = planned.classes[0];
@@ -780,10 +780,14 @@ test "build plans class shells, own wrappers and inherited forwarders" {
     );
     try std.testing.expectEqual(@as(usize, 0), get_instance_id.origin.inherited.ancestor_index);
     try std.testing.expect(get_instance_id.origin.inherited.wrapper_name == null);
+    try std.testing.expectEqualStrings("Object", get_instance_id.origin.inherited.doc_owner);
+    try std.testing.expectEqualStrings("getInstanceId", get_instance_id.origin.inherited.doc_symbol);
 
     const init = exposedMethod(planned.classes, node.method_exposures[1]);
     try std.testing.expectEqualStrings("_init", init.name);
     try std.testing.expectEqualStrings("_init", init.origin.inherited.wrapper_name.?);
+    try std.testing.expectEqualStrings("Object", init.origin.inherited.doc_owner);
+    try std.testing.expectEqualStrings("_init", init.origin.inherited.doc_symbol);
 
     try std.testing.expectEqual(@as(usize, 2), node.signals.len);
     const ready = node.signals[0];
@@ -885,10 +889,9 @@ const declaration = @import("../model/decl.zig");
 const defaults = @import("../model/defaults.zig");
 const docs = @import("../emit/docs.zig");
 const lowered = @import("../model/lowered.zig");
-const lowered_verify = @import("../model/lowered_verify.zig");
+const lowered_verify = @import("../model/verify/lowered.zig");
 const names = @import("../model/names.zig");
-const option_fields = @import("../model/options.zig");
-const plan_verify = @import("../model/plan_verify.zig");
+const plan_verify = @import("../model/verify/plan.zig");
 const semantic_types = @import("../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../model/types/pool.zig");
@@ -906,7 +909,6 @@ const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
 const containsName = shared_build.containsName;
-const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 
 const plan_mod = @import("../bindgen/plan.zig");
 const Plan = plan_mod.Plan;
@@ -952,7 +954,13 @@ const ClassReturn = plan_mod.ClassReturn;
 const exposedProperty = plan_mod.exposedProperty;
 
 const plan_build = @import("../bindgen/plan/build.zig");
-const build = plan_build.build;
+const template_mod = @import("../bindgen/templates.zig");
+
+fn build(arena: Allocator, api: Api, options: Options) !Plan {
+    const templates = try template_mod.load(arena, std.testing.io, options.custom_root);
+    return plan_build.build(arena, std.testing.io, api, options, &templates);
+}
+
 const projectBuiltinMembers = plan_build.projectBuiltinMembers;
 const projectGlobals = plan_build.projectGlobals;
 
@@ -962,4 +970,9 @@ const varargReturn = plan_members.varargReturn;
 const plan_defaults = @import("../bindgen/plan/build/defaults.zig");
 const buildDefault = plan_defaults.buildDefault;
 
-const verify = @import("../bindgen/plan/verify.zig").verify;
+const plan_verify_mod = @import("../bindgen/plan/verify.zig");
+
+fn verify(planned: *const Plan, api: *const Api, options: Options) !void {
+    const templates = try template_mod.load(api.resolver.arena, std.testing.io, options.custom_root);
+    return plan_verify_mod.verify(planned, api, std.testing.io, options, &templates);
+}

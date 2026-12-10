@@ -35,7 +35,7 @@ fn verifyBuiltins(builtins: []const Builtin, semantic: *const SemanticTypes) pla
             try plan_verify.verifyNonEmpty("builtin method name", method.name);
             try verifyArguments("builtin method", method.arguments, semantic);
             try verifyBuiltinUse(method.returns, semantic);
-            try verifyMethodDefaults("builtin method", builtin.name, method.name, method.is_vararg, false, method.arguments);
+            try verifyBuiltinMethodDefaults("builtin method", builtin.name, method.name, method.is_vararg, method.arguments);
         }
         for (builtin.constructors, 0..) |constructor, index| {
             for (builtin.constructors[0..index]) |previous| {
@@ -59,13 +59,13 @@ fn verifyBuiltins(builtins: []const Builtin, semantic: *const SemanticTypes) pla
     }
 }
 
-fn verifyArguments(owner: []const u8, arguments: anytype, semantic: *const SemanticTypes) plan_verify.Error!void {
+fn verifyArguments(owner: []const u8, arguments: []const BuiltinArgument, semantic: *const SemanticTypes) plan_verify.Error!void {
     for (arguments) |argument| {
         try plan_verify.verifyNonEmpty("argument name", argument.name);
         try plan_verify.verifyNonEmpty("argument type spelling", argument.type);
         try verifyBuiltinUse(argument.type_use, semantic);
     }
-    try plan_verify.verifyDefaultOrder(owner, arguments);
+    try plan_verify.verifyDefaultOrderFor(BuiltinArgument, owner, arguments);
 }
 
 fn verifyBuiltinUse(use: BuiltinTypeUse, semantic: *const SemanticTypes) plan_verify.Error!void {
@@ -147,7 +147,7 @@ fn verifyClasses(classes: []const Class, semantic: *const SemanticTypes) plan_ve
             try verifyClassArguments("class virtual", virtual.arguments, semantic);
             try plan_verify.verifyNonEmpty("class virtual return type", virtual.returns.type);
             try plan_verify.verifySemanticId(semantic, virtual.returns.semantic_id);
-            try verifyMethodDefaults("class virtual", class.name, virtual.name, false, true, virtual.arguments);
+            try verifyClassMethodDefaults("class virtual", class.name, virtual.name, false, true, virtual.arguments);
         }
         for (class.methods) |method| {
             try plan_verify.verifyNonEmpty("class method name", method.name);
@@ -155,7 +155,7 @@ fn verifyClasses(classes: []const Class, semantic: *const SemanticTypes) plan_ve
             try verifyClassArguments("class method", method.arguments, semantic);
             try plan_verify.verifyNonEmpty("class method return type", method.returns.type);
             try plan_verify.verifySemanticId(semantic, method.returns.semantic_id);
-            try verifyMethodDefaults("class method", class.name, method.name, method.is_vararg, method.is_virtual, method.arguments);
+            try verifyClassMethodDefaults("class method", class.name, method.name, method.is_vararg, method.is_virtual, method.arguments);
         }
         try verifyInheritedExposures(classes, class);
     }
@@ -267,7 +267,6 @@ fn earlierExposureHas(
 }
 
 fn verifyAncestry(classes: []const Class, class: Class) plan_verify.Error!void {
-    for (class.ancestors) |ancestor| try plan_verify.verifyNonEmpty("class ancestor", ancestor);
     if (class.ancestors.len != class.ancestor_indices.len) {
         plan_verify.report(
             "class {s}: {d} ancestor names but {d} ancestor indexes",
@@ -291,42 +290,12 @@ fn verifyAncestry(classes: []const Class, class: Class) plan_verify.Error!void {
             return error.FactDisagreement;
         }
     }
-    if (class.ancestors.len == 0) {
-        if (class.inherits != null) {
-            plan_verify.report("root class {s} carries an inheritance fact", .{class.name});
-            return error.FactDisagreement;
-        }
-        if (class.template_ancestry.len != 1 or !std.mem.eql(u8, class.template_ancestry[0], class.name)) {
-            plan_verify.report("root class {s}: template ancestry is not just the class", .{class.name});
-            return error.FactDisagreement;
-        }
-    } else {
-        const inherits = class.inherits orelse {
-            plan_verify.report("derived class {s} is missing its inherited name", .{class.name});
-            return error.EmptyFact;
-        };
-        if (!std.mem.eql(u8, inherits, class.ancestors[0])) {
-            plan_verify.report(
-                "class {s}: inherits `{s}` but the first ancestor is `{s}`",
-                .{ class.name, inherits, class.ancestors[0] },
-            );
-            return error.FactDisagreement;
-        }
-        if (class.template_ancestry.len != class.ancestors.len + 1) {
-            plan_verify.report("class {s}: template ancestry disagrees with ancestors", .{class.name});
-            return error.FactDisagreement;
-        }
-        if (!std.mem.eql(u8, class.template_ancestry[0], class.name)) {
-            plan_verify.report("class {s}: template ancestry does not begin at the class", .{class.name});
-            return error.FactDisagreement;
-        }
-        for (class.ancestors, class.template_ancestry[1..]) |ancestor, template_ancestor| {
-            if (!std.mem.eql(u8, ancestor, template_ancestor)) {
-                plan_verify.report("class {s}: template ancestry disagrees at `{s}`", .{ class.name, ancestor });
-                return error.FactDisagreement;
-            }
-        }
-    }
+    try plan_verify.verifyAncestry(
+        class.name,
+        class.ancestors,
+        class.template_ancestry,
+        class.inherits,
+    );
 }
 
 fn verifyClassArguments(owner: []const u8, arguments: []const ClassMethodArgument, semantic: *const SemanticTypes) plan_verify.Error!void {
@@ -335,17 +304,53 @@ fn verifyClassArguments(owner: []const u8, arguments: []const ClassMethodArgumen
         try plan_verify.verifyNonEmpty("class argument type", argument.type);
         try plan_verify.verifySemanticId(semantic, argument.semantic_id);
     }
-    try plan_verify.verifyDefaultOrder(owner, arguments);
+    try plan_verify.verifyDefaultOrderFor(ClassMethodArgument, owner, arguments);
 }
 
-fn verifyMethodDefaults(
+fn verifyBuiltinMethodDefaults(
+    kind: []const u8,
+    owner: []const u8,
+    name: []const u8,
+    is_vararg: bool,
+    arguments: []const BuiltinArgument,
+) plan_verify.Error!void {
+    return verifyMethodDefaultsFor(BuiltinArgument, kind, owner, name, is_vararg, false, arguments);
+}
+
+fn verifyClassMethodDefaults(
     kind: []const u8,
     owner: []const u8,
     name: []const u8,
     is_vararg: bool,
     is_virtual: bool,
-    arguments: anytype,
+    arguments: []const ClassMethodArgument,
 ) plan_verify.Error!void {
+    return verifyMethodDefaultsFor(ClassMethodArgument, kind, owner, name, is_vararg, is_virtual, arguments);
+}
+
+fn verifyMethodDefaultsFor(
+    comptime T: type,
+    kind: []const u8,
+    owner: []const u8,
+    name: []const u8,
+    is_vararg: bool,
+    is_virtual: bool,
+    arguments: []const T,
+) plan_verify.Error!void {
+    comptime {
+        if (!@hasField(T, "name")) {
+            @compileError(std.fmt.comptimePrint("{s} must carry a `name` field for verifyMethodDefaultsFor", .{@typeName(T)}));
+        }
+        if (@FieldType(T, "name") != []const u8) {
+            @compileError(std.fmt.comptimePrint("{s}.name must be []const u8", .{@typeName(T)}));
+        }
+        if (!@hasField(T, "default_value")) {
+            @compileError(std.fmt.comptimePrint("{s} must carry a `default_value` field for verifyMethodDefaultsFor", .{@typeName(T)}));
+        }
+        if (@FieldType(T, "default_value") != ?[]const u8) {
+            @compileError(std.fmt.comptimePrint("{s}.default_value must be ?[]const u8", .{@typeName(T)}));
+        }
+    }
     if (!is_vararg and !is_virtual) return;
     for (arguments) |argument| {
         const default_value = argument.default_value orelse continue;
@@ -525,9 +530,10 @@ test "rejects an out-of-bounds utility semantic id and a missing native id" {
 
 const std = @import("std");
 
-const lowered_module = @import("lowered.zig");
+const lowered_module = @import("../lowered.zig");
 const Lowered = lowered_module.Lowered;
 const Builtin = lowered_module.Builtin;
+const BuiltinArgument = lowered_module.BuiltinArgument;
 const BuiltinTypeUse = lowered_module.BuiltinTypeUse;
 const Class = lowered_module.Class;
 const ClassEnum = lowered_module.ClassEnum;
@@ -539,9 +545,9 @@ const NativeStructure = lowered_module.NativeStructure;
 const Singleton = lowered_module.Singleton;
 const TypeUse = lowered_module.TypeUse;
 const UtilityFunction = lowered_module.UtilityFunction;
-const plan_verify = @import("plan_verify.zig");
-const semantic_types = @import("types/semantic.zig");
+const semantic_types = @import("../types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const SemanticTypes = semantic_types.SemanticTypes;
-const type_ref = @import("types/ref.zig");
+const type_ref = @import("../types/ref.zig");
 const TypeRef = type_ref.TypeRef;
+const plan_verify = @import("plan.zig");

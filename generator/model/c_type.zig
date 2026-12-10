@@ -82,31 +82,10 @@ pub fn writeOuterPointers(writer: *Io.Writer, pointer_depth: u8) !void {
     for (1..pointer_depth) |_| try writer.writeAll("[*c]");
 }
 
-/// Zig type for a plain C primitive name as written in a declaration. This is
-/// the C truth (`int` is 32-bit here), not the canonical ptrcall slot that
-/// `type_rules.primitivePointerType` maps.
+/// Zig type for a plain C primitive name as written in a declaration: the C
+/// member layout (`int` is 32-bit here), not the ptrcall slot projection.
 pub fn primitive(name: []const u8) ?[]const u8 {
-    const primitives = .{
-        .{ "bool", "bool" },
-        .{ "char", "u8" },
-        .{ "double", "f64" },
-        .{ "float", "f32" },
-        .{ "int", "i32" },
-        .{ "int8_t", "i8" },
-        .{ "int16_t", "i16" },
-        .{ "int32_t", "i32" },
-        .{ "int64_t", "i64" },
-        .{ "uint8_t", "u8" },
-        .{ "uint16_t", "u16" },
-        .{ "uint32_t", "u32" },
-        .{ "uint64_t", "u64" },
-        .{ "uintptr_t", "usize" },
-        .{ "void", "anyopaque" },
-    };
-    inline for (primitives) |entry| {
-        if (std.mem.eql(u8, name, entry[0])) return entry[1];
-    }
-    return null;
+    return primitive_table.cMemberLayout(name);
 }
 
 test "type_names keep depth and innermost const" {
@@ -152,3 +131,5 @@ test "outer pointers leave the innermost level to the caller" {
 
 const std = @import("std");
 const Io = std.Io;
+
+const primitive_table = @import("primitive.zig");

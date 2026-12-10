@@ -42,11 +42,11 @@ pub fn writeApiTypeAliases(writer: *Io.Writer, api_types: []const []const u8) !v
     }
 }
 
-pub fn writeCategoryAliases(writer: *Io.Writer, arena: Allocator, categories: []const []const u8) !void {
+pub fn writeCategoryAliases(writer: *Io.Writer, categories: []const UtilityCategory) !void {
     for (categories) |category| {
         try writer.writeAll("pub const ");
-        try names.writeFile(writer, category);
-        try writer.print(" = @import(\"{s}.zig\");\n", .{try names.snake(arena, category)});
+        try names.writeFile(writer, category.name);
+        try writer.print(" = @import(\"{s}.zig\");\n", .{category.file_name});
     }
 }
 
@@ -69,11 +69,10 @@ pub fn writeRootClassModule(
 pub fn writeCategoryModule(
     writer: *Io.Writer,
     header: []const u8,
-    arena: Allocator,
-    categories: []const []const u8,
+    categories: []const UtilityCategory,
 ) !void {
     try writer.writeAll(header);
-    try writeCategoryAliases(writer, arena, categories);
+    try writeCategoryAliases(writer, categories);
 }
 
 test "entry aliases render the generated module shape" {
@@ -116,11 +115,11 @@ test "api-type and category aliases render the generated module shape" {
     defer aw.deinit();
 
     const api_types = [_][]const u8{ "core", "editor" };
-    const categories = [_][]const u8{"global_scope"};
+    const categories = [_]UtilityCategory{.{ .name = "global_scope", .file_name = "global_scope" }};
     const entries = [_]Entry{.{ .file_name = "node", .type_name = "Node" }};
     try writePerApiTypeModule(&aw.writer, "// header\n", &entries);
     try writeRootClassModule(&aw.writer, "// header\n", &api_types, &entries);
-    try writeCategoryModule(&aw.writer, "// header\n", arena_state.allocator(), &categories);
+    try writeCategoryModule(&aw.writer, "// header\n", &categories);
     try std.testing.expectEqualStrings(
         "// header\n" ++
             "pub const node = @import(\"node.zig\");\n" ++
@@ -141,3 +140,5 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const names = @import("../model/names.zig");
+const model_plan = @import("../model/plan.zig");
+const UtilityCategory = model_plan.UtilityCategory;

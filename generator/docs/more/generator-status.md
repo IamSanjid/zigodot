@@ -18,7 +18,7 @@ through a shared reader.
   `overlay/` custom and template grammar, `emit/` text and writer helpers, and
   `cli/` options
 - one shared lowered declaration form per run (`model/lowered.zig`) checked
-  before projection by `model/lowered_verify.zig`, which takes no schema input;
+  before projection by `model/verify/lowered.zig`, which takes no schema input;
   type identity is interned for the run in `model/semantic_types.zig`
 - each backend plan is types-only in `plan.zig` plus a `plan/` directory:
   `plan/build.zig` and `plan/build/{class,members,defaults}.zig` project,
@@ -141,9 +141,9 @@ policy and was kept separate on purpose.
 
 ### Checked capacities
 
-`emit/imports.zig` `NameSet` (512 names, `error.TooManyImports`), the diagnostics
-collector's bounded buffers, and the math-constructor arity cap in
-`model/defaults.zig` remain explicit checked bounds, not silent schema limits.
+The diagnostics collector's bounded buffers and the math-constructor arity cap
+in `model/defaults.zig` remain explicit checked bounds, not silent schema
+limits.
 
 ### Benchmark residuals
 
@@ -169,8 +169,8 @@ hand-written sources under `generator/` are kept formatted.
 
 ### Cross-backend verification duplication
 
-`model/decl.zig` and `model/plan_verify.zig` own the shared declaration list and
-type-use checks, and `model/lowered_verify.zig` owns the structural pass. Each
+`model/decl.zig` and `model/verify/plan.zig` own the shared declaration list and
+type-use checks, and `model/verify/lowered.zig` owns the structural pass. Each
 backend's `plan/verify/` still owns its schema cross-check and surface
 verifiers, so the two check implementations overlap. Consolidating the
 duplicated schema checks is the remaining cross-backend step; layout, imports,
@@ -225,7 +225,7 @@ library-layer work.
 ### Option rendering duplication
 
 Option-field selection and inline/optional classification are shared through
-`model/options.zig`; backend type writing, default reconstruction and
+the model argument records; backend type writing, default reconstruction and
 `toBinding` emission stay separate. Separate bindgen/codegen type logic is
 intentional.
 

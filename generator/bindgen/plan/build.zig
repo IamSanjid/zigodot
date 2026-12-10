@@ -1,4 +1,4 @@
-pub fn build(arena: Allocator, api: Api, options: Options) !Plan {
+pub fn build(arena: Allocator, io: Io, api: Api, options: Options, templates: *const template_mod.Set) !Plan {
     const config = options.api.builtin_build_conf;
     const real_name = config.realTypeName();
 
@@ -14,7 +14,7 @@ pub fn build(arena: Allocator, api: Api, options: Options) !Plan {
     const native_structures = try projectNativeStructures(arena, real_name, shared.native_structures);
     const singletons = try projectSingletons(arena, shared.singletons);
     const utility_functions = try projectUtilityFunctions(arena, &types, &resolver, shared.utility_functions);
-    const classes = try buildClasses(arena, &types, &api, &resolver, real_name, shared.classes);
+    const classes = try buildClasses(arena, io, &types, &api, &resolver, real_name, shared.classes, options, templates);
     const globals = try projectGlobals(arena, shared.globals);
     const declarations = try declaration.buildList(arena, Declaration, .{
         .builtin = planned,
@@ -101,8 +101,11 @@ fn projectBuiltin(
         };
     }
 
+    imports.lazy = builtinUsesLazy(shared.has_destructor, constructors.len, operators.len, methods);
+
     return .{
         .name = shared.name,
+        .file_name = try names.snake(arena, shared.name),
         .declared = shared.declared,
         .docs = shared.docs,
         .has_destructor = shared.has_destructor,
@@ -242,6 +245,7 @@ fn projectUtilityFunctions(
             .name = function.name,
             .description = function.description,
             .category = function.category,
+            .category_file = try names.snake(arena, function.category),
             .is_vararg = function.is_vararg,
             .hash = function.hash,
             .hash_compatibility = function.hash_compatibility,
@@ -288,10 +292,9 @@ const declaration = @import("../../model/decl.zig");
 const defaults = @import("../../model/defaults.zig");
 const docs = @import("../../emit/docs.zig");
 const lowered = @import("../../model/lowered.zig");
-const lowered_verify = @import("../../model/lowered_verify.zig");
+const lowered_verify = @import("../../model/verify/lowered.zig");
 const names = @import("../../model/names.zig");
-const option_fields = @import("../../model/options.zig");
-const plan_verify = @import("../../model/plan_verify.zig");
+const plan_verify = @import("../../model/verify/plan.zig");
 const semantic_types = @import("../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../../model/types/pool.zig");
@@ -305,12 +308,12 @@ const default_emit = @import("../default_emit.zig");
 const variant_support = @import("../variant_support.zig");
 
 const shared_build = @import("imports.zig");
+const builtinUsesLazy = shared_build.builtinUsesLazy;
 const ClassImportBuilder = shared_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
 const containsName = shared_build.containsName;
-const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 
 const plan_mod = @import("../plan.zig");
 const Plan = plan_mod.Plan;
@@ -353,6 +356,8 @@ const ClassVirtual = plan_mod.ClassVirtual;
 const ClassMethod = plan_mod.ClassMethod;
 const ClassArgument = plan_mod.ClassArgument;
 const ClassReturn = plan_mod.ClassReturn;
+
+const template_mod = @import("../templates.zig");
 
 const plan_class = @import("build/class.zig");
 const buildClasses = plan_class.buildClasses;

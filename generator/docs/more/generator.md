@@ -45,10 +45,7 @@ generator/
     defaults.zig
     interface_types.zig  # gdextension_interface.json declaration lookup
     lowered.zig          # shared lowered declaration form
-    lowered_verify.zig   # structural verification of the lowered form
     names.zig
-    options.zig
-    plan_verify.zig      # shared plan invariant checks
     type_names.zig       # module roots per backend
     types/               # the Godot type model (see generator-types.md)
       coverage.zig
@@ -57,6 +54,11 @@ generator/
       resolver.zig
       rules.zig
       semantic.zig
+    verify/              # structural verification and shared plan checks
+      exposure.zig
+      lowered.zig        # structural verification of the lowered form
+      plan.zig           # shared plan invariant checks
+      schema.zig
   overlay/               # custom-section and template grammar
     custom.zig
     templates.zig
@@ -66,7 +68,6 @@ generator/
     docs.zig
     name_cache.zig       # memo over naming conversions
     imports.zig
-    member_type.zig
     stream.zig           # generated-file streaming writer and flush handling
     text.zig
   cli/                   # option parsing and the input boundary
@@ -125,7 +126,7 @@ generator/
 input JSON
   -> model.Api          # validated header, builtin catalog, TypeResolver
   -> model/lowered.zig  # one shared lowered declaration form per run
-  -> lowered_verify.zig # structural checks against the semantic table
+  -> verify/lowered.zig # structural checks against the semantic table
   -> backend plan       # projection resolves spellings/imports, then verifies
   -> artifact set       # sealed output paths derived before rendering
   -> tag dispatch       # dispatch.render walks Plan.declarations
@@ -139,7 +140,7 @@ the shared `TypeResolver`. Each backend builds one plan per run, and
 `plan/build.zig` lowers the schema once: `lowered.lower` produces closed
 declaration facts and interns every resolved type in the run's
 `semantic_types.SemanticTypes` table.
-`lowered_verify.verify` checks that form against the semantic table; it takes no
+`verify/lowered.verify` checks that form against the semantic table; it takes no
 schema and imports neither schema nor resolver, so it cannot repeat the
 lowering's reading of the input. Each backend then projects its own presentation
 facts from the shared form. A plan `TypePool` interns resolved spellings and
@@ -182,10 +183,10 @@ Plan coverage:
   facts instead of re-reading the declaration text. Verifiers compare the facts
   with the declared type and literal through `factsMatchDeclaration`. A default
   on a vararg fixed argument or a virtual hook fails in
-  `model/lowered_verify.zig` (`UnsupportedVarargDefault`,
+  `model/verify/lowered.zig` (`UnsupportedVarargDefault`,
   `UnsupportedVirtualDefault`) because neither wrapper path can render it.
 
-`model/plan_verify.zig` keeps the shared checks honest: type ids index the pool,
+`model/verify/plan.zig` keeps the shared checks honest: type ids index the pool,
 enum and scalar facts match the resolved reference, primitive uses keep their
 ptrcall scalar on the surfaces that carry one, and each planned surface covers
 the schema exactly once. Each backend's `plan/verify.zig` adds surface checks

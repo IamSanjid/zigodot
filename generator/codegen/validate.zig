@@ -29,7 +29,7 @@ fn validateBuiltin(
     templates: *const template_mod.Set,
     cache: ?*custom_code.Cache,
 ) !void {
-    const file_name = try std.mem.concat(arena, u8, &.{ try names.snake(arena, builtin.name), ".zig" });
+    const file_name = try std.fmt.allocPrint(arena, "{s}.zig", .{builtin.file_name});
     const custom_relative = try std.fmt.allocPrint(arena, "builtins/{s}", .{file_name});
     const sections = readCustomSections(arena, io, custom_relative, cache) catch |err| return err;
 
@@ -161,20 +161,26 @@ fn validateUtility(
     planned: *const plan.Plan,
     cache: ?*custom_code.Cache,
 ) !void {
-    var categories: std.ArrayList([]const u8) = .empty;
+    var categories: std.ArrayList(plan.UtilityCategory) = .empty;
     for (planned.utility_functions) |function| {
-        if (imports_mod.contains(categories.items, function.category)) continue;
-        try categories.append(arena, function.category);
+        var seen = false;
+        for (categories.items) |category| {
+            if (std.mem.eql(u8, category.name, function.category)) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen) continue;
+        try categories.append(arena, .{ .name = function.category, .file_name = function.category_file });
     }
 
     for (categories.items) |category| {
-        const file_name = try names.snake(arena, category);
-        const relative_path = try std.fmt.allocPrint(arena, "utility/{s}.zig", .{file_name});
+        const relative_path = try std.fmt.allocPrint(arena, "utility/{s}.zig", .{category.file_name});
         const sections = readCustomSections(arena, io, relative_path, cache) catch |err| return err;
 
         var emitted: std.ArrayList([]const u8) = .empty;
         for (planned.utility_functions) |function| {
-            if (!std.mem.eql(u8, function.category, category)) continue;
+            if (!std.mem.eql(u8, function.category, category.name)) continue;
             try emitted.append(arena, try names.camel(arena, function.name));
         }
 

@@ -43,6 +43,11 @@ pub fn buildMethodExposures(
         const owner = lowered.exposedOwner(shared_classes, &class, ref);
         const owner_class_index = class.ancestor_indices[ref.ancestor_index];
         const owner_method = classes[owner_class_index].methods[ref.member_index];
+        const wrapper_zig: ?[]const u8 = if (owner_method.is_virtual)
+            try inheritedVirtualName(resolver, class, ref, owner_method.name)
+        else
+            null;
+        const doc_owner = resolver.zigClassName(owner.name);
         exposures[index] = .{
             .ancestor_index = ref.ancestor_index,
             .owner_class_index = owner_class_index,
@@ -55,11 +60,10 @@ pub fn buildMethodExposures(
             .owner_has_docs = docs.hasText(owner_method.description),
             .origin = .{ .inherited = .{
                 .ancestor_index = ref.ancestor_index,
-                .owner_zig = resolver.zigClassName(owner.name),
-                .wrapper_zig = if (owner_method.is_virtual)
-                    try inheritedVirtualName(resolver, class, ref, owner_method.name)
-                else
-                    null,
+                .owner_zig = doc_owner,
+                .wrapper_zig = wrapper_zig,
+                .doc_owner = doc_owner,
+                .doc_symbol = wrapper_zig orelse try names.methodName(arena, owner_method.name),
             } },
         };
     }
@@ -79,9 +83,12 @@ fn projectClassMethod(
     const returns = try projectClassReturn(arena, cache, pool, resolver, real_name, method);
 
     var options: ?ClassOptions = null;
-    if (!method.is_virtual and !method.is_vararg and option_fields.hasBuiltinOptions(method.arguments)) {
+    var options_name: ?[]const u8 = null;
+    if (!method.is_virtual and !method.is_vararg and
+        lowered.classMethodArgumentsHaveDefault(method.arguments))
+    {
+        options_name = try names.methodOptionsName(arena, method.name);
         options = .{
-            .name = try names.pascal(arena, method.name),
             .fields = try buildOptionFields(arena, pool, resolver, real_name, method.arguments),
         };
     }
@@ -99,6 +106,7 @@ fn projectClassMethod(
         .arguments = arguments,
         .returns = returns,
         .options = options,
+        .options_name = options_name,
         .origin = .own,
     };
 }
@@ -180,6 +188,7 @@ fn buildOptionFields(
         }
         try fields.append(arena, .{
             .name = argument.name,
+            .member_name = try names.memberName(arena, argument.name),
             .type = argument.type,
             .value = default_value,
             .parsed = parsed,
@@ -404,6 +413,9 @@ fn projectClassArguments(
     for (decls, 0..) |argument, index| {
         arguments[index] = .{
             .name = argument.name,
+            .zig_name = try names.argName(arena, argument.name, 0),
+            .member_name = try names.memberName(arena, argument.name),
+            .actual_name = try names.actualName(arena, argument.name),
             .type = argument.type,
             .default_value = argument.default_value,
             .type_use = try resolveClassTypeUse(
@@ -452,10 +464,9 @@ const declaration = @import("../../../model/decl.zig");
 const defaults = @import("../../../model/defaults.zig");
 const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
-const lowered_verify = @import("../../../model/lowered_verify.zig");
+const lowered_verify = @import("../../../model/verify/lowered.zig");
 const names = @import("../../../model/names.zig");
-const option_fields = @import("../../../model/options.zig");
-const plan_verify = @import("../../../model/plan_verify.zig");
+const plan_verify = @import("../../../model/verify/plan.zig");
 const semantic_types = @import("../../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../../../model/types/pool.zig");
@@ -513,7 +524,6 @@ const accountImports = shared_build.accountImports;
 const accountResolvedImports = shared_build.accountResolvedImports;
 const containsName = shared_build.containsName;
 const isHandwritten = shared_build.isHandwritten;
-const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 
 const plan_defaults = @import("defaults.zig");
 const resolveSignalTypeUse = plan_defaults.resolveSignalTypeUse;

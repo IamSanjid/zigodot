@@ -15,15 +15,7 @@ pub const Plan = struct {
     utility_functions: []const UtilityFunction,
 };
 
-pub const Declaration = union(declaration.Kind) {
-    builtin: *const Builtin,
-    class: *const Class,
-    global_constant: *const GlobalConstant,
-    global_enum: *const GlobalEnum,
-    native_structure: *const NativeStructure,
-    singleton: *const Singleton,
-    utility_function: *const UtilityFunction,
-};
+pub const Declaration = declaration.DeclarationUnion(Builtin, Class, GlobalConstant, GlobalEnum, NativeStructure, Singleton, UtilityFunction);
 
 pub const Globals = struct {
     constants: []const GlobalConstant,
@@ -63,35 +55,18 @@ pub const NativeMember = struct {
     array_len: ?usize = null,
 };
 
-pub const Singleton = struct {
-    name: []const u8,
+pub const Singleton = model_plan.Singleton;
 
-    class_path: []const u8,
-};
+pub const UtilityFunction = model_plan.UtilityFunction;
 
-pub const UtilityFunction = struct {
-    name: []const u8,
+pub const UtilityArgument = model_plan.UtilityArgument;
 
-    description: ?[]const u8 = null,
-
-    category: []const u8,
-
-    is_vararg: bool = false,
-
-    hash: u32 = 0,
-
-    hash_compatibility: []const u32 = &.{},
-    arguments: []const UtilityArgument,
-    returns: TypeUse,
-};
-
-pub const UtilityArgument = struct {
-    name: []const u8,
-    type_use: TypeUse,
-};
+pub const UtilityCategory = model_plan.UtilityCategory;
 
 pub const Builtin = struct {
     name: []const u8,
+
+    file_name: []const u8 = "",
 
     declared: bool = false,
 
@@ -113,53 +88,17 @@ pub const Builtin = struct {
     imports: Imports = .{},
 };
 
-pub const Imports = struct {
-    classes: bool = false,
-    enums: bool = false,
-    native: bool = false,
-    interface: bool = false,
-};
+pub const Imports = model_plan.Imports;
 
-pub const Member = struct {
-    name: []const u8,
+pub const Member = model_plan.Member;
 
-    offset: usize,
+pub const Argument = model_plan.Argument;
 
-    member_type: builtin_member.Type,
+pub const argumentsHaveDefault = model_plan.argumentsHaveDefault;
 
-    type_id: ?TypeId = null,
+pub const classArgumentsHaveDefault = model_plan.classArgumentsHaveDefault;
 
-    semantic_id: ?SemanticTypeId = null,
-
-    doc: ?[]const u8 = null,
-
-    pub fn zigType(self: Member, types: *const TypePool) []const u8 {
-        return self.member_type.primitiveZig() orelse types.resolved(self.type_id.?).zig;
-    }
-};
-
-pub const Argument = struct {
-    name: []const u8,
-
-    type: []const u8,
-    type_use: TypeUse,
-
-    default: ?Default = null,
-};
-
-pub const Default = struct {
-    value: []const u8,
-
-    parsed: ?defaults.ParsedDefault = null,
-
-    inline_default: bool,
-
-    inline_zig: ?[]const u8 = null,
-
-    needs_deinit: bool,
-
-    empty_constructor: bool,
-};
+pub const Default = model_plan.Default;
 
 pub const Method = struct {
     name: []const u8,
@@ -183,50 +122,11 @@ pub const Method = struct {
     vararg_return: ?VarargReturn = null,
 };
 
-pub const Constructor = struct {
-    index: usize,
+pub const Constructor = model_plan.Constructor;
 
-    description: ?[]const u8 = null,
-    arguments: []const Argument,
-};
+pub const Operator = model_plan.Operator;
 
-pub const Operator = struct {
-    name: []const u8,
-
-    description: ?[]const u8 = null,
-
-    right_type: ?[]const u8 = null,
-    returns: TypeUse,
-    right: ?TypeUse = null,
-};
-
-pub const TypeUse = struct {
-    type_id: TypeId,
-
-    semantic_id: ?SemanticTypeId = null,
-
-    scalar: ?abi.Scalar = null,
-
-    is_enum: bool = false,
-
-    is_bitfield: bool = false,
-
-    bitfield_bits: u8 = 32,
-
-    result_init: ResultInit = .undefined,
-
-    pub fn isTypedArray(self: TypeUse, types: *const TypePool) bool {
-        return switch (types.resolved(self.type_id).ref) {
-            .typed_array => true,
-            else => false,
-        };
-    }
-
-    pub fn publicZig(self: TypeUse, types: *const TypePool) []const u8 {
-        if (self.scalar) |scalar_value| return scalar_value.public_type;
-        return types.resolved(self.type_id).zig;
-    }
-};
+pub const TypeUse = model_plan.TypeUse;
 
 pub const VarargReturn = enum {
     void,
@@ -234,13 +134,7 @@ pub const VarargReturn = enum {
     callable,
 };
 
-pub const ResultInit = enum {
-    undefined,
-
-    nil,
-
-    init,
-};
+pub const ResultInit = model_plan.ResultInit;
 
 pub fn classifyResultInit(resolved: type_resolver.ResolvedType) ResultInit {
     if (resolved.ref.isVariant()) return .nil;
@@ -340,83 +234,26 @@ pub fn exposedMethod(classes: []const Class, exposure: ClassMethodExposure) Clas
         .arguments = owner.arguments,
         .returns = owner.returns,
         .has_options = owner.has_options,
+        .options_name = owner.options_name,
         .origin = exposure.origin,
     };
 }
 
-pub const ClassImports = struct {
-    entries: []const ClassImport,
+pub const ClassImports = model_plan.ClassImports;
 
-    native: bool = false,
+pub const ClassImport = model_plan.ClassImport;
 
-    interface: bool = false,
-};
+pub const ClassConstant = model_plan.ClassConstant;
 
-pub const ClassImport = struct {
-    name: []const u8,
+pub const DeclOrigin = model_plan.DeclOrigin;
 
-    zig_name: []const u8,
-
-    path: []const u8,
-};
-
-pub const ClassConstant = struct {
-    name: []const u8,
-
-    value: i64,
-
-    description: ?[]const u8 = null,
-
-    owner_has_docs: bool = false,
-
-    origin: DeclOrigin = .own,
-};
-
-pub const DeclOrigin = union(enum) {
-    own,
-
-    inherited: InheritedDecl,
-};
-
-pub const InheritedDecl = struct {
-    ancestor_index: usize,
-
-    owner: []const u8,
-};
+pub const InheritedDecl = model_plan.InheritedDecl;
 
 pub const ClassEnum = lowered.ClassEnum;
 
-pub const ClassProperty = struct {
-    name: []const u8,
+pub const ClassProperty = model_plan.ClassProperty;
 
-    type: []const u8,
-
-    description: ?[]const u8 = null,
-
-    owner_has_docs: bool = false,
-
-    setter: ?[]const u8 = null,
-
-    getter: ?[]const u8 = null,
-
-    index: ?i64 = null,
-
-    multi_type: bool,
-
-    type_use: ?TypeUse = null,
-
-    origin: DeclOrigin = .own,
-};
-
-pub const ClassConstantExposure = struct {
-    ancestor_index: usize,
-
-    owner_class_index: usize,
-
-    member_index: usize,
-
-    owner_has_docs: bool,
-};
+pub const ClassConstantExposure = model_plan.ClassConstantExposure;
 
 pub fn exposedConstant(classes: []const Class, exposure: ClassConstantExposure) ClassConstant {
     const owner = classes[exposure.owner_class_index];
@@ -433,15 +270,7 @@ pub fn exposedConstant(classes: []const Class, exposure: ClassConstantExposure) 
     };
 }
 
-pub const ClassPropertyExposure = struct {
-    ancestor_index: usize,
-
-    owner_class_index: usize,
-
-    member_index: usize,
-
-    owner_has_docs: bool,
-};
+pub const ClassPropertyExposure = model_plan.ClassPropertyExposure;
 
 pub fn exposedProperty(classes: []const Class, exposure: ClassPropertyExposure) ClassProperty {
     const owner = classes[exposure.owner_class_index];
@@ -463,19 +292,7 @@ pub fn exposedProperty(classes: []const Class, exposure: ClassPropertyExposure) 
     };
 }
 
-pub const ClassSignalExposure = struct {
-    ancestor_index: usize,
-
-    owner_class_index: usize,
-
-    member_index: usize,
-
-    owner_has_docs: bool,
-
-    class_name: []const u8,
-
-    is_object: bool,
-};
+pub const ClassSignalExposure = model_plan.ClassSignalExposure;
 
 pub fn exposedSignal(classes: []const Class, exposure: ClassSignalExposure) ClassSignal {
     const owner = classes[exposure.owner_class_index];
@@ -495,19 +312,7 @@ pub fn exposedSignal(classes: []const Class, exposure: ClassSignalExposure) Clas
     };
 }
 
-pub const ClassVirtualExposure = struct {
-    ancestor_index: usize,
-
-    owner_class_index: usize,
-
-    member_index: usize,
-
-    zig_name: []const u8,
-
-    declaring_zig_name: []const u8,
-
-    owner_has_docs: bool,
-};
+pub const ClassVirtualExposure = model_plan.ClassVirtualExposure;
 
 pub fn exposedVirtual(classes: []const Class, exposure: ClassVirtualExposure) ClassVirtual {
     const owner = classes[exposure.owner_class_index];
@@ -553,37 +358,13 @@ pub const ClassSignal = struct {
 pub const ClassSignalArgument = struct {
     name: []const u8,
 
+    member_name: []const u8,
+
     type: []const u8,
     type_use: TypeUse,
 };
 
-pub const ClassVirtual = struct {
-    name: []const u8,
-
-    zig_name: []const u8,
-
-    description: ?[]const u8 = null,
-
-    owner_has_docs: bool = false,
-
-    required: bool,
-
-    hash: u32 = 0,
-
-    is_static: bool = false,
-
-    is_const: bool = false,
-
-    return_raw: []const u8 = "void",
-
-    arguments: []const ClassArgument,
-
-    returns: *const TypeUse,
-
-    origin: DeclOrigin = .own,
-
-    declaring_zig_name: ?[]const u8 = null,
-};
+pub const ClassVirtual = model_plan.ClassVirtual;
 
 pub const ClassMethod = struct {
     name: []const u8,
@@ -612,6 +393,8 @@ pub const ClassMethod = struct {
 
     has_options: bool,
 
+    options_name: ?[]const u8 = null,
+
     origin: MethodOrigin,
 };
 
@@ -627,34 +410,22 @@ pub const InheritedMethod = struct {
     class_name: []const u8,
 
     wrapper_name: ?[]const u8,
+
+    doc_owner: []const u8 = "",
+
+    doc_symbol: []const u8 = "",
 };
 
-pub const ClassArgument = struct {
-    name: []const u8,
+pub const ClassArgument = model_plan.ClassArgument;
 
-    type: []const u8,
+pub const ClassReturn = model_plan.ClassReturn;
 
-    default_value: ?[]const u8 = null,
-    type_use: TypeUse,
-
-    default: ?Default = null,
-};
-
-pub const ClassReturn = struct {
-    raw: []const u8,
-    type_use: TypeUse,
-
-    is_refcounted_class: bool = false,
-};
-
-const abi = @import("../model/abi.zig");
-const builtin_member = @import("../model/builtin_member.zig");
 const declaration = @import("../model/decl.zig");
 const defaults = @import("../model/defaults.zig");
 const lowered = @import("../model/lowered.zig");
+const model_plan = @import("../model/plan.zig");
 const semantic_types = @import("../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../model/types/pool.zig");
 const type_resolver = @import("../model/types/resolver.zig");
-const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;

@@ -86,6 +86,7 @@ fn projectClassSignalArguments(
     for (decls, 0..) |argument, index| {
         arguments[index] = .{
             .name = argument.name,
+            .member_name = try names.memberName(arena, argument.name),
             .type = argument.type,
             .type_use = try resolveTypeUse(
                 types,
@@ -244,6 +245,9 @@ fn projectClassArguments(
         }
         arguments[index] = .{
             .name = argument.name,
+            .zig_name = try names.argName(arena, argument.name, 0),
+            .member_name = try names.memberName(arena, argument.name),
+            .actual_name = try names.actualName(arena, argument.name),
             .type = argument.type,
             .default_value = argument.default_value,
             .type_use = type_use,
@@ -292,6 +296,11 @@ pub fn buildMethodExposures(
         const owner = lowered.exposedOwner(shared_classes, &class, ref);
         const owner_class_index = class.ancestor_indices[ref.ancestor_index];
         const owner_method = classes[owner_class_index].methods[ref.member_index];
+        const wrapper_name: ?[]const u8 = if (owner_method.is_virtual)
+            try inheritedVirtualName(resolver, class, ref, owner_method.name)
+        else
+            null;
+        const doc_owner = resolver.zigClassName(owner.name);
         exposures[index] = .{
             .ancestor_index = ref.ancestor_index,
             .owner_class_index = owner_class_index,
@@ -304,11 +313,10 @@ pub fn buildMethodExposures(
             .owner_has_docs = docs.hasText(owner_method.description),
             .origin = .{ .inherited = .{
                 .ancestor_index = ref.ancestor_index,
-                .class_name = resolver.zigClassName(owner.name),
-                .wrapper_name = if (owner_method.is_virtual)
-                    try inheritedVirtualName(resolver, class, ref, owner_method.name)
-                else
-                    null,
+                .class_name = doc_owner,
+                .wrapper_name = wrapper_name,
+                .doc_owner = doc_owner,
+                .doc_symbol = wrapper_name orelse try names.methodName(arena, owner_method.name),
             } },
         };
     }
@@ -329,6 +337,8 @@ fn projectClassMethod(
     if (method.is_vararg) {
         try verifyVarargMethod(types, real_name, method.*, arguments, method.returns.type, returns.type_use);
     }
+    const has_options = !method.is_virtual and !method.is_vararg and
+        lowered.classMethodArgumentsHaveDefault(method.arguments);
     return .{
         .name = method.name,
         .zig_name = method.zig_name,
@@ -342,7 +352,8 @@ fn projectClassMethod(
         .hash_compatibility = method.hash_compatibility,
         .arguments = arguments,
         .returns = returns,
-        .has_options = !method.is_virtual and !method.is_vararg and option_fields.hasBuiltinOptions(method.arguments),
+        .has_options = has_options,
+        .options_name = if (has_options) try names.methodOptionsName(arena, method.name) else null,
         .origin = .own,
     };
 }
@@ -454,7 +465,7 @@ pub fn buildMethod(
 ) !Method {
     const arguments = try buildArguments(arena, types, resolver, real_name, shared.arguments);
     const returns = try projectResultTypeUse(types, resolver, real_name, shared.returns);
-    const has_options = !shared.is_vararg and option_fields.hasBuiltinOptions(shared.arguments);
+    const has_options = !shared.is_vararg and lowered.argumentsHaveDefault(shared.arguments);
     if (!shared.is_vararg) {
         return .{
             .name = shared.name,
@@ -571,10 +582,9 @@ const declaration = @import("../../../model/decl.zig");
 const defaults = @import("../../../model/defaults.zig");
 const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
-const lowered_verify = @import("../../../model/lowered_verify.zig");
+const lowered_verify = @import("../../../model/verify/lowered.zig");
 const names = @import("../../../model/names.zig");
-const option_fields = @import("../../../model/options.zig");
-const plan_verify = @import("../../../model/plan_verify.zig");
+const plan_verify = @import("../../../model/verify/plan.zig");
 const semantic_types = @import("../../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../../../model/types/pool.zig");
@@ -592,7 +602,6 @@ const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
 const containsName = shared_build.containsName;
-const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 
 const plan_mod = @import("../../plan.zig");
 const Plan = plan_mod.Plan;

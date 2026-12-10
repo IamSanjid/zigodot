@@ -26,16 +26,7 @@ pub fn finish(
     options: Options,
     builtins_dir: []const u8,
 ) !void {
-    const trait_entries = try arena.alloc(builtin_traits.Entry, planned.builtins.len);
-    for (planned.builtins, 0..) |builtin, index| {
-        trait_entries[index] = .{
-            .name = builtin.name,
-            .has_destructor = builtin.has_destructor,
-            .size = builtin.size,
-            .declared = builtin.declared,
-        };
-    }
-    try builtin_traits.generate(arena, io, trait_entries, builtins_dir);
+    try builtin_traits.generate(arena, io, planned.builtins, builtins_dir);
     try writeAggregator(arena, io, options, planned.builtins, builtins_dir);
 }
 
@@ -48,7 +39,7 @@ fn writeAggregator(
 ) !void {
     var entries: std.ArrayList(aggregator.Entry) = .empty;
     for (builtins) |builtin| {
-        try aggregator.addEntry(arena, &entries, builtin.name);
+        try entries.append(arena, .{ .file_name = builtin.file_name, .type_name = builtin.name });
     }
     aggregator.sortEntries(entries.items);
 
@@ -81,8 +72,7 @@ fn generateClass(
     templates: *const template_mod.Set,
     builtins_dir: []const u8,
 ) !void {
-    const bare_name = try names.snake(arena, builtin.name);
-    const file_name = try std.mem.concat(arena, u8, &.{ bare_name, ".zig" });
+    const file_name = try std.fmt.allocPrint(arena, "{s}.zig", .{builtin.file_name});
     const path = try std.fs.path.join(arena, &.{ builtins_dir, file_name });
     const file = Io.Dir.cwd().createFile(io, path, .{}) catch |err| {
         std.log.err("Failed to create builtin file `{s}`: {}", .{ path, err });
@@ -112,7 +102,7 @@ fn emitFile(
     try docs.write(writer, arena, builtin.docs.description, 0, "//!");
     if (builtin.docs.brief != null or builtin.docs.description != null) try writer.writeAll("\n");
 
-    const relative_path = try std.fmt.allocPrint(arena, "builtins/{s}.zig", .{try names.snake(arena, builtin.name)});
+    const relative_path = try std.fmt.allocPrint(arena, "builtins/{s}.zig", .{builtin.file_name});
     const sections = (try custom_code.readForOutput(arena, io, options.custom_root, relative_path, options.custom_cache)) orelse custom_code.Sections{};
 
     try writeLayoutCheck(writer, builtin);
@@ -140,7 +130,8 @@ fn emitFile(
         try writeDestructor(body, arena, builtin.name);
     }
 
-    try writeIndented(writer, body_aw.writer.buffered(), 4);
+    try body_aw.writer.writeByte('\n');
+    try text.writeIndented(writer, body_aw.writer.buffered(), 4);
 
     const active_templates = try templates.*.filtered(arena, .builtin, builtin.name, &.{});
     for (active_templates.list(.builtin)) |tmpl| {
@@ -165,7 +156,7 @@ fn emitFile(
         try custom_code.writeRaw(writer, sections.imports);
     }
 
-    try writeImports(writer, arena, builtin, builtins);
+    try writeImports(writer, builtin, builtins);
 }
 
 fn writeLayoutCheck(writer: *Io.Writer, builtin: *const plan.Builtin) !void {
@@ -182,19 +173,6 @@ fn writeLayoutCheck(writer: *Io.Writer, builtin: *const plan.Builtin) !void {
         }
     }
     try writer.writeAll("}\n");
-}
-
-fn writeIndented(writer: *Io.Writer, text: []const u8, indent: usize) !void {
-    var lines = std.mem.splitScalar(u8, text, '\n');
-    while (lines.next()) |line| {
-        if (line.len == 0) {
-            try writer.writeByte('\n');
-            continue;
-        }
-        try writer.splatByteAll(' ', indent);
-        try writer.writeAll(line);
-        try writer.writeByte('\n');
-    }
 }
 
 fn writeStruct(
@@ -229,11 +207,6 @@ fn writeStruct(
     }
 }
 
-fn writePublicType(writer: *Io.Writer, types: *const type_pool.TypePool, type_use: plan.TypeUse) !void {
-    if (type_use.scalar) |scalar_value| return writer.writeAll(scalar_value.public_type);
-    try writer.writeAll(types.resolved(type_use.type_id).zig);
-}
-
 fn writeVarargMethod(
     writer: *Io.Writer,
     arena: Allocator,
@@ -259,10 +232,10 @@ fn writeVarargMethod(
         try writer.writeAll(", ");
         try names.writeArgName(writer, argument.name, 0);
         try writer.writeAll(": ");
-        try writePublicType(writer, types, argument.type_use);
+        try writer.writeAll(argument.type_use.publicZig(types));
     }
     try writer.writeAll(", vargs: anytype) ");
-    try writePublicType(writer, types, method.returns);
+    try writer.writeAll(method.returns.publicZig(types));
     try writer.writeAll(" {\n");
 
     if (!method.is_static) {
@@ -347,7 +320,7 @@ fn writeMethod(
             try common.writeArgument(writer, argument.name);
             try writer.writeAll(": ");
             if (!default.inline_default) try writer.writeAll("?");
-            try writePublicType(writer, types, argument.type_use);
+            try writer.writeAll(argument.type_use.publicZig(types));
             if (default.inline_default) {
                 try writer.writeAll(" = ");
 
@@ -377,7 +350,7 @@ fn writeMethod(
         try writer.writeAll(", ");
         try names.writeArgName(writer, argument.name, index);
         try writer.writeAll(": ");
-        try writePublicType(writer, types, argument.type_use);
+        try writer.writeAll(argument.type_use.publicZig(types));
     }
     if (has_options) {
         try writer.writeAll(", opt: ");
@@ -385,7 +358,7 @@ fn writeMethod(
         try writer.writeAll("Options");
     }
     try writer.writeAll(") ");
-    try writePublicType(writer, types, method.returns);
+    try writer.writeAll(method.returns.publicZig(types));
     try writer.writeAll(" {\n");
 
     for (method.arguments) |argument| {
@@ -444,7 +417,7 @@ fn writeMethod(
             }
         } else {
             try writer.writeAll("    var result: ");
-            try writePublicType(writer, types, method.returns);
+            try writer.writeAll(method.returns.publicZig(types));
             try writer.writeAll(" = ");
             try result_init.writeResultInitializer(writer, method.returns.result_init, resolved_return.zig, "dispatcher");
             try writer.writeAll(";\n");
@@ -572,7 +545,7 @@ fn writeConstructor(
         try writer.writeAll(", ");
         try names.writeArgName(writer, argument.name, index);
         try writer.writeAll(": ");
-        try writePublicType(writer, types, argument.type_use);
+        try writer.writeAll(argument.type_use.publicZig(types));
     }
     try writer.print(") {s} {{\n", .{builtin.name});
     try writer.print("    var args: [{d}]interface.ConstTypePtr = undefined;\n", .{constructor.arguments.len});
@@ -616,10 +589,10 @@ fn writeOperator(
     const right_scalar = if (operator.right) |right| right.scalar else null;
     if (operator.right) |right| {
         try writer.writeAll(", rhs: *const ");
-        try writePublicType(writer, types, right);
+        try writer.writeAll(right.publicZig(types));
     }
     try writer.writeAll(") ");
-    try writePublicType(writer, types, operator.returns);
+    try writer.writeAll(operator.returns.publicZig(types));
     try writer.writeAll(" {\n");
     var has_rhs_slot = false;
     if (right_scalar) |scalar_value| {
@@ -629,7 +602,7 @@ fn writeOperator(
         try abi_emit.writeResultSlot(writer, scalar_value, "    ");
     } else {
         try writer.writeAll("    var result: ");
-        try writePublicType(writer, types, operator.returns);
+        try writer.writeAll(operator.returns.publicZig(types));
         try writer.writeAll(" = ");
         try result_init.writeResultInitializer(
             writer,
@@ -695,29 +668,19 @@ fn writeDestructor(writer: *Io.Writer, arena: Allocator, class_name: []const u8)
 
 fn writeImports(
     writer: *Io.Writer,
-    arena: Allocator,
     builtin: *const plan.Builtin,
     builtins: []const plan.Builtin,
 ) !void {
     try writer.writeAll("const std = @import(\"std\");\n");
     try writer.writeAll("const interface = @import(\"../interface.zig\");\n");
-    if (usesLazy(builtin)) try writer.writeAll("const lazy = @import(\"../lazy.zig\");\n");
+    if (builtin.imports.lazy) try writer.writeAll("const lazy = @import(\"../lazy.zig\");\n");
     if (builtin.imports.classes) try writer.writeAll("const classes = @import(\"../classes/classes.zig\");\n");
     if (builtin.imports.enums) try writer.writeAll("const enums = @import(\"../enums.zig\");\n");
     if (builtin.imports.native) try writer.writeAll("const native = @import(\"../native.zig\");\n");
     for (builtins) |other| {
         if (std.mem.eql(u8, other.name, builtin.name)) continue;
-        const other_file = try names.snake(arena, other.name);
-        try writer.print("const {s} = @import(\"{s}.zig\").{s};\n", .{ other.name, other_file, other.name });
+        try writer.print("const {s} = @import(\"{s}.zig\").{s};\n", .{ other.name, other.file_name, other.name });
     }
-}
-
-fn usesLazy(builtin: *const plan.Builtin) bool {
-    if (builtin.has_destructor or builtin.constructors.len != 0 or builtin.operators.len != 0) return true;
-    for (builtin.methods) |method| {
-        if (!method.is_vararg) return true;
-    }
-    return false;
 }
 
 test "lazy builtin lookups keep probe arguments and compatibility hashes" {
@@ -769,23 +732,48 @@ test "lazy builtin lookups keep probe arguments and compatibility hashes" {
 
 test "lazy import is emitted only for builtins that probe" {
     const no_probes = testBuiltin("Variant");
-    try std.testing.expect(!usesLazy(&no_probes));
+    try std.testing.expect(!plan_imports.builtinUsesLazy(
+        no_probes.has_destructor,
+        no_probes.constructors.len,
+        no_probes.operators.len,
+        no_probes.methods,
+    ));
 
     var vararg_only = testBuiltin("Callable");
     vararg_only.methods = &.{testMethod(.{ .name = "call", .is_vararg = true })};
-    try std.testing.expect(!usesLazy(&vararg_only));
+    try std.testing.expect(!plan_imports.builtinUsesLazy(
+        vararg_only.has_destructor,
+        vararg_only.constructors.len,
+        vararg_only.operators.len,
+        vararg_only.methods,
+    ));
 
     var with_method = testBuiltin("AABB");
     with_method.methods = &.{testMethod(.{ .name = "abs" })};
-    try std.testing.expect(usesLazy(&with_method));
+    try std.testing.expect(plan_imports.builtinUsesLazy(
+        with_method.has_destructor,
+        with_method.constructors.len,
+        with_method.operators.len,
+        with_method.methods,
+    ));
 
     var managed = testBuiltin("Array");
     managed.has_destructor = true;
-    try std.testing.expect(usesLazy(&managed));
+    try std.testing.expect(plan_imports.builtinUsesLazy(
+        managed.has_destructor,
+        managed.constructors.len,
+        managed.operators.len,
+        managed.methods,
+    ));
 
     var with_constructor = testBuiltin("Vector2");
     with_constructor.constructors = &.{.{ .index = 0, .arguments = &.{} }};
-    try std.testing.expect(usesLazy(&with_constructor));
+    try std.testing.expect(plan_imports.builtinUsesLazy(
+        with_constructor.has_destructor,
+        with_constructor.constructors.len,
+        with_constructor.operators.len,
+        with_constructor.methods,
+    ));
 
     var with_operator = testBuiltin("String");
     with_operator.operators = &.{.{
@@ -793,18 +781,20 @@ test "lazy import is emitted only for builtins that probe" {
         .right_type = "String",
         .returns = .{ .type_id = @fromBackingInt(0) },
     }};
-    try std.testing.expect(usesLazy(&with_operator));
+    try std.testing.expect(plan_imports.builtinUsesLazy(
+        with_operator.has_destructor,
+        with_operator.constructors.len,
+        with_operator.operators.len,
+        with_operator.methods,
+    ));
 
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
     const no_siblings: []const plan.Builtin = &.{};
 
     var with_lazy_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer with_lazy_aw.deinit();
     var with_lazy = testBuiltin("AABB");
-    with_lazy.methods = with_method.methods;
-    try writeImports(&with_lazy_aw.writer, arena, &with_lazy, no_siblings);
+    with_lazy.imports.lazy = true;
+    try writeImports(&with_lazy_aw.writer, &with_lazy, no_siblings);
     try std.testing.expect(std.mem.indexOf(
         u8,
         with_lazy_aw.writer.buffered(),
@@ -814,21 +804,17 @@ test "lazy import is emitted only for builtins that probe" {
     var no_lazy_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer no_lazy_aw.deinit();
     const no_lazy = testBuiltin("Variant");
-    try writeImports(&no_lazy_aw.writer, arena, &no_lazy, no_siblings);
+    try writeImports(&no_lazy_aw.writer, &no_lazy, no_siblings);
     try std.testing.expect(std.mem.indexOf(u8, no_lazy_aw.writer.buffered(), "const lazy =") == null);
 }
 
 test "planned import facts select the generated imports" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-
     var builtin = testBuiltin("AABB");
     builtin.imports = .{ .classes = true, .enums = true, .native = true };
 
     var aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer aw.deinit();
-    try writeImports(&aw.writer, arena, &builtin, &.{});
+    try writeImports(&aw.writer, &builtin, &.{});
     try std.testing.expect(std.mem.indexOf(
         u8,
         aw.writer.buffered(),
@@ -847,19 +833,17 @@ test "planned import facts select the generated imports" {
 }
 
 test "sibling imports skip the file's own type" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-
     const self = testBuiltin("AABB");
+    var vector_three = testBuiltin("Vector3");
+    vector_three.file_name = "vector3";
     const siblings = [_]plan.Builtin{
         testBuiltin("AABB"),
-        testBuiltin("Vector3"),
+        vector_three,
     };
 
     var aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer aw.deinit();
-    try writeImports(&aw.writer, arena, &self, &siblings);
+    try writeImports(&aw.writer, &self, &siblings);
     try std.testing.expect(std.mem.indexOf(
         u8,
         aw.writer.buffered(),
@@ -901,6 +885,7 @@ const diagnostics = @import("../diagnostics.zig");
 const aggregator = @import("../emit/aggregator.zig");
 const docs = @import("../emit/docs.zig");
 const stream_mod = @import("../emit/stream.zig");
+const text = @import("../emit/text.zig");
 const builtin_names = @import("../model/builtin_names.zig");
 const names = @import("../model/names.zig");
 const type_pool = @import("../model/types/pool.zig");
@@ -911,6 +896,7 @@ const custom_code = @import("custom.zig");
 const default_emit = @import("default_emit.zig");
 const enum_emit = @import("enum_emit.zig");
 const plan = @import("plan.zig");
+const plan_imports = @import("plan/imports.zig");
 const result_init = @import("result_init.zig");
 const template_mod = @import("templates.zig");
 const builtin_traits = @import("traits.zig");

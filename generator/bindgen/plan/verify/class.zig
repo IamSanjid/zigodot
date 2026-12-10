@@ -1,4 +1,12 @@
-pub fn verifyClass(types: *const TypePool, api: *const Api, plan: *const Plan, class: Class) !void {
+pub fn verifyClass(
+    types: *const TypePool,
+    api: *const Api,
+    plan: *const Plan,
+    class: Class,
+    io: Io,
+    options: Options,
+    templates: *const template_mod.Set,
+) !void {
     const resolver = &api.resolver;
     const info = resolver.classInfo(class.name) orelse return fail(
         "class {s}: planned name is not a resolver class",
@@ -14,6 +22,13 @@ pub fn verifyClass(types: *const TypePool, api: *const Api, plan: *const Plan, c
     }
     if (!optionalStringsEqual(class.inherits, declared.inherits)) {
         return fail("class {s}: planned inherits differs from the resolver entry", .{class.name});
+    }
+    const expected_inherits_zig: ?[]const u8 = if (class.inherits) |inherited| resolver.zigClassName(inherited) else null;
+    if (!optionalStringsEqual(class.inherits_zig, expected_inherits_zig)) {
+        return fail(
+            "class {s}: planned inherits_zig {?s}, resolver spells {?s}",
+            .{ class.name, class.inherits_zig, expected_inherits_zig },
+        );
     }
     if (class.is_singleton != api.schema.hasSingleton(class.name)) {
         return fail("class {s}: planned is_singleton disagrees with the schema", .{class.name});
@@ -92,11 +107,22 @@ pub fn verifyClass(types: *const TypePool, api: *const Api, plan: *const Plan, c
                 .{ class.name, method.name },
             );
         }
-        const expected_has_options = !method.is_virtual and !method.is_vararg and option_fields.hasBuiltinOptions(method.arguments);
+        const expected_has_options = !method.is_virtual and !method.is_vararg and
+            plan_mod.classArgumentsHaveDefault(method.arguments);
         if (method.has_options != expected_has_options) {
             return fail(
                 "class {s} method {s}: has_options is {}, option fields require {}",
                 .{ class.name, method.name, method.has_options, expected_has_options },
+            );
+        }
+        const expected_options_name: ?[]const u8 = if (expected_has_options)
+            try names.methodOptionsName(resolver.arena, method.name)
+        else
+            null;
+        if (!optionalStringsEqual(method.options_name, expected_options_name)) {
+            return fail(
+                "class {s} method {s}: planned options_name {?s}, schema name spells {?s}",
+                .{ class.name, method.name, method.options_name, expected_options_name },
             );
         }
         for (method.arguments) |argument| {
@@ -115,7 +141,116 @@ pub fn verifyClass(types: *const TypePool, api: *const Api, plan: *const Plan, c
     }
     try verifyClassMethodExposures(plan, api, class);
     try verifyClassShellFacts(resolver, info, class);
-    try verifyClassImports(types, resolver, plan.classes, class);
+    try verifyClassImports(types, resolver, plan.classes, class, io, options, templates);
+}
+
+pub fn verifyClassStructure(classes: []const Class, shell: Class) shared_verify.StructureError!void {
+    try shared_verify.verifyNonEmpty("class name", shell.name);
+    try shared_verify.verifyNonEmpty("class zig name", shell.zig_class_name);
+    try shared_verify.verifyNonEmpty("class root prefix", shell.root_prefix);
+    try shared_verify.verifyNonEmpty("class path", shell.path);
+    try shared_verify.verifyOptionalNonEmpty("class API type", shell.api_type);
+    try shared_verify.verifyOptionalNonEmpty("class inherits", shell.inherits);
+    try shared_verify.verifyOptionalNonEmpty("class inherits zig", shell.inherits_zig);
+
+    try shared_verify.verifyAncestry(shell.name, shell.ancestors, shell.template_ancestry, shell.inherits);
+
+    if (shell.ancestors.len == 0) {
+        if (shell.inherits_zig != null) {
+            shared_verify.report("class {s}: root class carries an inheritance fact", .{shell.name});
+            return error.FactDisagreement;
+        }
+    } else if (shell.inherits_zig == null) {
+        shared_verify.report("class {s}: derived class is missing its inheritance fact", .{shell.name});
+        return error.EmptyFact;
+    }
+    for (shell.ancestors) |ancestor| {
+        var found = false;
+        for (classes) |candidate| {
+            if (std.mem.eql(u8, candidate.name, ancestor)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            shared_verify.report("class {s}: ancestor `{s}` has no planned class shell", .{ shell.name, ancestor });
+            return error.IndexOutOfBounds;
+        }
+    }
+
+    for (shell.methods) |method| {
+        try shared_verify.verifyNonEmpty("class method name", method.name);
+        try shared_verify.verifyNonEmpty("class method zig name", method.zig_name);
+        for (method.arguments) |argument| {
+            try shared_verify.verifyNonEmpty("class argument name", argument.name);
+            try shared_verify.verifyClassArgumentNames(
+                shell.name,
+                method.name,
+                argument.name,
+                argument.zig_name,
+                argument.member_name,
+                argument.actual_name,
+            );
+        }
+        switch (method.origin) {
+            .own => {},
+            .inherited => {
+                shared_verify.report("class {s} method {s}: inherited entries belong to method exposures", .{ shell.name, method.name });
+                return error.FactDisagreement;
+            },
+        }
+    }
+}
+
+pub fn verifyClassTypeUses(pool: *const TypePool, shell: Class, require_scalar: bool) shared_verify.StructureError!void {
+    for (shell.properties) |property| {
+        try shared_verify.verifyNonEmpty("class property name", property.name);
+        if (property.multi_type) {
+            if (property.type_use != null) {
+                shared_verify.report("class {s} property {s}: multi-type property carries a type use", .{ shell.name, property.name });
+                return error.FactDisagreement;
+            }
+            continue;
+        }
+        const type_use = property.type_use orelse {
+            shared_verify.report("class {s} property {s}: single-type property is missing its type use", .{ shell.name, property.name });
+            return error.EmptyFact;
+        };
+        try shared_verify.verifyProjectedTypeUse(pool, type_use, true, require_scalar);
+    }
+    for (shell.signals) |signal| {
+        try shared_verify.verifyNonEmpty("class signal name", signal.name);
+        try shared_verify.verifyNonEmpty("class signal zig name", signal.zig_name);
+        for (signal.arguments) |argument| {
+            try shared_verify.verifyNonEmpty("class signal argument name", argument.name);
+            try shared_verify.verifyClassArgumentNames(
+                shell.name,
+                signal.name,
+                argument.name,
+                null,
+                argument.member_name,
+                null,
+            );
+            try shared_verify.verifyProjectedTypeUse(pool, argument.type_use, true, false);
+        }
+    }
+    for (shell.virtuals) |virtual| {
+        try shared_verify.verifyNonEmpty("class virtual name", virtual.name);
+        try shared_verify.verifyNonEmpty("class virtual zig name", virtual.zig_name);
+        for (virtual.arguments) |argument| {
+            try shared_verify.verifyNonEmpty("class virtual argument name", argument.name);
+            try shared_verify.verifyClassArgumentNames(
+                shell.name,
+                virtual.name,
+                argument.name,
+                argument.zig_name,
+                argument.member_name,
+                argument.actual_name,
+            );
+            try shared_verify.verifyProjectedTypeUse(pool, argument.type_use, true, require_scalar);
+        }
+        try shared_verify.verifyProjectedTypeUse(pool, virtual.returns.*, true, require_scalar);
+    }
 }
 
 fn verifyClassMethodExposures(
@@ -216,6 +351,19 @@ fn verifyClassMethodExposures(
                     inherited.wrapper_name orelse "(api name)",
                     expected_wrapper_name orelse "(api name)",
                 },
+            );
+        }
+        if (!std.mem.eql(u8, inherited.doc_owner, expected_owner)) {
+            return fail(
+                "class {s} method exposure {s}: doc owner `{s}`, expected `{s}`",
+                .{ class.name, owner_method.name, inherited.doc_owner, expected_owner },
+            );
+        }
+        const expected_doc_symbol = inherited.wrapper_name orelse try names.methodName(resolver.arena, owner_method.name);
+        if (!std.mem.eql(u8, inherited.doc_symbol, expected_doc_symbol)) {
+            return fail(
+                "class {s} method exposure {s}: doc symbol `{s}`, expected `{s}`",
+                .{ class.name, owner_method.name, inherited.doc_symbol, expected_doc_symbol },
             );
         }
         if (exposure.owner_has_docs != docs.hasText(owner_method.description)) {
@@ -510,25 +658,6 @@ fn verifyClassShellFacts(
             .{ class.name, class.root_prefix, expected_prefix },
         );
     }
-    if (class.template_ancestry.len != class.ancestors.len + 1) {
-        return fail(
-            "class {s}: template ancestry has {d} entries for {d} ancestors",
-            .{ class.name, class.template_ancestry.len, class.ancestors.len },
-        );
-    }
-    if (!std.mem.eql(u8, class.template_ancestry[0], class.name)) {
-        return fail(
-            "class {s}: template ancestry starts at `{s}`",
-            .{ class.name, class.template_ancestry[0] },
-        );
-    }
-    for (class.ancestors, 0..) |ancestor, index| {
-        if (std.mem.eql(u8, class.template_ancestry[index + 1], ancestor)) continue;
-        return fail(
-            "class {s}: template ancestry {d} is `{s}`, planned ancestor is `{s}`",
-            .{ class.name, index + 1, class.template_ancestry[index + 1], ancestor },
-        );
-    }
 
     if (class.api_method_names.len != info.class.methods.len) {
         return fail(
@@ -590,6 +719,9 @@ fn verifyClassImports(
     resolver: *const type_resolver.TypeResolver,
     classes: []const Class,
     class: Class,
+    io: Io,
+    options: Options,
+    templates: *const template_mod.Set,
 ) !void {
     var seen: std.ArrayList([]const u8) = .empty;
     for (class.imports.entries) |entry| {
@@ -600,8 +732,25 @@ fn verifyClassImports(
         try seen.append(resolver.arena, entry.name);
     }
 
+    const sections = try custom_code.loadClassSections(
+        resolver.arena,
+        io,
+        options.custom_root,
+        options.custom_cache,
+        &class,
+        false,
+    );
+    const active_templates = try templates.*.filtered(
+        resolver.arena,
+        .class,
+        class.name,
+        class.template_ancestry,
+    );
     var builder: ClassImportBuilder = .{ .arena = resolver.arena, .types = types };
-    try accountClassImports(&builder, classes, class);
+    try accountClassImports(&builder, classes, class, .{
+        .sections = sections,
+        .templates = &active_templates,
+    });
     const expected = try builder.finish(resolver, class.api_type, class.name);
     if (class.imports.native != expected.native) {
         return fail(
@@ -613,6 +762,12 @@ fn verifyClassImports(
         return fail(
             "class {s}: planned interface import is {}, planned members require {}",
             .{ class.name, class.imports.interface, expected.interface },
+        );
+    }
+    if (class.imports.lazy != expected.lazy) {
+        return fail(
+            "class {s}: planned lazy import is {}, planned members require {}",
+            .{ class.name, class.imports.lazy, expected.lazy },
         );
     }
     if (class.imports.entries.len != expected.entries.len) {
@@ -646,8 +801,7 @@ const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
 const model = @import("../../../model/Api.zig");
 const names = @import("../../../model/names.zig");
-const option_fields = @import("../../../model/options.zig");
-const shared_verify = @import("../../../model/plan_verify.zig");
+const shared_verify = @import("../../../model/verify/plan.zig");
 const class_path = @import("../../../model/class_path.zig");
 const type_resolver = @import("../../../model/types/resolver.zig");
 
@@ -691,12 +845,13 @@ const verifyArgumentDefault = helpers.verifyArgumentDefault;
 const verifyResultInit = helpers.verifyResultInit;
 
 const shared_build = @import("../imports.zig");
+const custom_code = @import("../../custom.zig");
+const template_mod = @import("../../templates.zig");
 const ClassImportBuilder = shared_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
 const containsName = shared_build.containsName;
-const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 
 const name_cache_mod = @import("../../../emit/name_cache.zig");
 

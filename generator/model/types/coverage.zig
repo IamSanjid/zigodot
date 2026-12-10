@@ -36,7 +36,7 @@ pub const Report = struct {
 pub fn analyze(
     arena: Allocator,
     api: ExtensionApiJson,
-    interface: interface_types.Types,
+    interface: interface_types.Registry,
 ) !Report {
     var class_names: std.hash_map.String(void) = .empty;
     for (api.classes) |class| try class_names.put(arena, class.name, {});
@@ -93,7 +93,7 @@ pub fn log(report: Report) void {
     std.log.info("{s}", .{writer.buffered()});
 }
 
-pub fn logReport(arena: Allocator, api: ExtensionApiJson, interface: interface_types.Types) !void {
+pub fn logReport(arena: Allocator, api: ExtensionApiJson, interface: interface_types.Registry) !void {
     log(try analyze(arena, api, interface));
 }
 
@@ -102,7 +102,7 @@ const Walker = struct {
     api: ExtensionApiJson,
     class_names: std.hash_map.String(void),
     native_names: std.hash_map.String(void),
-    interface: interface_types.Types,
+    interface: interface_types.Registry,
     report: Report,
     unresolved: std.ArrayList([]const u8),
 
@@ -300,7 +300,7 @@ test "analyze separates raw C and unresolved pointer spellings" {
         .{ .name = "GDExtensionInitializationFunction", .data = .{ .function = .{ .arguments = &.{} } } },
     };
     const parsed = try ExtensionApiJson.parse(arena, src);
-    const report = try analyze(arena, parsed.value, try interface_types.Types.init(arena, &interface_decls));
+    const report = try analyze(arena, parsed.value, try interface_types.Registry.init(arena, &interface_decls, false));
 
     try std.testing.expectEqual(@as(usize, 4), report.spellings);
     try std.testing.expectEqual(@as(usize, 2), report.pointers.raw_c);

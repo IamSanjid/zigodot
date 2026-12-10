@@ -6,7 +6,24 @@ pub fn accountImports(imports: *Imports, types: *const TypePool, type_use: TypeU
     imports.interface = imports.interface or resolved.import_interface;
 }
 
-pub const writeSingletonClassPath = class_path.writeQualifiedName;
+pub const ClassFlagInputs = struct {
+    sections: custom_code.Sections = .{},
+
+    templates: *const template_mod.Set,
+};
+
+pub fn builtinUsesLazy(
+    has_destructor: bool,
+    constructors_len: usize,
+    operators_len: usize,
+    methods: []const Method,
+) bool {
+    if (has_destructor or constructors_len != 0 or operators_len != 0) return true;
+    for (methods) |method| {
+        if (!method.is_vararg) return true;
+    }
+    return false;
+}
 
 pub const ClassImportBuilder = struct {
     arena: Allocator,
@@ -16,6 +33,7 @@ pub const ClassImportBuilder = struct {
     seen: std.hash_map.String(void) = .empty,
     native: bool = false,
     interface: bool = false,
+    lazy: bool = false,
 
     fn accountTypeUse(self: *ClassImportBuilder, type_use: TypeUse) !void {
         const resolved = self.types.resolved(type_use.type_id);
@@ -48,11 +66,21 @@ pub const ClassImportBuilder = struct {
                 .path = path,
             };
         }
-        return .{ .entries = entries, .native = self.native, .interface = self.interface };
+        return .{
+            .entries = entries,
+            .native = self.native,
+            .interface = self.interface,
+            .lazy = self.lazy,
+        };
     }
 };
 
-pub fn accountClassImports(builder: *ClassImportBuilder, classes: []const Class, class: Class) !void {
+pub fn accountClassImports(
+    builder: *ClassImportBuilder,
+    classes: []const Class,
+    class: Class,
+    inputs: ClassFlagInputs,
+) !void {
     if (class.inherits) |base| try builder.accountName(base);
 
     for (class.signals) |signal| {
@@ -90,6 +118,64 @@ pub fn accountClassImports(builder: *ClassImportBuilder, classes: []const Class,
     while (imported_ancestors < class.ancestors.len) : (imported_ancestors += 1) {
         try builder.accountName(class.ancestors[imported_ancestors]);
     }
+
+    if (customUsesInterface(inputs.sections)) builder.interface = true;
+    try accountTemplateInterface(builder, inputs.templates, class);
+    for (class.methods) |*method| accountMethodFlags(builder, method, inputs.sections);
+    for (class.method_exposures) |exposure| {
+        const method = exposedMethod(classes, exposure);
+        accountMethodFlags(builder, &method, inputs.sections);
+    }
+}
+
+fn accountMethodFlags(
+    builder: *ClassImportBuilder,
+    method: *const ClassMethod,
+    sections: custom_code.Sections,
+) void {
+    if (method.origin != .own) return;
+    if (sections.replacementIndex(method.zig_name) != null) return;
+    builder.lazy = true;
+    if (!method.is_vararg or method.is_virtual) {
+        builder.interface = true;
+    } else if (!builder.types.resolved(method.returns.type_use.type_id).ref.isVoid()) {
+        builder.interface = true;
+    }
+}
+
+fn customUsesInterface(sections: custom_code.Sections) bool {
+    if (std.mem.indexOf(u8, sections.imports, "interface") != null) return true;
+    for (sections.methods) |section| {
+        if (std.mem.indexOf(u8, section.code, "interface") != null) return true;
+    }
+    for (sections.replacements) |section| {
+        if (std.mem.indexOf(u8, section.code, "interface") != null) return true;
+    }
+    for (sections.extensions) |section| {
+        if (std.mem.indexOf(u8, section.code, "interface") != null) return true;
+    }
+    return false;
+}
+
+fn accountTemplateInterface(
+    builder: *ClassImportBuilder,
+    templates: *const template_mod.Set,
+    class: Class,
+) !void {
+    for (templates.list(.class)) |tmpl| {
+        if (tmpl.kind != .artifact) continue;
+        const rendered = try template_mod.render(builder.arena, tmpl, .{
+            .artifact = .class,
+            .method = tmpl.method,
+            .class_name = class.name,
+            .api_type = class.api_type,
+            .dispatcher = "dispatcher",
+        });
+        if (std.mem.indexOf(u8, rendered, "interface") != null) {
+            builder.interface = true;
+            return;
+        }
+    }
 }
 
 fn accountClassMethodImports(
@@ -111,7 +197,7 @@ fn accountClassMethodImports(
         return;
     }
     if (method.origin == .own) {
-        if (method.has_options) {
+        if (method.options_name != null) {
             for (method.arguments) |argument| {
                 if (argument.default == null) continue;
                 try builder.accountTypeUse(argument.type_use);
@@ -122,7 +208,7 @@ fn accountClassMethodImports(
         if (argument.default != null) continue;
         try builder.accountTypeUse(argument.type_use);
     }
-    if (method.origin == .inherited and method.has_options) {
+    if (method.origin == .inherited and method.options_name != null) {
         const ancestor_index = method.origin.inherited.ancestor_index;
         if (ancestor_index < class.ancestors.len) {
             try builder.accountName(class.ancestors[ancestor_index]);
@@ -136,6 +222,42 @@ pub fn containsName(names_list: []const []const u8, name: []const u8) bool {
         if (std.mem.eql(u8, existing, name)) return true;
     }
     return false;
+}
+
+test "virtual vararg void methods import interface" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var types: TypePool = .init(arena);
+
+    const void_id = try types.intern(.{ .ref = .void, .zig = "void" });
+    const returns: ClassReturn = .{ .type_use = .{ .type_id = void_id } };
+    const templates: template_mod.Set = .{};
+
+    const cases = [_]struct { is_virtual: bool, expected_interface: bool }{
+        .{ .is_virtual = true, .expected_interface = true },
+        .{ .is_virtual = false, .expected_interface = false },
+    };
+    for (cases) |case| {
+        const method: ClassMethod = .{
+            .name = "virtual_vararg_void",
+            .zig_name = "virtualVarargVoid",
+            .is_vararg = true,
+            .is_virtual = case.is_virtual,
+            .arguments = &.{},
+            .returns = &returns,
+            .has_options = false,
+            .origin = .own,
+        };
+        var class: Class = std.mem.zeroes(Class);
+        class.name = "Node";
+        class.methods = &.{method};
+
+        var builder: ClassImportBuilder = .{ .arena = arena, .types = &types };
+        try accountClassImports(&builder, &.{}, class, .{ .templates = &templates });
+        try std.testing.expectEqual(case.expected_interface, builder.interface);
+        try std.testing.expect(builder.lazy);
+    }
 }
 
 const std = @import("std");
@@ -152,10 +274,9 @@ const builtin_catalog = @import("../../model/builtin_catalog.zig");
 const declaration = @import("../../model/decl.zig");
 const docs = @import("../../emit/docs.zig");
 const lowered = @import("../../model/lowered.zig");
-const lowered_verify = @import("../../model/lowered_verify.zig");
+const lowered_verify = @import("../../model/verify/lowered.zig");
 const names = @import("../../model/names.zig");
-const option_fields = @import("../../model/options.zig");
-const plan_verify = @import("../../model/plan_verify.zig");
+const plan_verify = @import("../../model/verify/plan.zig");
 const semantic_types = @import("../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../../model/types/pool.zig");
@@ -164,7 +285,9 @@ const TypePool = type_pool.TypePool;
 const type_ref = @import("../../model/types/ref.zig");
 const type_resolver = @import("../../model/types/resolver.zig");
 const Options = @import("../Options.zig");
+const custom_code = @import("../custom.zig");
 const default_emit = @import("../default_emit.zig");
+const template_mod = @import("../templates.zig");
 const variant_support = @import("../variant_support.zig");
 
 const plan_mod = @import("../plan.zig");

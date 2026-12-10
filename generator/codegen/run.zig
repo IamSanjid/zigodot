@@ -11,9 +11,9 @@ pub fn run(arena: Allocator, io: Io, args: []const [:0]const u8) !void {
     // Interface declarations let the shared resolver spell C types that leak
     // into the extension API; generated code reaches them through `bindings`.
     const interface_lookup = if (options.interface_json) |path|
-        try interface_types.Types.init(arena, (try load.loadInterface(arena, io, path)).types)
+        try interface_types.Registry.init(arena, (try load.loadInterface(arena, io, path)).types, false)
     else
-        interface_types.Types{};
+        interface_types.Registry{};
     benchmark.mark("catalog/Api");
     std.debug.print("Parsed extension API JSON: builtin classes: {}, classes: {}, singletons: {}, native: {}, global constants: {}, global enums: {}\n", .{
         schema.builtin_classes.len,
@@ -36,9 +36,9 @@ pub fn run(arena: Allocator, io: Io, args: []const [:0]const u8) !void {
     const templates = try template_mod.load(arena, io);
     try templates.validate(api.schema);
 
-    const planned = try plan_build.build(arena, api, options);
+    const planned = try plan_build.build(arena, io, api, options, &templates);
     benchmark.mark("plan verify");
-    try codegen_plan_verify.verify(&planned, &api);
+    try codegen_plan_verify.verify(&planned, &api, io, options, &templates);
 
     try validate.validate(arena, io, &planned, &templates, options.custom_cache);
 

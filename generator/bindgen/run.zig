@@ -33,7 +33,7 @@ pub fn run(arena: Allocator, io: Io, args: []const [:0]const u8) !void {
         catalog.entries,
         .{
             .names = .bindgen,
-            .interface = try interface_types.Types.init(arena, interface_json.types),
+            .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
 

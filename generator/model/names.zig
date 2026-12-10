@@ -57,6 +57,16 @@ pub fn pascal(arena: Allocator, raw: []const u8) ![]const u8 {
     return rawConvert(arena, .pascal, raw);
 }
 
+pub fn methodName(arena: Allocator, raw: []const u8) ![]const u8 {
+    var buffer: Io.Writer.Allocating = .init(arena);
+    try writeMethod(&buffer.writer, raw);
+    return buffer.written();
+}
+
+pub fn methodOptionsName(arena: Allocator, raw: []const u8) ![]const u8 {
+    return std.fmt.allocPrint(arena, "{s}Options", .{try pascal(arena, raw)});
+}
+
 pub fn constant(arena: Allocator, raw: []const u8) ![]const u8 {
     return convert(arena, .constant, raw);
 }
@@ -102,23 +112,6 @@ pub fn writeArgName(writer: *Io.Writer, raw_name: []const u8, index: usize) !voi
     }
 }
 
-/// `writeArgName` through a memoizing converter. `cache` is any value with
-/// `convert(comptime Case, comptime @EnumLiteral(), []const u8) ![]const u8`,
-/// such as the generator's name cache; the naming policy stays here.
-pub fn writeArgNameCached(cache: anytype, writer: *Io.Writer, raw_name: []const u8, index: usize) !void {
-    if (raw_name.len == 0) {
-        try writer.print("arg{d}", .{index});
-        return;
-    }
-    // Validate the combined identifier, exactly like the prefix-then-convert
-    // path in `writeArgName`.
-    var buf: [160]u8 = undefined;
-    var fixed: Io.Writer = .fixed(&buf);
-    if (!std.mem.startsWith(u8, raw_name, "p_")) try fixed.writeAll("p_");
-    try fixed.writeAll(try cache.convert(.zig, .argument, raw_name));
-    try writeRawIdent(writer, fixed.buffered());
-}
-
 pub fn writePrefixedIdent(writer: *Io.Writer, prefix: []const u8, raw_name: []const u8) !void {
     var buf: [160]u8 = undefined;
     var fixed: Io.Writer = .fixed(&buf);
@@ -132,6 +125,24 @@ fn writeSnakeIdent(writer: *Io.Writer, raw_name: []const u8) !void {
     var fixed: Io.Writer = .fixed(&buf);
     try naming.writeConvert(&fixed, .zig, .argument, raw_name);
     try writeRawIdent(writer, fixed.buffered());
+}
+
+pub fn argName(arena: Allocator, raw_name: []const u8, index: usize) ![]const u8 {
+    var buffer: Io.Writer.Allocating = .init(arena);
+    try writeArgName(&buffer.writer, raw_name, index);
+    return buffer.written();
+}
+
+pub fn memberName(arena: Allocator, raw_name: []const u8) ![]const u8 {
+    var buffer: Io.Writer.Allocating = .init(arena);
+    try writeMemberIdent(&buffer.writer, raw_name);
+    return buffer.written();
+}
+
+pub fn actualName(arena: Allocator, raw_name: []const u8) ![]const u8 {
+    var buffer: Io.Writer.Allocating = .init(arena);
+    try writePrefixedIdent(&buffer.writer, "actual_", raw_name);
+    return buffer.written();
 }
 
 pub fn writeEscaped(writer: *Io.Writer, value: []const u8) !void {
@@ -203,6 +214,20 @@ fn rawConvert(
     const func = @field(naming, @tagName(to));
     func(&fixed, raw) catch return error.IdentifierTooLong;
     return arena.dupe(u8, fixed.buffered());
+}
+
+test "argName matches writeArgName over representative names" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const long_name = "p_get_instance_id_from_the_current_scene_tree_node_by_its_long_registered_name";
+    for ([_][]const u8{ "", "p_foo", "foo", "_get_packet", "type", "u8", "get_instance_id", long_name }) |raw| {
+        var buf: [256]u8 = undefined;
+        var fixed: Io.Writer = .fixed(&buf);
+        try writeArgName(&fixed, raw, 0);
+        try std.testing.expectEqualStrings(fixed.buffered(), try argName(arena, raw, 0));
+    }
 }
 
 const std = @import("std");

@@ -20,7 +20,7 @@ input JSON -> model.Api -> lowered form -> structural verify -> backend plan
 
 `plan/build.zig` lowers the schema once into the shared declaration form
 (`model/lowered.zig`) and interns resolved types in the run's semantic table
-(`model/semantic_types.zig`); `model/lowered_verify.zig` checks that form before
+(`model/semantic_types.zig`); `model/verify/lowered.zig` checks that form before
 either backend projects its plan. Plans are built and verified, and the planned
 artifact set is sealed, before any output exists. Renderers emit planned facts
 and never resolve types again. A run renders into a staging tree, checks the

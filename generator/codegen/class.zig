@@ -1,10 +1,5 @@
 pub fn prepare(arena: Allocator, io: Io, options: Options) ![]const u8 {
-    const classes_dir = try std.fs.path.join(arena, &.{ options.output_dir, "classes" });
-    Io.Dir.cwd().createDirPath(io, classes_dir) catch |err| {
-        std.log.err("Failed to create codegen classes directory `{s}`: {}", .{ classes_dir, err });
-        return err;
-    };
-    return classes_dir;
+    return class_module.prepare(arena, io, options.output_dir, "codegen classes");
 }
 
 pub fn render(
@@ -28,74 +23,17 @@ pub fn render(
 }
 
 pub fn finish(arena: Allocator, io: Io, options: Options, classes: []const plan.Class) !void {
-    var seen_api_types: std.ArrayList([]const u8) = .empty;
-    for (classes) |*planned_class| {
-        const api_type = planned_class.api_type orelse continue;
-        if (imports_mod.contains(seen_api_types.items, api_type)) continue;
-        try seen_api_types.append(arena, api_type);
-        try writeApiAggregator(arena, io, options, classes, api_type);
+    const class_refs = try arena.alloc(class_module.ClassRef, classes.len);
+    for (classes, class_refs) |planned_class, *class_ref| {
+        class_ref.* = .{ .name = planned_class.name, .api_type = planned_class.api_type };
     }
-    try writeRootAggregator(arena, io, options, classes);
-}
-
-fn writeApiAggregator(
-    arena: Allocator,
-    io: Io,
-    options: Options,
-    classes: []const plan.Class,
-    api_type: []const u8,
-) !void {
-    var entries: std.ArrayList(aggregator.Entry) = .empty;
-    for (classes) |*planned_class| {
-        const class_api = planned_class.api_type orelse continue;
-        if (!std.mem.eql(u8, class_api, api_type)) continue;
-        try aggregator.addEntry(arena, &entries, planned_class.name);
-    }
-    aggregator.sortEntries(entries.items);
-
-    const dir = try std.fs.path.join(arena, &.{ options.output_dir, "classes", api_type });
-    const path = try std.fs.path.join(arena, &.{ dir, try std.mem.concat(arena, u8, &.{ api_type, ".zig" }) });
-    const file = try createFile(io, path);
-    defer file.close(io);
-
-    var stream: stream_mod.Stream = .{};
-    stream.init(io, file);
-    defer stream.flushAndLog(path, "codegen class aggregator");
-    const writer = stream.writer();
-
-    try aggregator.writePerApiTypeModule(writer, generated_header, entries.items);
-}
-
-fn writeRootAggregator(
-    arena: Allocator,
-    io: Io,
-    options: Options,
-    classes: []const plan.Class,
-) !void {
-    var api_types: std.ArrayList([]const u8) = .empty;
-    var outside: std.ArrayList(aggregator.Entry) = .empty;
-
-    for (classes) |*planned_class| {
-        if (planned_class.api_type) |api_type| {
-            if (imports_mod.contains(api_types.items, api_type)) continue;
-            try api_types.append(arena, api_type);
-        } else {
-            try aggregator.addEntry(arena, &outside, planned_class.name);
-        }
-    }
-    aggregator.sortNames(api_types.items);
-    aggregator.sortEntries(outside.items);
-
-    const path = try std.fs.path.join(arena, &.{ options.output_dir, "classes", "classes.zig" });
-    const file = try createFile(io, path);
-    defer file.close(io);
-
-    var stream: stream_mod.Stream = .{};
-    stream.init(io, file);
-    defer stream.flushAndLog(path, "codegen classes aggregator");
-    const writer = stream.writer();
-
-    try aggregator.writeRootClassModule(writer, generated_header, api_types.items, outside.items);
+    return class_module.finish(arena, io, options.output_dir, class_refs, .{
+        .header = generated_header,
+        .api_create_label = "codegen file",
+        .api_flush_label = "codegen class aggregator",
+        .root_create_label = "codegen file",
+        .root_flush_label = "codegen classes aggregator",
+    });
 }
 
 fn createFile(io: Io, path: []const u8) !Io.File {
@@ -126,7 +64,6 @@ fn emitClass(
     defer stream.flushAndLog(full_path, "codegen class file");
     const writer = stream.writer();
 
-    var imports: ImportSet = .{};
     const class_name = planned.name;
     try writer.writeAll(generated_header);
     try docs.write(writer, arena, planned.docs.brief, 0, "//!");
@@ -156,28 +93,24 @@ fn emitClass(
             planned.name,
             binding_class_path,
             planned.is_refcounted,
-            &imports,
             options.api.strip_deprecation,
         );
     }
 
     try writeVirtuals(writer, arena, types, classes, planned);
-    try writeClassSignals(writer, arena, types, classes, planned, &imports);
+    try writeClassSignals(writer, arena, types, classes, planned);
     try writeProperties(writer, arena, types, classes, planned);
 
     var emitted_code_names: std.ArrayList([]const u8) = .empty;
     var emitted_static: std.ArrayList(bool) = .empty;
 
-    var cache: NameCache = .init(arena);
     for (planned.methods) |*method| {
         try emitMethod(
             writer,
             arena,
             types,
-            &cache,
             planned,
             method,
-            &imports,
             &custom,
             &active_templates,
             binding_class_path,
@@ -191,10 +124,8 @@ fn emitClass(
             writer,
             arena,
             types,
-            &cache,
             planned,
             &method,
-            &imports,
             &custom,
             &active_templates,
             binding_class_path,
@@ -229,7 +160,7 @@ fn emitClass(
     );
 
     try writer.writeAll("};\n\n");
-    try writeImports(writer, planned, &imports, options);
+    try writeImports(writer, planned, options);
     try custom_code.writeRaw(writer, custom.imports);
 }
 
@@ -238,14 +169,11 @@ fn writeConstruct(
     class_name: []const u8,
     binding_class_path: []const u8,
     is_refcounted: bool,
-    imports: *ImportSet,
     strip_deprecation: bool,
 ) !void {
-    imports.construct = true;
     try writer.print("    pub const construct = construct_mod.Construct(@This());\n", .{});
     const handle = if (is_refcounted) "Ref" else "Owned";
     if (!strip_deprecation) {
-        imports.ownership = true;
         try writeConstructMethod(writer, class_name, binding_class_path, handle, "constructLegacy");
     }
 }
@@ -337,30 +265,64 @@ fn writeVirtuals(
     classes: []const plan.Class,
     planned: *const plan.Class,
 ) !void {
-    if (planned.virtuals.len == 0 and planned.virtual_exposures.len == 0) return;
+    const virtuals = try mergedVirtuals(arena, classes, planned);
+    return virtual_mod.writeStruct(
+        writer,
+        arena,
+        types,
+        planned.name,
+        virtuals,
+        "",
+        "",
+        try virtualMetaText(arena, virtuals),
+    );
+}
 
-    try writer.writeAll("    pub const Virtual = struct {\n");
-    try writeVirtualGroup(writer, arena, types, classes, planned, true);
-    try writeVirtualGroup(writer, arena, types, classes, planned, false);
-    try writeVirtualMeta(writer, classes, planned);
-    try writer.writeAll("    };\n\n");
+fn mergedVirtuals(
+    arena: Allocator,
+    classes: []const plan.Class,
+    planned: *const plan.Class,
+) ![]const plan.ClassVirtual {
+    var virtuals: std.ArrayList(plan.ClassVirtual) = .empty;
+    try virtuals.appendSlice(arena, planned.virtuals);
+    for (planned.virtual_exposures) |exposure| {
+        try virtuals.append(arena, plan.exposedVirtual(classes, exposure));
+    }
+    return virtuals.items;
+}
+
+fn mergedProperties(
+    arena: Allocator,
+    classes: []const plan.Class,
+    planned: *const plan.Class,
+) ![]const plan.ClassProperty {
+    var properties: std.ArrayList(plan.ClassProperty) = .empty;
+    try properties.appendSlice(arena, planned.properties);
+    for (planned.property_exposures) |exposure| {
+        try properties.append(arena, plan.exposedProperty(classes, exposure));
+    }
+    return properties.items;
+}
+
+fn virtualMetaText(
+    arena: Allocator,
+    virtuals: []const plan.ClassVirtual,
+) ![]const u8 {
+    if (virtuals.len == 0) return "";
+    var aw: Io.Writer.Allocating = .init(arena);
+    try writeVirtualMeta(&aw.writer, virtuals);
+    return aw.writer.buffered();
 }
 
 fn writeVirtualMeta(
     writer: *Io.Writer,
-    classes: []const plan.Class,
-    planned: *const plan.Class,
+    virtuals: []const plan.ClassVirtual,
 ) !void {
     try writer.writeAll("        pub const Meta = struct {\n");
     for ([_]bool{ true, false }) |required| {
-        for (planned.virtuals) |*virtual| {
+        for (virtuals) |*virtual| {
             if (virtual.required != required) continue;
             try writeVirtualMetaEntry(writer, virtual);
-        }
-        for (planned.virtual_exposures) |exposure| {
-            const virtual = plan.exposedVirtual(classes, exposure);
-            if (virtual.required != required) continue;
-            try writeVirtualMetaEntry(writer, &virtual);
         }
     }
     try writer.writeAll("        };\n\n");
@@ -380,75 +342,13 @@ fn writeVirtualMetaEntry(writer: *Io.Writer, virtual: *const plan.ClassVirtual) 
     }
 }
 
-fn writeVirtualGroup(
-    writer: *Io.Writer,
-    arena: Allocator,
-    types: *const TypePool,
-    classes: []const plan.Class,
-    planned: *const plan.Class,
-    required: bool,
-) !void {
-    const group_name = if (required) "Required" else "Optional";
-    try writer.print("        pub const {s} = struct {{\n", .{group_name});
-    for (planned.virtuals) |*virtual| {
-        if (virtual.required != required) continue;
-        try writeVirtualHook(writer, arena, types, planned, virtual);
-    }
-    for (planned.virtual_exposures) |exposure| {
-        const virtual = plan.exposedVirtual(classes, exposure);
-        if (virtual.required != required) continue;
-        try writeVirtualHook(writer, arena, types, planned, &virtual);
-    }
-    try writer.writeAll("        };\n\n");
-}
-
-fn writeVirtualHook(
-    writer: *Io.Writer,
-    arena: Allocator,
-    types: *const TypePool,
-    planned: *const plan.Class,
-    virtual: *const plan.ClassVirtual,
-) !void {
-    if (virtual.origin == .own) {
-        try docs.write(writer, arena, virtual.description, 12, "///");
-    } else {
-        try docs.writeInheritedReference(
-            writer,
-            virtual.owner_has_docs,
-            virtual.origin.inherited.owner,
-            virtual.declaring_zig_name.?,
-            12,
-        );
-    }
-    try writer.writeAll("            pub const ");
-    try names.writeRawIdent(writer, virtual.zig_name);
-    try writer.writeAll(" = *const fn (");
-    var first = true;
-    if (!virtual.is_static) {
-        try writer.writeAll("self: *");
-        if (virtual.is_const) try writer.writeAll("const ");
-        try names.writeRawIdent(writer, planned.name);
-        first = false;
-    }
-    for (virtual.arguments) |argument| {
-        if (!first) try writer.writeAll(", ");
-        first = false;
-        try names.writeArgName(writer, argument.name, 0);
-        try writer.writeAll(": ");
-        try writeTypeUse(writer, types, argument.type_use);
-    }
-    try writer.writeAll(") callconv(.c) ");
-    try writeTypeUse(writer, types, virtual.returns.*);
-    try writer.writeAll(";\n");
-}
 fn writeSignals(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
     signals: []const plan.ClassSignal,
-    imports: *ImportSet,
 ) !void {
-    for (signals) |*signal| try writeSignal(writer, arena, types, signal, imports);
+    for (signals) |*signal| try writeSignal(writer, arena, types, signal);
 }
 
 fn writeClassSignals(
@@ -457,15 +357,14 @@ fn writeClassSignals(
     types: *const TypePool,
     classes: []const plan.Class,
     planned: *const plan.Class,
-    imports: *ImportSet,
 ) !void {
-    try writeSignals(writer, arena, types, planned.signals, imports);
+    try writeSignals(writer, arena, types, planned.signals);
     for (planned.signal_exposures) |exposure| {
         const signal = plan.exposedSignal(classes, exposure);
-        try writeSignal(writer, arena, types, &signal, imports);
+        try writeSignal(writer, arena, types, &signal);
     }
     // One instance-bound `signal` handle covers own and inherited descriptors.
-    if (imports.signal) try writer.print("    pub const signal = signal_mod.signal;\n\n", .{});
+    if (planned.imports.signal) try writer.print("    pub const signal = signal_mod.signal;\n\n", .{});
 }
 
 fn writeSignal(
@@ -473,10 +372,7 @@ fn writeSignal(
     arena: Allocator,
     types: *const TypePool,
     signal: *const plan.ClassSignal,
-    imports: *ImportSet,
 ) !void {
-    // The shared `signal` method also needs the signal core.
-    imports.signal = true;
     if (signal.origin == .inherited) {
         try docs.writeInheritedReference(
             writer,
@@ -520,72 +416,25 @@ fn writeProperties(
     classes: []const plan.Class,
     planned: *const plan.Class,
 ) !void {
-    if (planned.properties.len == 0 and planned.property_exposures.len == 0) return;
-
-    try writer.writeAll("    pub const Properties = struct {\n");
-    for (planned.properties) |*property| {
-        try writeProperty(writer, arena, types, property);
-    }
-    for (planned.property_exposures) |exposure| {
-        const property = plan.exposedProperty(classes, exposure);
-        try writeProperty(writer, arena, types, &property);
-    }
-    try writer.writeAll("    };\n\n");
-}
-
-fn writeProperty(
-    writer: *Io.Writer,
-    arena: Allocator,
-    types: *const TypePool,
-    property: *const plan.ClassProperty,
-) !void {
-    if (property.origin == .inherited) {
-        try docs.writeInheritedReference(
-            writer,
-            property.owner_has_docs,
-            property.origin.inherited.owner,
-            try names.memberIdent(arena, property.name),
-            8,
-        );
-        try writer.writeAll("        pub const ");
-        try names.writeMemberIdent(writer, property.name);
-        try writer.writeAll(" = Extends.Properties.");
-        try names.writeMemberIdent(writer, property.name);
-        try writer.writeAll(";\n");
-        return;
-    }
-    try docs.write(writer, arena, property.description, 8, "///");
-    try writer.writeAll("        pub const ");
-    try names.writeMemberIdent(writer, property.name);
-    try writer.writeAll(" = struct {\n            pub const Type = ");
-    if (property.type_use) |type_use| {
-        const resolved = types.resolved(type_use.type_id);
-        try writer.writeAll(resolved.zig);
-    } else {
-        try writer.writeAll("builtins.Variant");
-    }
-    try writer.writeAll(";\n");
-    try writer.writeAll("            pub const getter: ?[]const u8 = ");
-    try text.writeOptionalString(writer, property.getter);
-    try writer.writeAll(";\n            pub const setter: ?[]const u8 = ");
-    try text.writeOptionalString(writer, property.setter);
-    try writer.writeAll(";\n            pub const index: ?i64 = ");
-    if (property.index) |index| {
-        try writer.print("{d}", .{index});
-    } else {
-        try writer.writeAll("null");
-    }
-    try writer.writeAll(";\n        };\n\n");
+    const properties = try mergedProperties(arena, classes, planned);
+    const extension_codes = try arena.alloc([]const u8, properties.len);
+    for (extension_codes) |*slot| slot.* = "";
+    return property_mod.writeBlock(
+        writer,
+        arena,
+        types,
+        properties,
+        extension_codes,
+        "",
+    );
 }
 
 fn emitMethod(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
-    cache: *NameCache,
     planned: *const plan.Class,
     method: *const plan.ClassMethod,
-    imports: *ImportSet,
     custom_sections: *const custom_code.Sections,
     templates: *const template_mod.Set,
     binding_class_path: []const u8,
@@ -602,10 +451,10 @@ fn emitMethod(
         );
         if (overridden) return;
         if (method.origin == .inherited) {
-            try writeForwardedMethod(writer, types, cache, planned, method, imports);
+            try writeForwardedMethod(writer, types, planned, method);
             return;
         }
-        try writeVirtualWrapper(writer, arena, types, cache, planned, method, imports);
+        try writeVirtualWrapper(writer, arena, types, planned, method);
         return;
     }
     if (method.is_vararg) {
@@ -620,20 +469,18 @@ fn emitMethod(
         );
         if (overridden) return;
         if (method.origin == .inherited) {
-            try writeForwardedMethod(writer, types, cache, planned, method, imports);
+            try writeForwardedMethod(writer, types, planned, method);
             return;
         }
-        try writeVarargMethod(writer, arena, types, cache, planned, method, imports);
+        try writeVarargMethod(writer, arena, types, planned, method);
         return;
     }
     try writeMethod(
         writer,
         arena,
         types,
-        cache,
         planned,
         method,
-        imports,
         custom_sections,
         templates,
         binding_class_path,
@@ -662,17 +509,15 @@ fn writeMethod(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
-    cache: *NameCache,
     planned: *const plan.Class,
     method: *const plan.ClassMethod,
-    imports: *ImportSet,
     custom_sections: *const custom_code.Sections,
     templates: *const template_mod.Set,
     binding_class_path: []const u8,
 ) !void {
     if (method.options) |options| {
         if (method.origin == .own) {
-            try writeOptions(writer, arena, types, planned, options);
+            try writeOptions(writer, arena, types, planned, method.options_name.?, options);
         }
     }
     const overridden = try writeOverride(
@@ -687,7 +532,7 @@ fn writeMethod(
     if (overridden) return;
 
     if (method.origin == .inherited) {
-        try writeForwardedMethod(writer, types, cache, planned, method, imports);
+        try writeForwardedMethod(writer, types, planned, method);
         return;
     }
 
@@ -706,11 +551,11 @@ fn writeMethod(
         if (argument.default_value != null) continue;
         if (!first_arg) try writer.writeAll(", ");
         first_arg = false;
-        try names.writeArgName(writer, argument.name, 0);
+        try writer.writeAll(argument.zig_name);
         try writer.writeAll(": ");
         try writeTypeUse(writer, types, argument.type_use);
     }
-    if (method.options) |options| {
+    if (method.options_name) |options_name| {
         if (!first_arg) try writer.writeAll(", ");
         first_arg = false;
         try writer.writeAll("opt: ");
@@ -719,11 +564,10 @@ fn writeMethod(
             try names.writeRawIdent(writer, owner.owner_zig);
             try writer.writeAll(".");
         }
-        try writer.writeAll(options.name);
-        try writer.writeAll("Options");
+        try writer.writeAll(options_name);
     }
     try writer.writeAll(") ");
-    try writeReturnType(writer, types, imports, method.returns);
+    try writeReturnType(writer, types, method.returns);
     try writer.writeAll(" {\n");
 
     const returns_void = isVoidReturn(types, method.returns);
@@ -748,7 +592,7 @@ fn writeMethod(
         if (argument.default_value != null) continue;
         if (!first) try writer.writeAll(", ");
         first = false;
-        try writeConvertedArgument(writer, arena, types, cache, argument);
+        try writeConvertedArgument(writer, types, argument);
     }
     if (method.options != null) {
         if (!first) try writer.writeAll(", ");
@@ -764,34 +608,16 @@ fn writeMethod(
     try writer.writeAll("    }\n\n");
 }
 
-fn namesArg(arena: Allocator, cache: *NameCache, name: []const u8, index: usize) ![]const u8 {
-    _ = index;
-    var buf: [160]u8 = undefined;
-    var fixed: Io.Writer = .fixed(&buf);
-    try names.writeArgNameCached(cache, &fixed, name, 0);
-    return arena.dupe(u8, fixed.buffered());
-}
-
 fn writeInheritedReference(writer: *Io.Writer, method: *const plan.ClassMethod) !void {
     const inherited = method.origin.inherited;
-    var symbol_buffer: [160]u8 = undefined;
-    var symbol_writer: Io.Writer = .fixed(&symbol_buffer);
-    const symbol = if (inherited.wrapper_zig) |name|
-        name
-    else blk: {
-        try names.writeMethod(&symbol_writer, method.name);
-        break :blk symbol_writer.buffered();
-    };
-    try docs.writeInheritedReference(writer, method.owner_has_docs, inherited.owner_zig, symbol, 4);
+    try docs.writeInheritedReference(writer, method.owner_has_docs, inherited.doc_owner, inherited.doc_symbol, 4);
 }
 
 fn writeForwardedMethod(
     writer: *Io.Writer,
     types: *const TypePool,
-    cache: *NameCache,
     planned: *const plan.Class,
     method: *const plan.ClassMethod,
-    imports: *ImportSet,
 ) !void {
     const inherited = method.origin.inherited;
     const vararg = method.is_vararg;
@@ -815,25 +641,24 @@ fn writeForwardedMethod(
         if (!virtual and !vararg and argument.default_value != null) continue;
         if (!first) try writer.writeAll(", ");
         first = false;
-        try names.writeArgNameCached(cache, writer, argument.name, 0);
+        try writer.writeAll(argument.zig_name);
         try writer.writeAll(": ");
         try writeTypeUse(writer, types, argument.type_use);
     }
-    if (method.options) |options| {
+    if (method.options_name) |options_name| {
         if (!first) try writer.writeAll(", ");
         first = false;
         try writer.writeAll("opt: ");
         try names.writeRawIdent(writer, inherited.owner_zig);
         try writer.writeAll(".");
-        try writer.writeAll(options.name);
-        try writer.writeAll("Options");
+        try writer.writeAll(options_name);
     }
     if (vararg) {
         if (!first) try writer.writeAll(", ");
         try writer.writeAll("vargs: anytype");
     }
     try writer.writeAll(") ");
-    try writeReturnType(writer, types, imports, method.returns);
+    try writeReturnType(writer, types, method.returns);
     try writer.writeAll(" {\n        return ");
     try names.writeRawIdent(writer, inherited.owner_zig);
     try writer.writeAll(".");
@@ -852,7 +677,7 @@ fn writeForwardedMethod(
         if (!virtual and !vararg and argument.default_value != null) continue;
         if (!first) try writer.writeAll(", ");
         first = false;
-        try names.writeArgNameCached(cache, writer, argument.name, 0);
+        try writer.writeAll(argument.zig_name);
     }
     if (method.options != null) {
         if (!first) try writer.writeAll(", ");
@@ -870,12 +695,9 @@ fn writeVarargMethod(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
-    cache: *NameCache,
     planned: *const plan.Class,
     method: *const plan.ClassMethod,
-    imports: *ImportSet,
 ) !void {
-    imports.variant_args = true;
     try docs.write(writer, arena, method.description, 4, "///");
     try writer.writeAll("    pub inline fn ");
     try names.writeMethod(writer, method.name);
@@ -890,13 +712,13 @@ fn writeVarargMethod(
     for (method.arguments) |argument| {
         if (!first) try writer.writeAll(", ");
         first = false;
-        try names.writeArgNameCached(cache, writer, argument.name, 0);
+        try writer.writeAll(argument.zig_name);
         try writer.writeAll(": ");
         try writeTypeUse(writer, types, argument.type_use);
     }
     if (!first) try writer.writeAll(", ");
     try writer.writeAll("vargs: anytype) ");
-    try writeReturnType(writer, types, imports, method.returns);
+    try writeReturnType(writer, types, method.returns);
     try writer.writeAll(" {\n");
     try writer.writeAll("        var encoded_vargs = variant_args.varArgs(vargs);\n");
     try writer.writeAll("        defer encoded_vargs.deinit();\n\n");
@@ -926,7 +748,7 @@ fn writeVarargMethod(
     for (method.arguments) |argument| {
         if (!first) try writer.writeAll(", ");
         first = false;
-        try writeConvertedArgument(writer, arena, types, cache, argument);
+        try writeConvertedArgument(writer, types, argument);
     }
     if (!first) try writer.writeAll(", ");
     try writer.writeAll("binding_vargs);\n");
@@ -942,10 +764,8 @@ fn writeVirtualWrapper(
     writer: *Io.Writer,
     arena: Allocator,
     types: *const TypePool,
-    cache: *NameCache,
     planned: *const plan.Class,
     method: *const plan.ClassMethod,
-    imports: *ImportSet,
 ) !void {
     try docs.write(writer, arena, method.description, 4, "///");
     try writer.writeAll("    pub inline fn ");
@@ -961,12 +781,12 @@ fn writeVirtualWrapper(
     for (method.arguments) |argument| {
         if (!first) try writer.writeAll(", ");
         first = false;
-        try names.writeArgName(writer, argument.name, 0);
+        try writer.writeAll(argument.zig_name);
         try writer.writeAll(": ");
         try writeTypeUse(writer, types, argument.type_use);
     }
     try writer.writeAll(") ");
-    try writeReturnType(writer, types, imports, method.returns);
+    try writeReturnType(writer, types, method.returns);
     try writer.writeAll(" {\n");
     const returns_void = isVoidReturn(types, method.returns);
     if (returns_void) {
@@ -989,7 +809,7 @@ fn writeVirtualWrapper(
     for (method.arguments) |argument| {
         if (!first) try writer.writeAll(", ");
         first = false;
-        try writeConvertedArgument(writer, arena, types, cache, argument);
+        try writeConvertedArgument(writer, types, argument);
     }
     try writer.writeAll(");\n");
     if (!returns_void) {
@@ -1005,14 +825,15 @@ fn writeOptions(
     arena: Allocator,
     types: *const TypePool,
     planned: *const plan.Class,
+    options_name: []const u8,
     options: plan.ClassOptions,
 ) !void {
     try writer.writeAll("    pub const ");
-    try writer.writeAll(options.name);
-    try writer.writeAll("Options = struct {\n");
+    try writer.writeAll(options_name);
+    try writer.writeAll(" = struct {\n");
     for (options.fields) |field| {
         try writer.writeAll("        ");
-        try names.writeMemberIdent(writer, field.name);
+        try writer.writeAll(field.member_name);
         try writer.writeAll(": ");
         if (!field.inline_default) try writer.writeAll("?");
         try writeTypeUse(writer, types, field.type_use);
@@ -1026,19 +847,19 @@ fn writeOptions(
     }
     try writer.writeAll("\n        pub inline fn toBinding(self: @This()) ");
     try writeBindingClassPath(writer, planned);
-    try writer.print(".{s}Options {{\n", .{options.name});
+    try writer.print(".{s} {{\n", .{options_name});
     try writer.writeAll("            return .{\n");
     for (options.fields) |field| {
         const resolved = types.resolved(field.type_use.type_id);
         try writer.writeAll("                .");
-        try names.writeMemberIdent(writer, field.name);
+        try writer.writeAll(field.member_name);
         try writer.writeAll(" = ");
         if (field.inline_default) {
-            try type_mapping.writeSelfOptionValue(writer, arena, resolved, field.name);
+            try type_mapping.writeOptionValue(writer, resolved, try std.fmt.allocPrint(arena, "self.{s}", .{field.member_name}));
             try writer.writeAll(",\n");
         } else {
             try writer.writeAll("if (self.");
-            try names.writeMemberIdent(writer, field.name);
+            try writer.writeAll(field.member_name);
             try writer.writeAll(") |value| ");
             try type_mapping.writeOptionValue(writer, resolved, "value");
             try writer.writeAll(" else null,\n");
@@ -1057,13 +878,11 @@ fn writeTypeUse(
 
 fn writeConvertedArgument(
     writer: *Io.Writer,
-    arena: Allocator,
     types: *const TypePool,
-    cache: *NameCache,
     argument: plan.ClassArgument,
 ) !void {
     const resolved = types.resolved(argument.type_use.type_id);
-    try type_mapping.writeArg(writer, resolved, try namesArg(arena, cache, argument.name, 0));
+    try type_mapping.writeArg(writer, resolved, argument.zig_name);
 }
 
 fn isVoidReturn(types: *const TypePool, returns: *const plan.ClassReturn) bool {
@@ -1073,14 +892,12 @@ fn isVoidReturn(types: *const TypePool, returns: *const plan.ClassReturn) bool {
 fn writeReturnType(
     writer: *Io.Writer,
     types: *const TypePool,
-    imports: *ImportSet,
     returns: *const plan.ClassReturn,
 ) !void {
     if (returns.is_refcounted_class) {
         try writer.writeAll("ownership.Ref(");
         try writer.writeAll(returns.ref_class.?);
         try writer.writeAll(")");
-        imports.ownership = true;
     } else {
         try writer.writeAll(returns.type_use.publicZig(types));
     }
@@ -1111,7 +928,6 @@ fn writeBindingClassPath(writer: *Io.Writer, planned: *const plan.Class) !void {
 fn writeImports(
     writer: *Io.Writer,
     planned: *const plan.Class,
-    imports: *const ImportSet,
     options: Options,
 ) !void {
     const prefix = planned.root_prefix;
@@ -1119,12 +935,12 @@ fn writeImports(
     try writer.print("const dispatcher = @import(\"{s}dispatcher.zig\");\n", .{prefix});
     try writer.print("const reflect = @import(\"{s}reflect/reflect.zig\");\n", .{prefix});
     try writer.print("const builtins = @import(\"{s}builtins/builtins.zig\");\n", .{prefix});
-    if (imports.signal) try writer.print("const signal_mod = @import(\"{s}signal.zig\");\n", .{prefix});
-    if (imports.construct) try writer.print("const construct_mod = @import(\"{s}construct.zig\");\n", .{prefix});
+    if (planned.imports.signal) try writer.print("const signal_mod = @import(\"{s}signal.zig\");\n", .{prefix});
+    if (planned.imports.construct) try writer.print("const construct_mod = @import(\"{s}construct.zig\");\n", .{prefix});
     if (planned.imports.native) try writer.print("const native = @import(\"{s}native.zig\");\n", .{prefix});
     if (planned.imports.enums) try writer.print("const enums = @import(\"{s}enums.zig\");\n", .{prefix});
-    if (imports.ownership) try writer.print("const ownership = @import(\"{s}ownership.zig\");\n", .{prefix});
-    if (imports.variant_args) try writer.print("const variant_args = @import(\"{s}variant_args.zig\");\n", .{prefix});
+    if (planned.imports.ownership) try writer.print("const ownership = @import(\"{s}ownership.zig\");\n", .{prefix});
+    if (planned.imports.variant_args) try writer.print("const variant_args = @import(\"{s}variant_args.zig\");\n", .{prefix});
 
     if (!std.mem.eql(u8, planned.zig_class_name, planned.name)) {
         try writer.print("const {s} = {s};\n", .{ planned.zig_class_name, planned.name });
@@ -1136,15 +952,6 @@ fn writeImports(
     }
 }
 
-const ImportSet = struct {
-    ownership: bool = false,
-
-    signal: bool = false,
-
-    construct: bool = false,
-
-    variant_args: bool = false,
-};
 test "codegen class renderer compiles" {
     _ = &prepare;
     _ = &render;
@@ -1155,13 +962,11 @@ test "typed construct and Ref-return ownership shapes" {
     var ref_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer ref_aw.deinit();
 
-    var ref_imports: ImportSet = .{};
     try writeConstruct(
         &ref_aw.writer,
         "ExampleResource",
         "classes.ExampleResource",
         true,
-        &ref_imports,
         false,
     );
     const ref_output = ref_aw.writer.buffered();
@@ -1190,19 +995,14 @@ test "typed construct and Ref-return ownership shapes" {
         ref_output,
         "const value = bindings.classes.ExampleResource.constructLegacy(dispatcher.default());",
     ) != null);
-    try std.testing.expect(ref_imports.construct);
-    try std.testing.expect(ref_imports.ownership);
-
     var plain_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer plain_aw.deinit();
 
-    var plain_imports: ImportSet = .{};
     try writeConstruct(
         &plain_aw.writer,
         "ExampleNode",
         "classes.core.ExampleNode",
         false,
-        &plain_imports,
         true,
     );
     const plain_output = plain_aw.writer.buffered();
@@ -1213,8 +1013,6 @@ test "typed construct and Ref-return ownership shapes" {
     ) != null);
 
     try std.testing.expect(std.mem.indexOf(u8, plain_output, "constructLegacy") == null);
-    try std.testing.expect(plain_imports.construct);
-    try std.testing.expect(!plain_imports.ownership);
 
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
@@ -1233,10 +1031,8 @@ test "typed construct and Ref-return ownership shapes" {
 
     var type_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer type_aw.deinit();
-    var type_imports: ImportSet = .{};
-    try writeReturnType(&type_aw.writer, &types, &type_imports, &ref_return);
+    try writeReturnType(&type_aw.writer, &types, &ref_return);
     try std.testing.expectEqualStrings("ownership.Ref(Resource)", type_aw.writer.buffered());
-    try std.testing.expect(type_imports.ownership);
 
     var value_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer value_aw.deinit();
@@ -1271,6 +1067,9 @@ test "vararg wrapper encodes through variant_args and bridges binding variants" 
     const void_id = try types.intern(.{ .ref = .void, .zig = "void" });
     const arguments = [_]plan.ClassArgument{.{
         .name = "p_method",
+        .zig_name = "p_method",
+        .member_name = "p_method",
+        .actual_name = "actual_p_method",
         .type = "StringName",
         .type_use = .{ .type_id = string_name_id },
     }};
@@ -1291,11 +1090,9 @@ test "vararg wrapper encodes through variant_args and bridges binding variants" 
     planned.binding_path = "classes.core.Node";
     planned.imports = .{ .entries = &.{} };
 
-    var imports: ImportSet = .{};
-    var cache: NameCache = .init(arena);
     var aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer aw.deinit();
-    try writeVarargMethod(&aw.writer, arena, &types, &cache, &planned, &method, &imports);
+    try writeVarargMethod(&aw.writer, arena, &types, &planned, &method);
 
     try std.testing.expectEqualStrings(
         "    pub inline fn rpc(self: *Node, p_method: builtins.StringName, vargs: anytype) void {\n" ++
@@ -1309,25 +1106,25 @@ test "vararg wrapper encodes through variant_args and bridges binding variants" 
             "    }\n\n",
         aw.writer.buffered(),
     );
-    try std.testing.expect(imports.variant_args);
-
     const options: Options = .{
         .api = .{ .extension_api_json = "extension_api.json" },
         .output_dir = "src/godot",
     };
+    planned.imports.variant_args = true;
+
     var full_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer full_aw.deinit();
-    try writeImports(&full_aw.writer, &planned, &imports, options);
+    try writeImports(&full_aw.writer, &planned, options);
     try std.testing.expect(std.mem.indexOf(
         u8,
         full_aw.writer.buffered(),
         "const variant_args = @import(\"../../variant_args.zig\");\n",
     ) != null);
 
-    var plain_imports: ImportSet = .{};
+    planned.imports.variant_args = false;
     var plain_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer plain_aw.deinit();
-    try writeImports(&plain_aw.writer, &planned, &plain_imports, options);
+    try writeImports(&plain_aw.writer, &planned, options);
     try std.testing.expect(std.mem.indexOf(u8, plain_aw.writer.buffered(), "variant_args") == null);
 }
 
@@ -1449,8 +1246,9 @@ fn initSignalTestPlan(arena: Allocator, classes: []const Api.Class) !SignalPlan 
         .resolver = resolver,
         .header_report = .{},
     };
+    const templates = try template_mod.load(arena, std.testing.io);
     return .{
-        .planned = try plan_build.build(arena, api, signalTestOptions()),
+        .planned = try plan_build.build(arena, std.testing.io, api, signalTestOptions(), &templates),
     };
 }
 
@@ -1474,14 +1272,12 @@ test "engine signal descriptor for a zero-argument signal imports the signal cor
 
     var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer output_aw.deinit();
-    var imports: ImportSet = .{};
     try writeClassSignals(
         &output_aw.writer,
         arena,
         &fixture.planned.types,
         fixture.planned.classes,
         planned,
-        &imports,
     );
 
     try std.testing.expectEqualStrings(
@@ -1489,12 +1285,12 @@ test "engine signal descriptor for a zero-argument signal imports the signal cor
             "    pub const signal = signal_mod.signal;\n\n",
         output_aw.writer.buffered(),
     );
-    try std.testing.expect(imports.signal);
+    try std.testing.expect(planned.imports.signal);
     try std.testing.expectEqual(@as(usize, 0), planned.imports.entries.len);
 
     var imports_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer imports_aw.deinit();
-    try writeImports(&imports_aw.writer, planned, &imports, signalTestOptions());
+    try writeImports(&imports_aw.writer, planned, signalTestOptions());
     try std.testing.expect(std.mem.indexOf(
         u8,
         imports_aw.writer.buffered(),
@@ -1522,14 +1318,12 @@ test "inherited-only signal class gets one alias and one signal core import" {
 
     var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer output_aw.deinit();
-    var imports: ImportSet = .{};
     try writeClassSignals(
         &output_aw.writer,
         arena,
         &fixture.planned.types,
         fixture.planned.classes,
         planned,
-        &imports,
     );
     try std.testing.expectEqualStrings(
         "    /// Inherited from Base.Ready.\n" ++
@@ -1537,11 +1331,11 @@ test "inherited-only signal class gets one alias and one signal core import" {
             "    pub const signal = signal_mod.signal;\n\n",
         output_aw.writer.buffered(),
     );
-    try std.testing.expect(imports.signal);
+    try std.testing.expect(planned.imports.signal);
 
     var imports_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer imports_aw.deinit();
-    try writeImports(&imports_aw.writer, planned, &imports, signalTestOptions());
+    try writeImports(&imports_aw.writer, planned, signalTestOptions());
     try std.testing.expectEqual(
         @as(usize, 1),
         std.mem.count(u8, imports_aw.writer.buffered(), "signal_mod"),
@@ -1563,21 +1357,19 @@ test "class without signals gets no signal alias and no signal core import" {
 
     var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer output_aw.deinit();
-    var imports: ImportSet = .{};
     try writeClassSignals(
         &output_aw.writer,
         arena,
         &fixture.planned.types,
         fixture.planned.classes,
         planned,
-        &imports,
     );
     try std.testing.expectEqualStrings("", output_aw.writer.buffered());
-    try std.testing.expect(!imports.signal);
+    try std.testing.expect(!planned.imports.signal);
 
     var imports_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer imports_aw.deinit();
-    try writeImports(&imports_aw.writer, planned, &imports, signalTestOptions());
+    try writeImports(&imports_aw.writer, planned, signalTestOptions());
     try std.testing.expect(std.mem.indexOf(u8, imports_aw.writer.buffered(), "signal_mod") == null);
 }
 
@@ -1592,12 +1384,12 @@ test "typed construct import resolves from the generated class root" {
     const fixture = try initSignalTestPlan(arena, &classes);
     const planned = plannedClass(&fixture.planned, "Example");
 
-    var imports: ImportSet = .{};
-    imports.construct = true;
+    var planned_copy = planned.*;
+    planned_copy.imports.construct = true;
 
     var imports_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer imports_aw.deinit();
-    try writeImports(&imports_aw.writer, planned, &imports, signalTestOptions());
+    try writeImports(&imports_aw.writer, &planned_copy, signalTestOptions());
     try std.testing.expect(std.mem.indexOf(
         u8,
         imports_aw.writer.buffered(),
@@ -1622,14 +1414,12 @@ test "engine signal descriptor resolves argument types and imports" {
 
     var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer output_aw.deinit();
-    var imports: ImportSet = .{};
     try writeClassSignals(
         &output_aw.writer,
         arena,
         &fixture.planned.types,
         fixture.planned.classes,
         planned,
-        &imports,
     );
 
     const output = output_aw.writer.buffered();
@@ -1642,13 +1432,13 @@ test "engine signal descriptor resolves argument types and imports" {
     );
 
     try std.testing.expect(std.mem.indexOf(u8, output, ".{ \"node\", ?*Node }") != null);
-    try std.testing.expect(imports.signal);
+    try std.testing.expect(planned.imports.signal);
     try std.testing.expectEqual(@as(usize, 1), planned.imports.entries.len);
     try std.testing.expectEqualStrings("Node", planned.imports.entries[0].name);
 
     var imports_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer imports_aw.deinit();
-    try writeImports(&imports_aw.writer, planned, &imports, signalTestOptions());
+    try writeImports(&imports_aw.writer, planned, signalTestOptions());
     const imports_output = imports_aw.writer.buffered();
     try std.testing.expect(std.mem.indexOf(
         u8,
@@ -1684,14 +1474,12 @@ test "engine signal float arguments use Variant f64 regardless of real_t" {
 
     var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer output_aw.deinit();
-    var imports: ImportSet = .{};
     try writeClassSignals(
         &output_aw.writer,
         arena,
         &fixture.planned.types,
         fixture.planned.classes,
         planned,
-        &imports,
     );
 
     try std.testing.expectEqualStrings(
@@ -1705,7 +1493,7 @@ test "engine signal float arguments use Variant f64 regardless of real_t" {
         output_aw.writer.buffered(),
     );
 
-    try std.testing.expect(imports.signal);
+    try std.testing.expect(planned.imports.signal);
     try std.testing.expectEqual(@as(usize, 0), planned.imports.entries.len);
 }
 
@@ -1725,14 +1513,12 @@ test "engine signal descriptors carry no generated connect policy" {
 
     var output_aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer output_aw.deinit();
-    var imports: ImportSet = .{};
     try writeClassSignals(
         &output_aw.writer,
         arena,
         &fixture.planned.types,
         fixture.planned.classes,
         planned,
-        &imports,
     );
     const output = output_aw.writer.buffered();
 
@@ -1749,14 +1535,11 @@ const Io = std.Io;
 const generated_header = "// Generated by codegen. Do not edit.\n\n";
 
 const diagnostics = @import("../diagnostics.zig");
-const aggregator = @import("../emit/aggregator.zig");
+const class_module = @import("../emit/class_module.zig");
 const docs = @import("../emit/docs.zig");
-const imports_mod = @import("../emit/imports.zig");
-const name_cache = @import("../emit/name_cache.zig");
+const property_mod = @import("../emit/property.zig");
 const stream_mod = @import("../emit/stream.zig");
-const text = @import("../emit/text.zig");
-
-const NameCache = name_cache.NameCache;
+const virtual_mod = @import("../emit/virtual.zig");
 const Api = @import("../model/Api.zig");
 const names = @import("../model/names.zig");
 const type_pool = @import("../model/types/pool.zig");

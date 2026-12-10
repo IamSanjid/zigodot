@@ -772,6 +772,8 @@ test "build plans class shells, ordered wrappers, options and resolved class typ
     try std.testing.expect(resource_release.origin == .inherited);
     try std.testing.expectEqual(@as(usize, 0), resource_release.origin.inherited.ancestor_index);
     try std.testing.expectEqualStrings("RefCounted", resource_release.origin.inherited.owner_zig);
+    try std.testing.expectEqualStrings("RefCounted", resource_release.origin.inherited.doc_owner);
+    try std.testing.expectEqualStrings("release", resource_release.origin.inherited.doc_symbol);
 
     try std.testing.expectEqual(@as(usize, 2), resource.virtuals.len);
     const ready_virtual = resource.virtuals[0];
@@ -797,7 +799,7 @@ test "build plans class shells, ordered wrappers, options and resolved class typ
 
     const load = resource.methods[3];
     const load_options = load.options orelse return error.MissingOptions;
-    try std.testing.expectEqualStrings("Load", load_options.name);
+    try std.testing.expectEqualStrings("LoadOptions", load.options_name.?);
     try std.testing.expectEqual(@as(usize, 3), load_options.fields.len);
     try std.testing.expectEqualStrings("p_flag", load_options.fields[0].name);
     try std.testing.expect(load_options.fields[0].inline_default);
@@ -837,10 +839,9 @@ const declaration = @import("../model/decl.zig");
 const defaults = @import("../model/defaults.zig");
 const docs = @import("../emit/docs.zig");
 const lowered = @import("../model/lowered.zig");
-const lowered_verify = @import("../model/lowered_verify.zig");
+const lowered_verify = @import("../model/verify/lowered.zig");
 const names = @import("../model/names.zig");
-const option_fields = @import("../model/options.zig");
-const plan_verify = @import("../model/plan_verify.zig");
+const plan_verify = @import("../model/verify/plan.zig");
 const semantic_types = @import("../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../model/types/pool.zig");
@@ -892,7 +893,13 @@ const ClassOptions = plan_mod.ClassOptions;
 const OptionField = plan_mod.OptionField;
 
 const plan_build = @import("../codegen/plan/build.zig");
-const build = plan_build.build;
+const template_mod = @import("../codegen/templates.zig");
+
+fn build(arena: Allocator, api: Api, options: Options) !Plan {
+    const templates = try template_mod.load(arena, std.testing.io);
+    return plan_build.build(arena, std.testing.io, api, options, &templates);
+}
+
 const projectBuiltinMembers = plan_build.projectBuiltinMembers;
 
 const plan_defaults = @import("../codegen/plan/build/defaults.zig");

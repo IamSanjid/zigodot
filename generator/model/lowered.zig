@@ -79,7 +79,18 @@ pub const BuiltinArgument = struct {
 
     default_value: ?[]const u8 = null,
     type_use: BuiltinTypeUse,
+
+    pub fn hasDefault(self: BuiltinArgument) bool {
+        return self.default_value != null;
+    }
 };
+
+pub fn argumentsHaveDefault(arguments: []const BuiltinArgument) bool {
+    for (arguments) |argument| {
+        if (argument.hasDefault()) return true;
+    }
+    return false;
+}
 
 pub const BuiltinTypeUse = struct {
     raw: []const u8,
@@ -249,7 +260,8 @@ fn buildBuiltins(
     const offsets = schema.offsetsFor(@tagName(config));
     const builtins = try arena.alloc(Builtin, catalog.len);
     for (catalog, 0..) |entry, index| {
-        const class = if (entry.class != null)
+        const declared = schema.hasBuiltin(entry.name);
+        const class = if (declared)
             (resolver.builtinClass(entry.name) orelse {
                 plan_verify.report("Missing builtin class metadata for {s}", .{entry.name});
                 return error.MissingBuiltinClass;
@@ -257,14 +269,14 @@ fn buildBuiltins(
         else
             model.BuiltinClass{ .name = entry.name };
 
-        const member_offsets = if (entry.class != null)
+        const member_offsets = if (declared)
             builtin_catalog.findOffsets(offsets, entry.name)
         else
             null;
         builtins[index] = .{
             .name = class.name,
             .site = Provenance.of(.builtin, class.name),
-            .declared = entry.class != null,
+            .declared = declared,
             .docs = .{ .brief = class.brief_description, .description = class.description },
             .has_destructor = class.has_destructor,
             .size = entry.size,
@@ -692,7 +704,18 @@ pub const ClassMethodArgument = struct {
     meta: ?[]const u8 = null,
 
     default_value: ?[]const u8 = null,
+
+    pub fn hasDefault(self: ClassMethodArgument) bool {
+        return self.default_value != null;
+    }
 };
+
+pub fn classMethodArgumentsHaveDefault(arguments: []const ClassMethodArgument) bool {
+    for (arguments) |argument| {
+        if (argument.hasDefault()) return true;
+    }
+    return false;
+}
 
 pub const ClassTypeSpec = struct {
     type: []const u8 = "void",
@@ -2037,7 +2060,7 @@ const builtin_member = @import("builtin_member.zig");
 const c_type = @import("c_type.zig");
 const class_path = @import("class_path.zig");
 const names = @import("names.zig");
-const plan_verify = @import("plan_verify.zig");
+const plan_verify = @import("verify/plan.zig");
 const semantic_types = @import("types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const SemanticTypes = semantic_types.SemanticTypes;

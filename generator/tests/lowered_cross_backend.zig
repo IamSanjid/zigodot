@@ -135,15 +135,18 @@ test "both plans project the same lowered declaration facts" {
     const bindgen_api = try Api.init(arena, parsed.value, config, catalog);
     const codegen_api = try Api.init(arena, parsed.value, config, catalog);
 
-    const bindgen_planned = try bindgen_plan_build.build(arena, bindgen_api, bindgen_options{
+    const io = std.testing.io;
+    const bindgen_templates_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
+    const bindgen_planned = try bindgen_plan_build.build(arena, io, bindgen_api, bindgen_options{
         .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
         .interface_json = "interface.json",
         .output_dir = "bindgen-out",
-    });
-    const codegen_planned = try codegen_plan_build.build(arena, codegen_api, codegen_options{
+    }, &bindgen_templates_set);
+    const codegen_templates_set = try codegen_templates.load(arena, io);
+    const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_options{
         .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
         .output_dir = "codegen-out",
-    });
+    }, &codegen_templates_set);
 
     try std.testing.expectEqual(bindgen_planned.declarations.len, codegen_planned.declarations.len);
     for (bindgen_planned.declarations, codegen_planned.declarations) |bindgen_entry, codegen_entry| {
@@ -468,6 +471,10 @@ test "both plans project the same lowered declaration facts" {
             try std.testing.expectEqual(bindgen_signal.arguments.len, codegen_signal.arguments.len);
             for (bindgen_signal.arguments, codegen_signal.arguments) |bindgen_argument, codegen_argument| {
                 try std.testing.expectEqualStrings(bindgen_argument.name, codegen_argument.name);
+                try std.testing.expectEqualStrings(
+                    try names.memberName(arena, bindgen_argument.name),
+                    bindgen_argument.member_name,
+                );
                 try std.testing.expect(type_ref.eql(
                     bindgen_planned.types.resolved(bindgen_argument.type_use.type_id).ref,
                     codegen_planned.types.resolved(codegen_argument.type_use.type_id).ref,
@@ -484,8 +491,14 @@ test "both plans project the same lowered declaration facts" {
             try std.testing.expectEqualStrings(bindgen_virtual.name, codegen_virtual.name);
             try std.testing.expectEqualStrings(bindgen_virtual.zig_name, codegen_virtual.zig_name);
             try std.testing.expectEqual(bindgen_virtual.required, codegen_virtual.required);
+            try std.testing.expect(bindgen_virtual.owner_zig_name == null);
+            try std.testing.expectEqualStrings("void", codegen_virtual.return_raw);
             try std.testing.expectEqual(bindgen_virtual.arguments.len, codegen_virtual.arguments.len);
             for (bindgen_virtual.arguments, codegen_virtual.arguments) |bindgen_argument, codegen_argument| {
+                try std.testing.expectEqualStrings(bindgen_argument.name, codegen_argument.name);
+                try std.testing.expectEqualStrings(bindgen_argument.zig_name, codegen_argument.zig_name);
+                try std.testing.expectEqualStrings(bindgen_argument.member_name, codegen_argument.member_name);
+                try std.testing.expectEqualStrings(bindgen_argument.actual_name, codegen_argument.actual_name);
                 try std.testing.expectEqual(
                     bindgen_argument.type_use.semantic_id.?,
                     codegen_argument.type_use.semantic_id.?,
@@ -502,6 +515,10 @@ test "both plans project the same lowered declaration facts" {
             try std.testing.expectEqualStrings(bindgen_method.zig_name, codegen_method.zig_name);
             try std.testing.expectEqual(bindgen_method.arguments.len, codegen_method.arguments.len);
             for (bindgen_method.arguments, codegen_method.arguments) |bindgen_argument, codegen_argument| {
+                try std.testing.expectEqualStrings(bindgen_argument.name, codegen_argument.name);
+                try std.testing.expectEqualStrings(bindgen_argument.zig_name, codegen_argument.zig_name);
+                try std.testing.expectEqualStrings(bindgen_argument.member_name, codegen_argument.member_name);
+                try std.testing.expectEqualStrings(bindgen_argument.actual_name, codegen_argument.actual_name);
                 try std.testing.expectEqual(
                     bindgen_argument.type_use.semantic_id.?,
                     codegen_argument.type_use.semantic_id.?,
@@ -683,6 +700,10 @@ test "both plans project the same lowered declaration facts" {
     try std.testing.expectEqualStrings("_init", codegen_virtual_view.zig_name);
     try std.testing.expectEqualStrings("_init", bindgen_virtual_view.declaring_zig_name.?);
     try std.testing.expectEqualStrings("_init", codegen_virtual_view.declaring_zig_name.?);
+    try std.testing.expect(bindgen_virtual_view.owner_zig_name == null);
+    try std.testing.expectEqualStrings("void", bindgen_virtual_view.return_raw);
+    try std.testing.expectEqualStrings("_init", codegen_virtual_view.owner_zig_name.?);
+    try std.testing.expectEqualStrings("void", codegen_virtual_view.return_raw);
 
     try std.testing.expectEqual(@as(usize, 3), bindgen_node.methods.len);
     try std.testing.expectEqual(@as(usize, 3), codegen_node.methods.len);
@@ -725,8 +746,11 @@ test "both plans project the same lowered declaration facts" {
             try std.testing.expectEqual(@as(usize, 0), inherited.ancestor_index);
 
             try std.testing.expect(inherited.wrapper_name == null);
+            try std.testing.expectEqualStrings("Object", inherited.doc_owner);
+            try std.testing.expectEqualStrings("getInstanceId", inherited.doc_symbol);
         },
     }
+    try std.testing.expectEqualStrings("GetInstanceIdOptions", bindgen_get_instance_id.options_name.?);
 
     const bindgen_object_class = bindgen_planned.classes[3];
     const codegen_object_class = codegen_planned.classes[3];
@@ -773,6 +797,14 @@ test "both plans project the same lowered declaration facts" {
         @intFromPtr(codegen_object_class.methods[1].options.?.fields.ptr),
     );
     try std.testing.expectEqual(@as(usize, 1), codegen_object_class.methods[1].options.?.fields.len);
+    try std.testing.expectEqualStrings(
+        bindgen_object_class.methods[1].arguments[0].name,
+        codegen_object_class.methods[1].options.?.fields[0].name,
+    );
+    try std.testing.expectEqualStrings(
+        bindgen_object_class.methods[1].arguments[0].member_name,
+        codegen_object_class.methods[1].options.?.fields[0].member_name,
+    );
 
     const bindgen_engine = bindgen_planned.classes[0];
     try std.testing.expect(bindgen_engine.is_singleton);
@@ -841,19 +873,22 @@ fn expectDefaultGuardFailure(
     diagnostics.captureInto(&sink);
     defer diagnostics.captureInto(null);
 
-    try std.testing.expectError(expected, bindgen_plan_build.build(arena, bindgen_api, bindgen_options{
+    const io = std.testing.io;
+    const bindgen_templates_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
+    try std.testing.expectError(expected, bindgen_plan_build.build(arena, io, bindgen_api, bindgen_options{
         .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
         .interface_json = "interface.json",
         .output_dir = "bindgen-out",
-    }));
+    }, &bindgen_templates_set));
     try std.testing.expectEqual(@as(usize, 1), sink.count);
     try std.testing.expectEqual(expected_code, sink.items[0].code);
     try std.testing.expect(std.mem.indexOf(u8, sink.items[0].detail.?, detail) != null);
 
-    try std.testing.expectError(expected, codegen_plan_build.build(arena, codegen_api, codegen_options{
+    const codegen_templates_set = try codegen_templates.load(arena, io);
+    try std.testing.expectError(expected, codegen_plan_build.build(arena, io, codegen_api, codegen_options{
         .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
         .output_dir = "codegen-out",
-    }));
+    }, &codegen_templates_set));
     try std.testing.expectEqual(@as(usize, 2), sink.count);
     try std.testing.expectEqual(expected_code, sink.items[1].code);
 }
@@ -895,7 +930,9 @@ const std = @import("std");
 const bindgen_options = @import("../bindgen/Options.zig");
 const bindgen_plan = @import("../bindgen/plan.zig");
 const bindgen_plan_build = @import("../bindgen/plan/build.zig");
+const bindgen_templates = @import("../bindgen/templates.zig");
 const codegen_options = @import("../codegen/Options.zig");
+const codegen_templates = @import("../codegen/templates.zig");
 const codegen_plan = @import("../codegen/plan.zig");
 const codegen_plan_build = @import("../codegen/plan/build.zig");
 const api_mod = @import("../model/Api.zig");
@@ -905,4 +942,5 @@ const BuildConfiguration = @import("../model/build_configuration.zig").BuildConf
 const builtin_catalog = @import("../model/builtin_catalog.zig");
 const diagnostics = @import("../diagnostics.zig");
 const lowered = @import("../model/lowered.zig");
+const names = @import("../model/names.zig");
 const type_ref = @import("../model/types/ref.zig");

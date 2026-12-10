@@ -127,31 +127,8 @@ pub fn isVoid(resolved: ResolvedType) bool {
     return resolved.ref.isVoid();
 }
 
-pub fn bindingClassPath(arena: Allocator, class: *const Api.Class) ![]const u8 {
-    if (class.api_type) |api_type| {
-        return std.fmt.allocPrint(arena, "classes.{s}.{s}", .{ api_type, class.name });
-    }
-    return std.fmt.allocPrint(arena, "classes.{s}", .{class.name});
-}
-
-pub fn writeBindingClassPath(writer: *Io.Writer, class: *const Api.Class) !void {
-    try writer.writeAll("bindings.classes.");
-    if (class.api_type) |api_type| {
-        try writer.print("{s}.", .{api_type});
-    }
-    try writer.writeAll(class.name);
-}
-
 pub fn writeBindingBuiltinPath(writer: *Io.Writer, name: []const u8) !void {
     try writer.print("bindings.builtins.{s}", .{name});
-}
-
-pub fn writeCodegenClassPath(writer: *Io.Writer, class: *const Api.Class) !void {
-    try writer.writeAll("classes.");
-    if (class.api_type) |api_type| {
-        try writer.print("{s}.", .{api_type});
-    }
-    try writer.writeAll(class.name);
 }
 
 const std = @import("std");
@@ -159,7 +136,6 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const defaults_emit = @import("../emit/defaults.zig");
-const Api = @import("../model/Api.zig");
 const defaults = @import("../model/defaults.zig");
 const names = @import("../model/names.zig");
 const resolver = @import("../model/types/resolver.zig");

@@ -8,7 +8,7 @@ pub fn build(
 
     const decls = try withoutDeprecated(arena, InterfaceJson.TypeDecl, interface_json.types, strip_deprecation);
 
-    const registry = try Registry.init(arena, decls, false);
+    const registry = try interface_types.Registry.init(arena, decls, false);
 
     var types: std.ArrayList(Type) = .empty;
     var enum_handle_aliases: std.ArrayList(Type) = .empty;
@@ -45,7 +45,7 @@ pub fn build(
 }
 
 pub const Plan = struct {
-    registry: Registry,
+    registry: interface_types.Registry,
 
     types: []const Type,
 
@@ -60,7 +60,7 @@ pub const Plan = struct {
     copyright: Description,
 };
 
-pub const Type = union(enum) {
+pub const Type = union(interface_types.Kind) {
     @"enum": Enum,
     handle: Handle,
     alias: Alias,
@@ -157,7 +157,7 @@ pub const Proc = struct {
     return_value: ?ReturnValue,
 };
 
-fn planType(arena: Allocator, registry: Registry, decl: InterfaceJson.TypeDecl) !Type {
+fn planType(arena: Allocator, registry: interface_types.Registry, decl: InterfaceJson.TypeDecl) !Type {
     const zig_name = registry.get(decl.name).?.zig;
     const header: TypeHeader = .{
         .name = decl.name,
@@ -194,7 +194,7 @@ fn planType(arena: Allocator, registry: Registry, decl: InterfaceJson.TypeDecl) 
     };
 }
 
-fn planProc(arena: Allocator, registry: Registry, function: InterfaceJson.InterfaceFunction) !Proc {
+fn planProc(arena: Allocator, registry: interface_types.Registry, function: InterfaceJson.InterfaceFunction) !Proc {
     return .{
         .name = function.name,
         .description = function.description,
@@ -209,7 +209,7 @@ fn planProc(arena: Allocator, registry: Registry, function: InterfaceJson.Interf
 
 fn planDeprecated(
     arena: Allocator,
-    registry: Registry,
+    registry: interface_types.Registry,
     raw: ?InterfaceJson.Deprecated,
 ) !?Deprecated {
     const deprecated = raw orelse return null;
@@ -223,10 +223,10 @@ fn planDeprecated(
     };
 }
 
-fn plannedReplacement(arena: Allocator, registry: Registry, raw: []const u8) ![]const u8 {
+fn plannedReplacement(arena: Allocator, registry: interface_types.Registry, raw: []const u8) ![]const u8 {
     if (registry.get(raw)) |entry| return entry.zig;
     const buffer = try arena.dupe(u8, raw);
-    return buffer[0..Registry.mangleInPlace(buffer, &interface_types.default_removals)];
+    return buffer[0..interface_types.mangleInPlace(buffer, &interface_types.default_removals)];
 }
 
 fn validateEnumValues(raw_name: []const u8, enum_type: InterfaceJson.EnumType) !void {
@@ -261,7 +261,7 @@ fn planEnumValues(arena: Allocator, values: []const InterfaceJson.EnumMember) ![
 
 fn planMembers(
     arena: Allocator,
-    registry: Registry,
+    registry: interface_types.Registry,
     members: []const InterfaceJson.Member,
 ) ![]const Member {
     const planned = try arena.alloc(Member, members.len);
@@ -277,7 +277,7 @@ fn planMembers(
 
 fn planArguments(
     arena: Allocator,
-    registry: Registry,
+    registry: interface_types.Registry,
     arguments: []const InterfaceJson.Argument,
 ) ![]const Argument {
     const planned = try arena.alloc(Argument, arguments.len);
@@ -293,7 +293,7 @@ fn planArguments(
 
 fn planReturnValue(
     arena: Allocator,
-    registry: Registry,
+    registry: interface_types.Registry,
     return_value: ?InterfaceJson.ReturnSpec,
 ) !?ReturnValue {
     const raw = return_value orelse return null;
@@ -303,7 +303,7 @@ fn planReturnValue(
     };
 }
 
-fn resolveType(arena: Allocator, registry: Registry, raw_type: []const u8) ![]const u8 {
+fn resolveType(arena: Allocator, registry: interface_types.Registry, raw_type: []const u8) ![]const u8 {
     var buffer: Io.Writer.Allocating = .init(arena);
     try type_spelling.writeType(&buffer.writer, registry, raw_type);
     return buffer.written();
@@ -377,11 +377,11 @@ fn verifyTypes(plan: *const Plan, interface_json: InterfaceJson, strip_deprecati
                 .{ index, typeName(planned), decl.name },
             );
         }
-        if (kindOfType(planned) != Registry.kindOf(decl.data)) {
+        if (std.meta.activeTag(planned) != std.meta.activeTag(decl.data)) {
             return fail(
                 error.PlanInputMismatch,
                 "interface type {d} (`{s}`): planned kind {s}, input declares {s}",
-                .{ index, decl.name, @tagName(kindOfType(planned)), @tagName(Registry.kindOf(decl.data)) },
+                .{ index, decl.name, @tagName(std.meta.activeTag(planned)), @tagName(std.meta.activeTag(decl.data)) },
             );
         }
         try expectTypeFacts(index, planned, decl);
@@ -473,7 +473,7 @@ fn verifyPasses(plan: *const Plan) !void {
         }
         const grouped = group[group_index];
         if (!std.mem.eql(u8, typeName(grouped), typeName(entry)) or
-            kindOfType(grouped) != kindOfType(entry))
+            std.meta.activeTag(grouped) != std.meta.activeTag(entry))
         {
             return fail(
                 error.PassPartitionMismatch,
@@ -507,11 +507,11 @@ fn verifyRegistry(plan: *const Plan) VerifyFailure!void {
             "planned type `{s}` is absent from the interface registry",
             .{name},
         );
-        if (registered.kind != kindOfType(entry)) {
+        if (registered.kind != std.meta.activeTag(entry)) {
             return fail(
                 error.SpellingMismatch,
                 "planned type `{s}` is {s}, the registry records {s}",
-                .{ name, @tagName(kindOfType(entry)), @tagName(registered.kind) },
+                .{ name, @tagName(std.meta.activeTag(entry)), @tagName(registered.kind) },
             );
         }
         switch (entry) {
@@ -610,7 +610,7 @@ fn verifyOverlay(
 fn expectWrapperName(
     decl_name: []const u8,
     planned_name: []const u8,
-    registered: Registry.Entry,
+    registered: interface_types.InterfaceType,
 ) VerifyFailure!void {
     if (planned_name.len == 0) {
         return fail(error.SpellingMismatch, "type `{s}` planned an empty wrapper name", .{decl_name});
@@ -789,16 +789,6 @@ fn expectSameBlocks(
             );
         }
     }
-}
-
-fn kindOfType(entry: Type) Registry.Kind {
-    return switch (entry) {
-        .@"enum" => .@"enum",
-        .handle => .handle,
-        .alias => .alias,
-        .@"struct" => .@"struct",
-        .function => .function,
-    };
 }
 
 fn isEnumHandleAlias(entry: Type) bool {
@@ -1198,10 +1188,9 @@ const Io = std.Io;
 const diagnostics = @import("../diagnostics.zig");
 const InterfaceJson = @import("../input/InterfaceJson.zig");
 const interface_types = @import("../model/interface_types.zig");
-const plan_verify = @import("../model/plan_verify.zig");
+const plan_verify = @import("../model/verify/plan.zig");
 const overlay = @import("../overlay/custom.zig");
 const Options = @import("Options.zig");
-const Registry = @import("Registry.zig");
 const common = @import("common.zig");
 const custom_code = @import("custom.zig");
 const type_spelling = @import("type_spelling.zig");

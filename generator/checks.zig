@@ -31,7 +31,11 @@ test "output ownership manifests match the generated trees" {
         .interface_json = interface_json_path,
         .output_dir = bindgen_root,
     };
-    const bindgen_builtins = try bindgen_catalog.BuiltinCatalog.init(arena, io, schema, bindgen_opts);
+    var bindgen_custom_cache = bindgen_custom.Cache.init(arena, io);
+    var bindgen_run_opts = bindgen_opts;
+    bindgen_run_opts.custom_cache = &bindgen_custom_cache;
+    const bindgen_templates_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
+    const bindgen_builtins = try bindgen_catalog.BuiltinCatalog.init(arena, io, schema, bindgen_run_opts);
     const bindgen_api = try Api.initWithInterface(
         arena,
         schema,
@@ -39,11 +43,11 @@ test "output ownership manifests match the generated trees" {
         bindgen_builtins.entries,
         .{
             .names = .bindgen,
-            .interface = try interface_types.Types.init(arena, interface_json.types),
+            .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
-    const bindgen_planned = try bindgen_plan_build.build(arena, bindgen_api, bindgen_opts);
-    try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api);
+    const bindgen_planned = try bindgen_plan_build.build(arena, io, bindgen_api, bindgen_run_opts, &bindgen_templates_set);
+    try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api, io, bindgen_run_opts, &bindgen_templates_set);
     const bindgen_set = try bindgen_output.plannedArtifacts(arena, &bindgen_planned);
     const bindgen_manifest = try bindgen_output.plannedManifest(arena, &bindgen_set, bindgen_opts);
     try checkRoot(
@@ -65,6 +69,10 @@ test "output ownership manifests match the generated trees" {
         },
         .output_dir = codegen_root,
     };
+    var codegen_custom_cache = codegen_custom.Cache.init(arena, io);
+    var codegen_run_opts = codegen_opts;
+    codegen_run_opts.custom_cache = &codegen_custom_cache;
+    const codegen_templates_set = try codegen_templates.load(arena, io);
     const codegen_builtins = try model_catalog.collect(arena, schema, builtin_build_conf);
     const codegen_api = try Api.initWithInterface(
         arena,
@@ -73,11 +81,11 @@ test "output ownership manifests match the generated trees" {
         codegen_builtins,
         .{
             .names = .codegen,
-            .interface = try interface_types.Types.init(arena, interface_json.types),
+            .interface = try interface_types.Registry.init(arena, interface_json.types, false),
         },
     );
-    const codegen_planned = try codegen_plan_build.build(arena, codegen_api, codegen_opts);
-    try codegen_plan_verify.verify(&codegen_planned, &codegen_api);
+    const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_run_opts, &codegen_templates_set);
+    try codegen_plan_verify.verify(&codegen_planned, &codegen_api, io, codegen_run_opts, &codegen_templates_set);
     const codegen_set = try codegen_output.plannedArtifacts(arena, &codegen_planned);
     const codegen_manifest = try codegen_output.plannedManifest(arena, &codegen_set, codegen_opts);
     try checkRoot(
@@ -163,12 +171,16 @@ const interface_types = @import("model/interface_types.zig");
 
 const MemberInitialization = @import("cli/api_options.zig").MemberInitialization;
 const bindgen_options = @import("bindgen/Options.zig");
+const bindgen_custom = @import("bindgen/custom.zig");
+const bindgen_templates = @import("bindgen/templates.zig");
 const bindgen_catalog = @import("bindgen/builtin_catalog.zig");
 const bindgen_output = @import("bindgen/output.zig");
 const bindgen_plan = @import("bindgen/plan.zig");
 const bindgen_plan_build = @import("bindgen/plan/build.zig");
 const bindgen_plan_verify = @import("bindgen/plan/verify.zig");
 const codegen_options = @import("codegen/Options.zig");
+const codegen_custom = @import("codegen/custom.zig");
+const codegen_templates = @import("codegen/templates.zig");
 const codegen_output = @import("codegen/output.zig");
 const codegen_plan = @import("codegen/plan.zig");
 const codegen_plan_build = @import("codegen/plan/build.zig");

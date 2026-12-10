@@ -1,7 +1,9 @@
 pub fn build(
     arena: Allocator,
+    io: Io,
     api: Api,
     options: Options,
+    templates: *const template_mod.Set,
 ) !Plan {
     const config = options.api.builtin_build_conf;
     const real_name = config.realTypeName();
@@ -14,10 +16,10 @@ pub fn build(
     benchmark.mark("structural verify");
     try lowered_verify.verify(&shared, &pool.semantic);
     benchmark.mark("plan projection");
-    const builtins = try projectBuiltins(arena, &pool, &resolver, shared.builtins);
+    const builtins = try projectBuiltins(arena, io, &pool, &resolver, shared.builtins, options, templates);
     const singletons = try projectSingletons(arena, shared.singletons);
     const utility_functions = try projectUtilityFunctions(arena, &pool, &resolver, shared.utility_functions);
-    const classes = try buildClasses(arena, &pool, &resolver, real_name, shared.classes);
+    const classes = try buildClasses(arena, io, &pool, &resolver, real_name, shared.classes, options, templates);
     const native_structures = shared.native_structures;
     const globals = shared.globals;
     const declarations = try declaration.buildList(arena, Declaration, .{
@@ -43,13 +45,16 @@ pub fn build(
 
 fn projectBuiltins(
     arena: Allocator,
+    io: Io,
     pool: *TypePool,
     resolver: *TypeResolver,
     shared: []const lowered.Builtin,
+    options: Options,
+    templates: *const template_mod.Set,
 ) ![]const Builtin {
     const builtins = try arena.alloc(Builtin, shared.len);
     for (shared, 0..) |builtin, index| {
-        builtins[index] = try projectBuiltin(arena, pool, resolver, builtin);
+        builtins[index] = try projectBuiltin(arena, io, pool, resolver, builtin, options, templates);
     }
     return builtins;
 }
@@ -90,6 +95,7 @@ fn projectUtilityFunctions(
             .name = function.name,
             .description = function.description,
             .category = function.category,
+            .category_file = try names.snake(arena, function.category),
             .is_vararg = function.is_vararg,
             .hash = function.hash,
             .hash_compatibility = function.hash_compatibility,
@@ -118,9 +124,12 @@ fn projectUtilityUse(
 
 fn projectBuiltin(
     arena: Allocator,
+    io: Io,
     pool: *TypePool,
     resolver: *TypeResolver,
     shared: lowered.Builtin,
+    options: Options,
+    templates: *const template_mod.Set,
 ) !Builtin {
     const top_level = isHandwritten(shared.name);
     const layout: ?[]const Member = if (shared.is_opaque)
@@ -149,7 +158,7 @@ fn projectBuiltin(
             .hash_compatibility = decl.hash_compatibility,
             .arguments = try projectArguments(arena, pool, resolver, decl.arguments),
             .returns = try projectBuiltinUse(pool, resolver, .utility_file, decl.returns),
-            .has_options = !decl.is_vararg and option_fields.hasBuiltinOptions(decl.arguments),
+            .has_options = !decl.is_vararg and lowered.argumentsHaveDefault(decl.arguments),
         };
         accountImports(&imports, pool, methods[index].returns);
         for (methods[index].arguments) |argument| accountImports(&imports, pool, argument.type_use);
@@ -184,8 +193,9 @@ fn projectBuiltin(
         };
     }
 
-    return .{
+    var planned_builtin: Builtin = .{
         .name = shared.name,
+        .file_name = try names.snake(arena, shared.name),
         .declared = shared.declared,
         .docs = shared.docs,
         .has_destructor = shared.has_destructor,
@@ -202,6 +212,11 @@ fn projectBuiltin(
         .enums = shared.enums,
         .imports = imports,
     };
+    const custom_relative = try std.fmt.allocPrint(arena, "builtins/{s}.zig", .{planned_builtin.file_name});
+    const sections = (try custom_code.read(arena, io, custom_relative, options.custom_cache)) orelse custom_code.Sections{};
+    const active_templates = try templates.*.filtered(arena, .builtin, planned_builtin.name, &.{});
+    try accountBuiltinFlags(arena, &planned_builtin.imports, &planned_builtin, sections, &active_templates);
+    return planned_builtin;
 }
 
 pub fn projectBuiltinMembers(
@@ -274,10 +289,9 @@ const declaration = @import("../../model/decl.zig");
 const defaults = @import("../../model/defaults.zig");
 const docs = @import("../../emit/docs.zig");
 const lowered = @import("../../model/lowered.zig");
-const lowered_verify = @import("../../model/lowered_verify.zig");
+const lowered_verify = @import("../../model/verify/lowered.zig");
 const names = @import("../../model/names.zig");
-const option_fields = @import("../../model/options.zig");
-const plan_verify = @import("../../model/plan_verify.zig");
+const plan_verify = @import("../../model/verify/plan.zig");
 const semantic_types = @import("../../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../../model/types/pool.zig");
@@ -286,6 +300,8 @@ const class_path = @import("../../model/class_path.zig");
 const type_resolver = @import("../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const Options = @import("../Options.zig");
+const custom_code = @import("../custom.zig");
+const template_mod = @import("../templates.zig");
 const type_mapping = @import("../type_mapping.zig");
 
 const plan_mod = @import("../plan.zig");
@@ -330,13 +346,13 @@ const ClassOptions = plan_mod.ClassOptions;
 const OptionField = plan_mod.OptionField;
 
 const shared_build = @import("imports.zig");
+const accountBuiltinFlags = shared_build.accountBuiltinFlags;
 const ClassImportBuilder = shared_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const accountResolvedImports = shared_build.accountResolvedImports;
 const containsName = shared_build.containsName;
 const isHandwritten = shared_build.isHandwritten;
-const writeSingletonClassPath = shared_build.writeSingletonClassPath;
 
 const plan_class = @import("build/class.zig");
 const buildClasses = plan_class.buildClasses;

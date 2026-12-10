@@ -1,9 +1,4 @@
-pub const SlotKind = enum {
-    int64,
-    uint64,
-    float64,
-    bool8,
-};
+pub const SlotKind = primitive.SlotKind;
 
 pub const Scalar = struct {
     slot: SlotKind,
@@ -20,11 +15,20 @@ pub fn scalar(raw: []const u8, meta: ?[]const u8, real_name: []const u8) ?Scalar
     if (spelling.pointer_depth != 0) return null;
     return switch (spelling.base) {
         .int => .{
-            .slot = if (type_ref.IntMeta.fromString(meta) == .uint64) .uint64 else .int64,
+            .slot = if (type_ref.IntMeta.fromString(meta) == .uint64)
+                primitive.ptrcallSlot("uint64_t").?
+            else
+                primitive.ptrcallSlot("int").?,
             .public_type = intPublicTypeName(meta),
         },
-        .boolean => .{ .slot = .bool8, .public_type = "bool" },
-        .float => .{ .slot = .float64, .public_type = floatPublicTypeName(meta, real_name) },
+        .boolean => .{
+            .slot = primitive.ptrcallSlot("bool").?,
+            .public_type = primitive.ptrcallPublicType("bool").?,
+        },
+        .float => .{
+            .slot = primitive.ptrcallSlot("float").?,
+            .public_type = floatPublicTypeName(meta, real_name),
+        },
         else => null,
     };
 }
@@ -62,23 +66,15 @@ pub fn isFloatSpelling(zig: []const u8) bool {
 }
 
 pub fn intPublicTypeName(meta: ?[]const u8) []const u8 {
-    return switch (type_ref.IntMeta.fromString(meta)) {
-        .default, .int64 => "i64",
-        .int8 => "i8",
-        .uint8 => "u8",
-        .int16 => "i16",
-        .uint16 => "u16",
-        .int32 => "i32",
-        .uint32 => "u32",
-        .uint64 => "u64",
-        .char32 => "u32",
-    };
+    const value = type_ref.IntMeta.fromString(meta);
+    if (value == .default) return primitive.ptrcallPublicType("int").?;
+    return primitive.ptrcallPublicTypeForMeta(@tagName(value)).?;
 }
 
 pub fn floatPublicTypeName(meta: ?[]const u8, real_name: []const u8) []const u8 {
     return switch (type_ref.FloatMeta.fromString(meta)) {
         .real => real_name,
-        .double => "f64",
+        .double => primitive.ptrcallPublicTypeForMeta("double").?,
     };
 }
 
@@ -125,10 +121,6 @@ pub fn returnConversion(value: Scalar) ?Conversion {
             .{ .prefix = "@floatCast(", .suffix = ")" },
         .bool8 => .{ .prefix = "(", .suffix = " != 0)" },
     };
-}
-
-pub fn bitfieldSlotTypeName(_: u8) []const u8 {
-    return "i64";
 }
 
 test "scalar classification and public scalar types" {
@@ -234,5 +226,6 @@ test "slot conversions" {
 
 const std = @import("std");
 
+const primitive = @import("primitive.zig");
 const type_ref = @import("types/ref.zig");
 const type_rules = @import("types/rules.zig");

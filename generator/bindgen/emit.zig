@@ -10,9 +10,9 @@ pub fn run(
     const templates = try template_mod.load(arena, io, options.custom_root);
     try templates.validate(api.schema);
 
-    const planned = try plan_build.build(arena, api.*, options);
+    const planned = try plan_build.build(arena, io, api.*, options, &templates);
     benchmark.mark("plan verify");
-    try bindgen_plan_verify.verify(&planned, api);
+    try bindgen_plan_verify.verify(&planned, api, io, options, &templates);
 
     try validate.validate(arena, io, &planned, &templates, options);
 

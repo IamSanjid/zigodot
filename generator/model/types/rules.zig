@@ -56,13 +56,6 @@ pub fn parseEnumRef(base: Base) ?EnumRef {
     };
 }
 
-pub fn isVoidName(raw: []const u8) bool {
-    return switch (classifyBase(raw)) {
-        .void => true,
-        else => false,
-    };
-}
-
 pub fn isVariantName(raw: []const u8) bool {
     return switch (classifyBase(raw)) {
         .variant => true,
@@ -106,27 +99,7 @@ pub fn builtinAlignment(config: BuildConfiguration, name: []const u8) usize {
 }
 
 pub fn primitivePointerType(name: []const u8) ?[]const u8 {
-    const primitives = [_]struct { name: []const u8, zig: []const u8 }{
-        .{ .name = "bool", .zig = "bool" },
-        .{ .name = "char", .zig = "u8" },
-        .{ .name = "double", .zig = "f64" },
-        .{ .name = "float", .zig = "f32" },
-        .{ .name = "int", .zig = "i64" },
-        .{ .name = "int8_t", .zig = "i8" },
-        .{ .name = "int16_t", .zig = "i16" },
-        .{ .name = "int32_t", .zig = "i32" },
-        .{ .name = "int64_t", .zig = "i64" },
-        .{ .name = "uint8_t", .zig = "u8" },
-        .{ .name = "uint16_t", .zig = "u16" },
-        .{ .name = "uint32_t", .zig = "u32" },
-        .{ .name = "uint64_t", .zig = "u64" },
-        .{ .name = "uintptr_t", .zig = "usize" },
-        .{ .name = "void", .zig = "anyopaque" },
-    };
-    for (primitives) |entry| {
-        if (std.mem.eql(u8, name, entry.name)) return entry.zig;
-    }
-    return null;
+    return primitive.ptrcallPublicType(name);
 }
 
 pub fn primitivePointerName(spelling: Spelling) ?[]const u8 {
@@ -337,11 +310,6 @@ test "primitive name predicates" {
 }
 
 test "classified name predicates" {
-    try std.testing.expect(isVoidName("void"));
-    try std.testing.expect(isVoidName("Nil"));
-    try std.testing.expect(!isVoidName("Variant"));
-    try std.testing.expect(!isVoidName("Node"));
-
     try std.testing.expect(isVariantName("Variant"));
     try std.testing.expect(!isVariantName("Nil"));
     try std.testing.expect(!isVariantName("typeddictionary::String;Variant"));
@@ -428,4 +396,5 @@ test "primitivePointerName keeps the C primitive spelling" {
 const std = @import("std");
 
 const c_type = @import("../c_type.zig");
+const primitive = @import("../primitive.zig");
 const BuildConfiguration = @import("../build_configuration.zig").BuildConfiguration;

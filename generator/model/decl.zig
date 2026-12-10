@@ -8,6 +8,26 @@ pub const Kind = enum {
     utility_function,
 };
 
+pub fn DeclarationUnion(
+    comptime Builtin: type,
+    comptime Class: type,
+    comptime GlobalConstant: type,
+    comptime GlobalEnum: type,
+    comptime NativeStructure: type,
+    comptime Singleton: type,
+    comptime UtilityFunction: type,
+) type {
+    return union(Kind) {
+        builtin: *const Builtin,
+        class: *const Class,
+        global_constant: *const GlobalConstant,
+        global_enum: *const GlobalEnum,
+        native_structure: *const NativeStructure,
+        singleton: *const Singleton,
+        utility_function: *const UtilityFunction,
+    };
+}
+
 pub fn buildList(arena: Allocator, comptime Declaration: type, sources: anytype) ![]const Declaration {
     assertDeclarationUnion(Declaration);
 
@@ -207,4 +227,4 @@ test "declaration lists cover planned arrays in emission order" {
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-const plan_verify = @import("plan_verify.zig");
+const plan_verify = @import("verify/plan.zig");

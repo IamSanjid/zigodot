@@ -20,12 +20,14 @@ pub const Type = union(enum) {
 };
 
 pub fn classify(meta: []const u8) Type {
-    if (std.mem.eql(u8, meta, "float")) return .f32;
-    if (std.mem.eql(u8, meta, "double")) return .f64;
-    if (std.mem.eql(u8, meta, "int32")) return .i32;
-    if (std.mem.eql(u8, meta, "int64")) return .i64;
-    if (std.mem.eql(u8, meta, "bool")) return .boolean;
-    return .{ .builtin = meta };
+    const storage = primitive.memberStorage(meta) orelse return .{ .builtin = meta };
+    return switch (storage) {
+        .f32 => .f32,
+        .f64 => .f64,
+        .i32 => .i32,
+        .i64 => .i64,
+        .boolean => .boolean,
+    };
 }
 
 test "classify covers every bundled builtin_class_member_offsets meta spelling" {
@@ -47,8 +49,8 @@ test "classify covers every bundled builtin_class_member_offsets meta spelling" 
     for (cases) |entry| {
         const member = classify(entry.meta);
         if (entry.primitive) |expected| {
-            const primitive = member.primitiveZig() orelse return error.ExpectedPrimitiveMember;
-            try std.testing.expectEqualStrings(expected, primitive);
+            const zig = member.primitiveZig() orelse return error.ExpectedPrimitiveMember;
+            try std.testing.expectEqualStrings(expected, zig);
             continue;
         }
         try std.testing.expect(member.primitiveZig() == null);
@@ -76,3 +78,5 @@ test "unrecognized meta is a builtin name, never a primitive" {
 }
 
 const std = @import("std");
+
+const primitive = @import("primitive.zig");

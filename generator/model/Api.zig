@@ -98,9 +98,8 @@ test "init assembles schema, config, catalog, and resolver" {
     try std.testing.expectEqualStrings("String", api.catalog[0].name);
     try std.testing.expectEqualStrings("StringName", api.catalog[1].name);
     try std.testing.expectEqualStrings("f32", api.resolver.real_type);
-    try std.testing.expectEqual(@as(usize, 2), api.resolver.builtin_names.len);
-    try std.testing.expectEqualStrings("String", api.resolver.builtin_names[0]);
-    try std.testing.expectEqualStrings("StringName", api.resolver.builtin_names[1]);
+    try std.testing.expect(api.resolver.isBuiltin("String"));
+    try std.testing.expect(api.resolver.isBuiltin("StringName"));
     try std.testing.expect(!api.header_report.version_outside_tested);
     try std.testing.expectEqualStrings("single", api.schema.header.?.precision);
 }
@@ -124,7 +123,7 @@ test "init accepts an untested newer minor and records the header report" {
 
     try std.testing.expect(api.header_report.version_outside_tested);
     try std.testing.expectEqual(@as(usize, 0), api.catalog.len);
-    try std.testing.expectEqual(@as(usize, 0), api.resolver.builtin_names.len);
+    try std.testing.expect(!api.resolver.isBuiltin("String"));
 }
 
 const std = @import("std");

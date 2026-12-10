@@ -1,13 +1,6 @@
-const VerifyFailure = error{
-    PlanInvariant,
-
-    AncestorIndexOutOfBounds,
-};
-
-pub fn fail(comptime fmt: []const u8, args: anytype) VerifyFailure {
-    shared_verify.report(fmt, args);
-    return error.PlanInvariant;
-}
+pub const fail = shared_verify.fail;
+pub const importsEqual = shared_verify.importsEqual;
+pub const optionalStringsEqual = shared_verify.optionalStringsEqual;
 
 pub fn verifyArgumentDefault(builtin_name: []const u8, method_name: []const u8, argument: Argument) !void {
     const default = argument.default orelse return;
@@ -26,16 +19,6 @@ pub fn verifyArgumentDefault(builtin_name: []const u8, method_name: []const u8, 
     }
 }
 
-pub fn importsEqual(a: Imports, b: Imports) bool {
-    return a.classes == b.classes and a.enums == b.enums and a.native == b.native;
-}
-
-pub fn optionalStringsEqual(a: ?[]const u8, b: ?[]const u8) bool {
-    const left = a orelse return b == null;
-    const right = b orelse return false;
-    return std.mem.eql(u8, left, right);
-}
-
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -48,8 +31,7 @@ const declaration = @import("../../../model/decl.zig");
 const defaults = @import("../../../model/defaults.zig");
 const docs = @import("../../../emit/docs.zig");
 const lowered = @import("../../../model/lowered.zig");
-const option_fields = @import("../../../model/options.zig");
-const shared_verify = @import("../../../model/plan_verify.zig");
+const shared_verify = @import("../../../model/verify/plan.zig");
 const type_resolver = @import("../../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const TypePool = @import("../../../model/types/pool.zig").TypePool;

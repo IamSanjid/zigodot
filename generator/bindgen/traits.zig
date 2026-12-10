@@ -1,11 +1,3 @@
-pub const Entry = struct {
-    name: []const u8,
-    has_destructor: bool,
-    size: usize,
-
-    declared: bool,
-};
-
 pub const Kind = enum {
     plain,
     managed,
@@ -23,7 +15,7 @@ fn classify(name: []const u8, has_destructor: bool, size: usize, inline_capacity
 pub fn generate(
     arena: Allocator,
     io: Io,
-    entries: []const Entry,
+    entries: []const plan.Builtin,
     builtins_dir: []const u8,
 ) !void {
     const inline_capacity = (variantSize(entries) orelse unreachable) - 8;
@@ -81,7 +73,7 @@ pub fn generate(
     );
 }
 
-fn variantSize(entries: []const Entry) ?usize {
+fn variantSize(entries: []const plan.Builtin) ?usize {
     for (entries) |entry| {
         if (std.mem.eql(u8, entry.name, "Variant")) return entry.size;
     }
@@ -99,5 +91,6 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
+const plan = @import("plan.zig");
 const stream_mod = @import("../emit/stream.zig");
 const type_rules = @import("../model/types/rules.zig");
