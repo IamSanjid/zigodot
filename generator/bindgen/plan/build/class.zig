@@ -107,7 +107,6 @@ fn buildClass(
         .ancestors = shared.ancestors,
         .template_ancestry = shared.template_ancestry,
         .api_method_names = try buildApiMethodNames(arena, info),
-        .reserved_method_names = try buildReservedMethodNames(arena, resolver, info, cache),
         .constants = try projectClassConstants(arena, shared_classes, class_index),
         .enums = enums,
         .properties = try projectClassProperties(arena, pool, resolver, real_name, shared_classes, class_index),
@@ -139,38 +138,6 @@ fn buildApiMethodNames(arena: Allocator, info: *const type_resolver.Info) ![]con
     return names_list;
 }
 
-fn buildReservedMethodNames(
-    arena: Allocator,
-    resolver: *TypeResolver,
-    info: *const type_resolver.Info,
-    cache: *ProjectionCache,
-) ![]const []const u8 {
-    var names_list: std.ArrayList([]const u8) = .empty;
-    var seen: std.StringHashMapUnmanaged(void) = .empty;
-    var current: ?*const type_resolver.Info = info;
-    while (current) |class_info| {
-        for (class_info.class.methods) |method| {
-            // Virtual spellings are class-context dependent (collision
-            // suffixes), so only the plain conversion is memoized.
-            const name = if (method.is_virtual)
-                info.virtualName(method.name)
-            else
-                try cachedCamel(arena, cache, method.name);
-            const entry = try seen.getOrPut(arena, name);
-            if (entry.found_existing) continue;
-            try names_list.append(arena, name);
-        }
-        current = resolver.baseInfo(class_info);
-    }
-    return names_list.toOwnedSlice(arena);
-}
-
-fn cachedCamel(arena: Allocator, cache: *ProjectionCache, raw: []const u8) ![]const u8 {
-    const entry = try cache.camel_names.getOrPut(arena, raw);
-    if (!entry.found_existing) entry.value_ptr.* = try names.camel(arena, raw);
-    return entry.value_ptr.*;
-}
-
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -179,7 +146,6 @@ const model = @import("../../../model/Api.zig");
 const Api = model.Api;
 const lowered = @import("../../../model/lowered.zig");
 const plan_build = @import("../../../model/plan_build.zig");
-const names = @import("../../../model/names.zig");
 const type_pool = @import("../../../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
 const class_path = @import("../../../model/class_path.zig");

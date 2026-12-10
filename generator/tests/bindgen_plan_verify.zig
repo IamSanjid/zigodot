@@ -246,12 +246,6 @@ test "verify rejects drifted class shell facts and imports" {
     broken_api_methods.classes = drifted_api_methods;
     try std.testing.expectError(error.PlanInvariant, verify(&broken_api_methods, &fixture.api, fixture.io, fixture.options, &fixture.templates));
 
-    const drifted_reserved = try arena.dupe(Class, classes);
-    drifted_reserved[index].reserved_method_names = &.{};
-    var broken_reserved = fixture.planned;
-    broken_reserved.classes = drifted_reserved;
-    try std.testing.expectError(error.PlanInvariant, verify(&broken_reserved, &fixture.api, fixture.io, fixture.options, &fixture.templates));
-
     const drifted_imports = try arena.dupe(Class, classes);
     drifted_imports[index].imports.entries = &.{.{ .name = "Ghost", .zig_name = "Ghost", .path = "ghost.zig" }};
     var broken_imports = fixture.planned;

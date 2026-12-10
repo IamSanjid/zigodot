@@ -679,8 +679,8 @@ test "build plans class shells, own wrappers and inherited forwarders" {
     try std.testing.expectEqualStrings("classes/core/object.zig", node.ancestor_custom_paths[0]);
     try std.testing.expectEqual(@as(usize, 6), node.api_method_names.len);
     try std.testing.expectEqualStrings("set_mode", node.api_method_names[0]);
-    try std.testing.expectEqual(@as(usize, 8), node.reserved_method_names.len);
-    try std.testing.expect(containsName(node.reserved_method_names, "_process"));
+    try std.testing.expectEqual(@as(usize, 1), node.virtual_exposures.len);
+    try std.testing.expectEqualStrings("_init", node.virtual_exposures[0].zig_name);
 
     try std.testing.expectEqual(@as(usize, 3), node.imports.entries.len);
     try std.testing.expectEqualStrings("Object", node.imports.entries[0].name);
@@ -908,7 +908,6 @@ const ClassImportBuilder = shared_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
 const classifyResultInit = plan_mod.classifyResultInit;
-const containsName = shared_build.containsName;
 
 const plan_mod = @import("../bindgen/plan.zig");
 const Plan = plan_mod.Plan;

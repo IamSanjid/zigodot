@@ -7,9 +7,6 @@ pub const ProjectionCache = struct {
     signal_arguments: std.AutoHashMapUnmanaged(usize, []const ClassSignalArgument) = .empty,
     class_returns: std.AutoHashMapUnmanaged(usize, *const ClassReturn) = .empty,
     virtual_returns: std.AutoHashMapUnmanaged(usize, *const TypeUse) = .empty,
-    /// Engine method name -> camelCase spelling. The same ancestor methods are
-    /// projected for every derived class, so convert each raw name once.
-    camel_names: std.StringHashMapUnmanaged([]const u8) = .empty,
 };
 
 pub const ClassArgumentDefaultFn = *const fn (

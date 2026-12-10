@@ -4,10 +4,11 @@ pub fn validate(
     planned: *const plan.Plan,
     templates: *const template_mod.Set,
     options: Options,
+    resolver: *const TypeResolver,
 ) !void {
     try validateBuiltinTraits(planned);
     for (planned.builtins) |*builtin| try validateBuiltin(arena, io, builtin, templates, options);
-    for (planned.classes) |*class| try validateClass(arena, io, class, templates, options);
+    for (planned.classes) |*class| try validateClass(arena, io, class, templates, options, resolver);
 }
 
 fn validateBuiltinTraits(planned: *const plan.Plan) !void {
@@ -73,6 +74,7 @@ fn validateClass(
     class: *const plan.Class,
     templates: *const template_mod.Set,
     options: Options,
+    resolver: *const TypeResolver,
 ) !void {
     const sections = (try custom_code.read(arena, io, options.custom_root, class.custom_path, options.custom_cache)) orelse custom_code.Sections{};
 
@@ -88,10 +90,12 @@ fn validateClass(
         return error.UnknownCustomReplace;
     }
 
+    var emitted = try emittedClassNames(arena, resolver, class);
+    const planned_count = emitted.items.len;
+
     const active = try templates.*.filtered(arena, .class, class.name, class.template_ancestry);
-    var template_names: std.ArrayList([]const u8) = .empty;
     for (active.list(.class)) |template| {
-        if (classMethodCollides(class, template.method)) {
+        if (imports_mod.contains(emitted.items[0..planned_count], template.method)) {
             diagnostics.reportWith(
                 .duplicate_template_method,
                 .{ .input = .extension_api_json, .declaration = .{ .kind = .class, .name = class.name }, .spelling = template.method },
@@ -101,13 +105,11 @@ fn validateClass(
             );
             return error.DuplicateTemplateMethod;
         }
-        try template_names.append(arena, template.method);
+        try emitted.append(arena, template.method);
     }
 
     for (sections.methods) |section| {
-        if (classMethodCollides(class, section.name) or
-            imports_mod.contains(template_names.items, section.name))
-        {
+        if (imports_mod.contains(emitted.items, section.name)) {
             diagnostics.reportWith(
                 .duplicate_custom_method,
                 .{ .input = .extension_api_json, .declaration = .{ .kind = .class, .name = class.name }, .spelling = section.name },
@@ -120,8 +122,27 @@ fn validateClass(
     }
 }
 
-fn classMethodCollides(class: *const plan.Class, name: []const u8) bool {
-    return imports_mod.contains(class.reserved_method_names, name);
+fn emittedClassNames(
+    arena: Allocator,
+    resolver: *const TypeResolver,
+    class: *const plan.Class,
+) !std.ArrayList([]const u8) {
+    var emitted: std.ArrayList([]const u8) = .empty;
+    const info = resolver.classInfo(class.name) orelse unreachable;
+    var current: ?*const type_resolver.Info = info;
+    while (current) |class_info| {
+        for (class_info.class.methods) |method| {
+            try emitted.append(
+                arena,
+                if (method.is_virtual)
+                    info.virtualName(method.name)
+                else
+                    try names.camel(arena, method.name),
+            );
+        }
+        current = resolver.baseInfo(class_info);
+    }
+    return emitted;
 }
 
 fn classReplacementUsed(class: *const plan.Class, name: []const u8) bool {
@@ -146,6 +167,8 @@ const diagnostics = @import("../diagnostics.zig");
 const imports_mod = @import("../emit/imports.zig");
 const class_path = @import("../model/class_path.zig");
 const names = @import("../model/names.zig");
+const type_resolver = @import("../model/types/resolver.zig");
+const TypeResolver = type_resolver.TypeResolver;
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");
 const plan = @import("plan.zig");

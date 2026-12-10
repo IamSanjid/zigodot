@@ -41,12 +41,6 @@ pub fn verifyClass(
             .{class.name},
         );
     }
-    if (class.reserved_method_names.len != 0) {
-        return fail(
-            "class {s}: planned reserved method names are present, codegen plans carry none",
-            .{class.name},
-        );
-    }
     try verifyClassMetadata(class, info);
 
     var expected_ancestors: usize = 0;

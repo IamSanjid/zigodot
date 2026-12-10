@@ -35,7 +35,15 @@ pub fn render(
     var categories: Categories = .{};
     for (planned.declarations) |entry| {
         switch (entry) {
-            .builtin => |builtin| try Backend.renderBuiltin(arena, io, options, builtin, planned, templates, dirs.builtins),
+            .builtin => |builtin| try Backend.renderBuiltin(
+                arena,
+                io,
+                options,
+                builtin,
+                planned,
+                templates,
+                dirs.builtins,
+            ),
             .class => |planned_class| try Backend.renderClass(
                 arena,
                 io,
@@ -46,10 +54,46 @@ pub fn render(
                 templates,
                 dirs.classes,
             ),
-            .global_constant, .global_enum => try dispatchCategory(Backend, Options, &categories, .globals, arena, io, planned, options),
-            .native_structure => try dispatchCategory(Backend, Options, &categories, .native, arena, io, planned, options),
-            .singleton => try dispatchCategory(Backend, Options, &categories, .singletons, arena, io, planned, options),
-            .utility_function => try dispatchCategory(Backend, Options, &categories, .utility, arena, io, planned, options),
+            .global_constant, .global_enum => try dispatchCategory(
+                Backend,
+                Options,
+                &categories,
+                .globals,
+                arena,
+                io,
+                planned,
+                options,
+            ),
+            .native_structure => try dispatchCategory(
+                Backend,
+                Options,
+                &categories,
+                .native,
+                arena,
+                io,
+                planned,
+                options,
+            ),
+            .singleton => try dispatchCategory(
+                Backend,
+                Options,
+                &categories,
+                .singletons,
+                arena,
+                io,
+                planned,
+                options,
+            ),
+            .utility_function => try dispatchCategory(
+                Backend,
+                Options,
+                &categories,
+                .utility,
+                arena,
+                io,
+                planned,
+                options,
+            ),
         }
 
         try faults.afterRenderUnit();

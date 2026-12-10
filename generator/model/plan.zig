@@ -595,8 +595,6 @@ pub const Class = struct {
 
     api_method_names: []const []const u8 = &.{},
 
-    reserved_method_names: []const []const u8 = &.{},
-
     constants: []const ClassConstant,
 
     enums: []const ClassEnum,

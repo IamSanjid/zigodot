@@ -245,46 +245,6 @@ fn verifyClassShellFacts(
             .{ class.name, name, decl.name },
         );
     }
-
-    var expected_names: std.ArrayList([]const u8) = .empty;
-    var expected_seen: std.StringHashMapUnmanaged(void) = .empty;
-    var name_cache: name_cache_mod.NameCache = .init(resolver.arena);
-    var current: ?*const type_resolver.Info = info;
-    while (current) |class_info| {
-        for (class_info.class.methods) |method| {
-            const expected_name = if (method.is_virtual)
-                info.virtualName(method.name)
-            else
-                try name_cache.to(.camel, method.name);
-            const entry = try expected_seen.getOrPut(resolver.arena, expected_name);
-            if (entry.found_existing) continue;
-            try expected_names.append(resolver.arena, expected_name);
-        }
-        current = resolver.baseInfo(class_info);
-    }
-    if (class.reserved_method_names.len != expected_names.items.len) {
-        return fail(
-            "class {s}: {d} reserved method names, resolved ancestry has {d}",
-            .{ class.name, class.reserved_method_names.len, expected_names.items.len },
-        );
-    }
-    for (class.reserved_method_names, expected_names.items) |planned_name, expected_name| {
-        if (std.mem.eql(u8, planned_name, expected_name)) continue;
-        return fail(
-            "class {s}: reserved method name `{s}`, resolver declares `{s}`",
-            .{ class.name, planned_name, expected_name },
-        );
-    }
-    var reserved: std.StringHashMapUnmanaged(void) = .empty;
-    for (class.reserved_method_names) |name| try reserved.put(resolver.arena, name, {});
-    for (class.virtuals) |virtual| {
-        if (reserved.contains(virtual.zig_name)) continue;
-        return fail("class {s}: virtual `{s}` missing from the reserved names", .{ class.name, virtual.zig_name });
-    }
-    for (class.methods) |method| {
-        if (reserved.contains(method.zig_name)) continue;
-        return fail("class {s}: wrapper `{s}` missing from the reserved names", .{ class.name, method.zig_name });
-    }
 }
 
 fn verifyClassImports(
@@ -396,8 +356,6 @@ const template_mod = @import("../../templates.zig");
 const ClassImportBuilder = shared_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const containsName = shared_build.containsName;
-
-const name_cache_mod = @import("../../../emit/name_cache.zig");
 
 const shared_exposure = @import("../../../model/verify/exposure.zig");
 const verifyClassConstantExposures = shared_exposure.verifyClassConstantExposures;

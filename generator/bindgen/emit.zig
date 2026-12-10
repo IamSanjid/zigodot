@@ -14,7 +14,7 @@ pub fn run(
     benchmark.mark("plan verify");
     try bindgen_plan_verify.verify(&planned, api, io, options, &templates);
 
-    try validate.validate(arena, io, &planned, &templates, options);
+    try validate.validate(arena, io, &planned, &templates, options, &api.resolver);
 
     const planned_interface = try buildInterfacePlan(arena, io, interface_json, options);
 

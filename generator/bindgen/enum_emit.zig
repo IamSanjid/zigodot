@@ -5,7 +5,7 @@ pub const Description = union(enum) {
     text: []const u8,
 };
 
-pub const Value = struct {
+pub const EnumValue = struct {
     name: []const u8,
     value: i64,
     description: ?Description = null,
@@ -15,16 +15,16 @@ pub const View = struct {
     format: Format,
 
     name: []const u8,
-    zig_name: []const u8,
+    zig_name: ?[]const u8 = null,
     is_bitfield: bool,
-    values: []const Value,
+    values: []const EnumValue,
 
     header_description: ?[]const []const u8 = null,
     deprecated: ?common.Deprecated = null,
 };
 
 pub fn fromInterface(arena: Allocator, planned: interface_plan.Enum) !View {
-    const values = try arena.alloc(Value, planned.values.len);
+    const values = try arena.alloc(EnumValue, planned.values.len);
     for (planned.values, 0..) |value, index| {
         values[index] = .{
             .name = value.name,
@@ -46,11 +46,10 @@ pub fn fromInterface(arena: Allocator, planned: interface_plan.Enum) !View {
 pub fn fromExtension(
     arena: Allocator,
     name: []const u8,
-    zig_name: []const u8,
     is_bitfield: bool,
     values: []const lowered.GlobalEnumValue,
 ) !View {
-    const planned = try arena.alloc(Value, values.len);
+    const planned = try arena.alloc(EnumValue, values.len);
     for (values, 0..) |value, index| {
         planned[index] = .{
             .name = value.name,
@@ -61,7 +60,6 @@ pub fn fromExtension(
     return .{
         .format = .extension,
         .name = name,
-        .zig_name = zig_name,
         .is_bitfield = is_bitfield,
         .values = planned,
     };
@@ -82,7 +80,7 @@ pub fn writeWithExtra(
         try common.writeDeprecated(writer, view.deprecated, 0, 3);
         try common.writeDesc(writer, view.header_description, 0, 3);
     }
-    const base: usize = if (view.format == .interface) 0 else indent;
+    const base: usize = indent;
     const prefix_len = enum_utils.commonPrefixLen(view.values);
     if (view.is_bitfield) {
         try writeBitfield(writer, arena, view, prefix_len, base, extra_code);
@@ -242,7 +240,7 @@ fn writeBitfield(
 
 fn writeTypeName(writer: *Io.Writer, view: View) !void {
     if (view.format == .interface) {
-        try writer.writeAll(view.zig_name);
+        try writer.writeAll(view.zig_name.?);
     } else {
         try names.writeTypeName(writer, view.name);
     }
@@ -290,7 +288,7 @@ fn bitLessThan(_: void, a: Bit, b: Bit) bool {
     return a.pos < b.pos;
 }
 
-fn isDuplicate(values: []const Value, index: usize) bool {
+fn isDuplicate(values: []const EnumValue, index: usize) bool {
     for (values[0..index]) |previous| {
         if (previous.value == values[index].value) return true;
     }
@@ -421,7 +419,7 @@ test "bitfield selects a backing integer wide enough for its values" {
 
     var aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer aw.deinit();
-    try write(&aw.writer, arena, try fromExtension(arena, "Flags", "Flags", true, &values), 0);
+    try write(&aw.writer, arena, try fromExtension(arena, "Flags", true, &values), 0);
     const output = aw.writer.buffered();
     try std.testing.expect(std.mem.indexOf(u8, output, "bitpack struct(u64)") != null);
     try std.testing.expect(std.mem.indexOf(u8, output, "_pad0: u34") != null);
@@ -446,7 +444,7 @@ test "extension code is inserted before the closing brace" {
 
     var aw: Io.Writer.Allocating = .init(std.testing.allocator);
     defer aw.deinit();
-    try writeWithExtra(&aw.writer, arena, try fromExtension(arena, "Flags", "Flags", true, &values), 0, extra);
+    try writeWithExtra(&aw.writer, arena, try fromExtension(arena, "Flags", true, &values), 0, extra);
     const output = aw.writer.buffered();
 
     try std.testing.expect(std.mem.endsWith(u8, output,

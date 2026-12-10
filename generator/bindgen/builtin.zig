@@ -201,7 +201,13 @@ fn writeStruct(
     for (builtin.enums) |class_enum| {
         try writer.writeAll("\n");
         const target = try enum_emit.zigTypeName(arena, class_enum.name);
-        try enum_emit.writeWithExtra(writer, arena, try enum_emit.fromExtension(arena, class_enum.name, class_enum.zig_name, class_enum.is_bitfield, class_enum.values), 4, sections.extensionCode(target));
+        try enum_emit.writeWithExtra(
+            writer,
+            arena,
+            try enum_emit.fromExtension(arena, class_enum.name, class_enum.is_bitfield, class_enum.values),
+            4,
+            sections.extensionCode(target),
+        );
     }
 }
 

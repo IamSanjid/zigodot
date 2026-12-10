@@ -118,6 +118,7 @@ test {
     _ = @import("tests/artifacts.zig");
     _ = @import("tests/bindgen_plan_build.zig");
     _ = @import("tests/bindgen_plan_verify.zig");
+    _ = @import("tests/bindgen_validate.zig");
     _ = @import("tests/codegen_plan_build.zig");
     _ = @import("tests/codegen_plan_verify.zig");
     _ = @import("tests/layers.zig");

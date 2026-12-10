@@ -108,13 +108,12 @@ pub fn verifyClassVirtual(
     try shared_verify.verifyScalarTypeUse(pool, virtual.returns.*);
 }
 
-const findDeclaredVirtual = shared_exposure.findDeclaredVirtual;
-
 const std = @import("std");
 
 const plan_model = @import("../../../model/plan.zig");
 const shared_verify = @import("../../../model/verify/plan.zig");
 const shared_exposure = @import("../../../model/verify/exposure.zig");
+const findDeclaredVirtual = shared_exposure.findDeclaredVirtual;
 const type_resolver = @import("../../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const TypePool = @import("../../../model/types/pool.zig").TypePool;
