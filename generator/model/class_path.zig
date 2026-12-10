@@ -100,10 +100,6 @@ pub fn builtinFile(arena: Allocator, dir: []const u8, stem: []const u8) ![]const
 
 /// Custom-section key of a builtin, `builtins/<stem>.zig`, independent of the
 /// backend's builtin output directory (`builtinFile`).
-pub fn writeCustomBuiltinPath(writer: *Io.Writer, stem: []const u8) !void {
-    try writeBuiltinFile(writer, "builtins", stem);
-}
-
 pub fn customBuiltinPath(arena: Allocator, stem: []const u8) ![]const u8 {
     return builtinFile(arena, "builtins", stem);
 }
@@ -197,11 +193,6 @@ test "builtin custom key stays distinct from the builtin output directory" {
         "builtins/generated/vector2.zig",
         try builtinFile(arena, "builtins/generated", "vector2"),
     );
-
-    var buffer: [64]u8 = undefined;
-    var writer: Io.Writer = .fixed(&buffer);
-    try writeCustomBuiltinPath(&writer, "vector2");
-    try std.testing.expectEqualStrings("builtins/vector2.zig", writer.buffered());
 
     var utility_buffer: [64]u8 = undefined;
     var utility_writer: Io.Writer = .fixed(&utility_buffer);

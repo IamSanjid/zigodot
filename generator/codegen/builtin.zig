@@ -29,7 +29,7 @@ fn emitBuiltin(
 ) !void {
     const active_templates = try templates.*.filtered(arena, .builtin, builtin.name, &.{});
     const custom_relative = try class_path.customBuiltinPath(arena, builtin.file_name);
-    const custom_sections = (try custom_code.read(arena, io, custom_relative, options.custom_cache)) orelse custom_code.Sections{};
+    const custom_sections = (try custom_code.read(arena, io, options.custom_root, custom_relative, options.custom_cache)) orelse custom_code.Sections{};
     const binding_builtin = try std.fmt.allocPrint(arena, "builtins.{s}", .{builtin.name});
     const path = try class_path.builtinFile(arena, generated_dir, builtin.file_name);
     const file = Io.Dir.cwd().createFile(io, path, .{}) catch |err| {

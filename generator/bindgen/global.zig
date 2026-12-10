@@ -95,7 +95,7 @@ fn appendNamespace(
 }
 
 fn writeEnum(writer: *Io.Writer, arena: Allocator, global_enum: plan.GlobalEnum, sections: custom_code.Sections) !void {
-    try enum_emit.writeWithExtra(writer, arena, global_enum, 0, sections.extensionCode(global_enum.zig_name));
+    try enum_emit.writeWithExtra(writer, arena, try enum_emit.fromExtension(arena, global_enum.name, global_enum.zig_name, global_enum.is_bitfield, global_enum.values), 0, sections.extensionCode(global_enum.zig_name));
 }
 
 test "planned global constants render without schema access" {

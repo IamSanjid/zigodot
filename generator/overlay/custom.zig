@@ -112,6 +112,17 @@ pub const Reader = struct {
     }
 };
 
+pub fn readWithCache(
+    arena: Allocator,
+    io: Io,
+    root: []const u8,
+    relative_path: []const u8,
+    cache: ?*Reader,
+) !?Sections {
+    if (cache) |reader| return reader.read(root, relative_path);
+    return read(arena, io, root, relative_path);
+}
+
 pub fn parse(arena: Allocator, raw: []const u8) !Sections {
     return fromSections(arena, try parseSections(arena, try scan(arena, raw)));
 }

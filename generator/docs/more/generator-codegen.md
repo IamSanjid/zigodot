@@ -350,6 +350,10 @@ generator/codegen/custom/
   templates/builtins/*.zig.tpl
 ```
 
+`--custom-root` relocates the whole tree (default `generator/codegen/custom`):
+custom section reads and the unsupported-overlay probe resolve under it, and
+templates load from its `templates/` subdirectory.
+
 Codegen custom files use the shared section grammar from
 `generator/overlay/custom.zig`:
 

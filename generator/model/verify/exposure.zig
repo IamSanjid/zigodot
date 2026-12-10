@@ -339,7 +339,7 @@ pub fn verifyExposures(
         } else if (comptime surface.need_info) {
             try verifyVirtualPayload(resolver, info.?, class, exposure, owner_member, ancestor_name, surface.need_virtual_owner_name);
         }
-        const expected_has_docs = shared_verify.hasText(owner_member.description);
+        const expected_has_docs = plan_model.hasText(owner_member.description);
         if (exposure.owner_has_docs != expected_has_docs) {
             return fail(
                 "class {s} {s} exposure {s}: owner_has_docs is {}, declaring entry says {}",

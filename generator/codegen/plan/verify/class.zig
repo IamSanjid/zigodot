@@ -293,7 +293,7 @@ fn verifyClassImports(
         try seen.append(resolver.arena, entry.name);
     }
 
-    const sections = (try custom_code.read(resolver.arena, io, class.custom_path, options.custom_cache)) orelse custom_code.Sections{};
+    const sections = (try custom_code.read(resolver.arena, io, options.custom_root, class.custom_path, options.custom_cache)) orelse custom_code.Sections{};
     const active_templates = try templates.*.filtered(
         resolver.arena,
         .class,

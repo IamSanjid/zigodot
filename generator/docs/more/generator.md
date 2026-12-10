@@ -45,6 +45,7 @@ generator/
     lowered.zig          # shared lowered declaration form (records)
     lowering.zig         # schema -> lowered form pipeline (lower, countNativeMembers)
     names.zig
+    primitive.zig        # canonical C primitive rows, builtin member types
     types/               # the Godot type model (see generator-types.md)
       coverage.zig
       pool.zig

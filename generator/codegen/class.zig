@@ -47,7 +47,7 @@ fn emitClass(
     templates: *const template_mod.Set,
 ) !void {
     const active_templates = try templates.*.filtered(arena, .class, planned.name, planned.template_ancestry);
-    const custom = (try custom_code.read(arena, io, planned.custom_path, options.custom_cache)) orelse custom_code.Sections{};
+    const custom = (try custom_code.read(arena, io, options.custom_root, planned.custom_path, options.custom_cache)) orelse custom_code.Sections{};
     const binding_class_path = planned.binding_path;
     const full_path = try std.fs.path.join(arena, &.{ options.output_dir, planned.path });
     const file = try createFile(io, full_path);

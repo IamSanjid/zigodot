@@ -60,7 +60,6 @@ test {
     _ = @import("bindgen/custom.zig");
     _ = @import("bindgen/enum_emit.zig");
     _ = @import("bindgen/class_templates.zig");
-    _ = @import("bindgen/enum.zig");
     _ = @import("bindgen/handle.zig");
     _ = @import("bindgen/alias.zig");
     _ = @import("bindgen/structure.zig");

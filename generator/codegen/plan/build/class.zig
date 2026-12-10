@@ -35,7 +35,7 @@ pub fn buildClasses(
             index,
             classes,
         );
-        const sections = (try custom_code.read(arena, io, classes[index].custom_path, options.custom_cache)) orelse custom_code.Sections{};
+        const sections = (try custom_code.read(arena, io, options.custom_root, classes[index].custom_path, options.custom_cache)) orelse custom_code.Sections{};
         const active_templates = try templates.*.filtered(arena, .class, classes[index].name, classes[index].template_ancestry);
         var builder: ClassImportBuilder = .{ .arena = arena, .pool = pool };
         try accountClassImports(&builder, classes, classes[index], .{

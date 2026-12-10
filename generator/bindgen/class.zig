@@ -449,7 +449,7 @@ fn writeClassEnum(
     class_enum: *const plan.ClassEnum,
     sections: custom_code.Sections,
 ) !void {
-    try enum_emit.writeWithExtra(writer, arena, class_enum, 4, sections.extensionCode(class_enum.zig_name));
+    try enum_emit.writeWithExtra(writer, arena, try enum_emit.fromExtension(arena, class_enum.name, class_enum.zig_name, class_enum.is_bitfield, class_enum.values), 4, sections.extensionCode(class_enum.zig_name));
 }
 
 fn writeOwnMethod(

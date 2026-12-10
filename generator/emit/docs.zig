@@ -57,11 +57,6 @@ pub fn markdownText(arena: Allocator, text: []const u8) ![]const u8 {
     return aw.writer.buffered();
 }
 
-pub fn hasText(description: ?[]const u8) bool {
-    const text = description orelse return false;
-    return std.mem.trim(u8, text, " \t\r\n").len != 0;
-}
-
 pub fn writeInheritedReference(
     writer: *Io.Writer,
     owner_has_docs: bool,

@@ -57,6 +57,12 @@ fn writeUsage() !void {
         \\                        the build (`zig env` prints `global_cache_dir`);
         \\                        without this flag it falls back to `.zig-cache`
         \\                        resolved against the current directory.
+        \\  --custom-root=<path>  Custom overlay tree root. Custom section
+        \\                        reads and templates (`<path>/templates`)
+        \\                        resolve under it in both backends; the
+        \\                        default differs per backend
+        \\                        (`generator/bindgen/custom` /
+        \\                        `generator/codegen/custom`).
         \\  --builtin-build-conf <float_32|float_64|double_32|double_64>
         \\  --member-initialization <none|undefined|zero>
         \\  --strip-deprecation <true|false>

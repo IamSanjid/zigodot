@@ -93,7 +93,7 @@ fn writeInterface(
 
     for (planned.enum_handle_aliases) |entry| switch (entry) {
         .@"enum" => |t| {
-            try enum_gen.emit(arena, writer, t, planned.custom.extensionCode(t.zig_name));
+            try enum_emit.writeWithExtra(writer, arena, try enum_emit.fromInterface(arena, t), 0, planned.custom.extensionCode(t.zig_name));
             try writer.writeAll("\n");
         },
         .handle => |t| {
@@ -159,7 +159,7 @@ const Options = @import("Options.zig");
 const alias_gen = @import("alias.zig");
 const custom_code = @import("custom.zig");
 const dispatch = @import("dispatch.zig");
-const enum_gen = @import("enum.zig");
+const enum_emit = @import("enum_emit.zig");
 const function_gen = @import("function.zig");
 const handle_gen = @import("handle.zig");
 const interface_gen = @import("interface.zig");

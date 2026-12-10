@@ -74,11 +74,6 @@ pub fn optionalStringsEqual(a: ?[]const u8, b: ?[]const u8) bool {
     return std.mem.eql(u8, left, right);
 }
 
-pub fn hasText(description: ?[]const u8) bool {
-    const text = description orelse return false;
-    return std.mem.trim(u8, text, " \t\r\n").len != 0;
-}
-
 pub fn beginBundle(bundle: *Diagnostics) void {
     diagnostics.beginBundle(bundle);
 }

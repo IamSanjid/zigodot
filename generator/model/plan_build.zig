@@ -481,7 +481,7 @@ pub fn buildConstantExposures(
             .ancestor_index = ref.ancestor_index,
             .owner_class_index = owner_class_index,
             .member_index = ref.member_index,
-            .owner_has_docs = hasDescription(owner_constant.description),
+            .owner_has_docs = plan_mod.hasText(owner_constant.description),
         };
     }
     return exposures;
@@ -502,7 +502,7 @@ pub fn buildPropertyExposures(
             .ancestor_index = ref.ancestor_index,
             .owner_class_index = owner_class_index,
             .member_index = ref.member_index,
-            .owner_has_docs = hasDescription(owner_property.description),
+            .owner_has_docs = plan_mod.hasText(owner_property.description),
         };
     }
     return exposures;
@@ -523,7 +523,7 @@ pub fn buildSignalExposures(
             .ancestor_index = ref.ancestor_index,
             .owner_class_index = owner_class_index,
             .member_index = ref.member_index,
-            .owner_has_docs = hasDescription(owner_signal.description),
+            .owner_has_docs = plan_mod.hasText(owner_signal.description),
         };
     }
     return exposures;
@@ -549,7 +549,7 @@ pub fn buildVirtualExposures(
             .member_index = ref.member_index,
             .zig_name = info.virtualName(owner_virtual.name),
             .declaring_zig_name = try hooks.inherited_virtual_name(resolver, class, ref, owner_virtual.name),
-            .owner_has_docs = hasDescription(owner_virtual.description),
+            .owner_has_docs = plan_mod.hasText(owner_virtual.description),
         };
     }
     return exposures;
@@ -584,7 +584,7 @@ pub fn buildMethodExposures(
                 info.virtualName(owner_method.name)
             else
                 owner_method.zig_name,
-            .owner_has_docs = hasDescription(owner_method.description),
+            .owner_has_docs = plan_mod.hasText(owner_method.description),
             .origin = .{ .inherited = .{
                 .ancestor_index = ref.ancestor_index,
                 .owner_zig = doc_owner,
@@ -608,11 +608,6 @@ fn classTypeUse(
 ) !TypeUse {
     const projected = try project.projectClassTypeUse(pool, resolver, .class_file, raw, position, semantic_id);
     return typeUseFromProjected(projected, abi.scalar(raw, meta, real_name));
-}
-
-fn hasDescription(description: ?[]const u8) bool {
-    const text = description orelse return false;
-    return std.mem.trim(u8, text, " \t\r\n").len != 0;
 }
 
 const std = @import("std");

@@ -87,7 +87,7 @@ pub fn verifyClassVirtualDeclaration(
             if (virtual.description != null) {
                 return fail("class {s} virtual {s}: inherited entry keeps the owner's description", .{ class_name, declared.name });
             }
-            if (virtual.owner_has_docs != docs.hasText(declared.description)) {
+            if (virtual.owner_has_docs != plan_model.hasText(declared.description)) {
                 return fail(
                     "class {s} virtual {s}: inherited docs flag disagrees with the declaration",
                     .{ class_name, declared.name },
@@ -109,8 +109,8 @@ pub fn verifyClassVirtualDeclaration(
 
 const std = @import("std");
 
-const docs = @import("../../../emit/docs.zig");
 const model = @import("../../../model/Api.zig");
+const plan_model = @import("../../../model/plan.zig");
 const shared_verify = @import("../../../model/verify/plan.zig");
 const shared_exposure = @import("../../../model/verify/exposure.zig");
 const type_resolver = @import("../../../model/types/resolver.zig");

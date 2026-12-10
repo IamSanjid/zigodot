@@ -25,7 +25,7 @@ pub fn writeCategory(
     category: plan.UtilityCategory,
 ) !void {
     const relative_path = try class_path.utilityFile(arena, category.file_name);
-    const custom = (try custom_code.read(arena, io, relative_path, options.custom_cache)) orelse custom_code.Sections{};
+    const custom = (try custom_code.read(arena, io, options.custom_root, relative_path, options.custom_cache)) orelse custom_code.Sections{};
     const full_path = try std.fs.path.join(arena, &.{ options.output_dir, relative_path });
     const file = Io.Dir.cwd().createFile(io, full_path, .{}) catch |err| {
         std.log.err("Failed to create codegen utility file `{s}`: {}", .{ full_path, err });

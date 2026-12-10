@@ -16,6 +16,7 @@ to the file that happens to call it first.
 | C vocabulary | `c_type.zig` | type-name shape (`const`, `*` depth), C primitive names, outer `[*c]` levels, native member declarations | Godot semantics, module roots |
 | Interface C declarations | `interface_types.zig` | wrapper-name mangling, declaration kind, lookup, interface pointer policy | output layout, backend namespaces |
 | Godot spelling rules | `types/rules.zig` | split a raw spelling into base + depth, classify container/enum/primitive, ptrcall primitive slots | resolution, Zig naming |
+| C primitive rows | `primitive.zig` | canonical C primitive rows with per-consumer projections (C member layout, ptrcall slot/public type, interface alias); builtin member storage classification | Godot resolution, naming |
 | Resolution | `types/resolver.zig` | raw spelling -> `ResolvedType` (semantic ref, Zig spelling, import facts); class index, builtin tables, renames, interface lookup, module roots (`TypeNames`) | planning, rendering, file layout |
 | Semantic identity | `types/ref.zig`, `types/semantic.zig` | the `TypeRef` union and its per-run interning | spelling, imports |
 | Presentation identity | `types/pool.zig` | intern resolved uses by (ref, spelling, imports) -> `TypeId` | semantics, file layout |

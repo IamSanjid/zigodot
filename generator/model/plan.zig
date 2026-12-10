@@ -87,6 +87,12 @@ pub const ClassEnum = struct {
 
 pub const ClassDocs = lowered.ClassDocs;
 
+/// True when optional description text is present and not only whitespace.
+pub fn hasText(description: ?[]const u8) bool {
+    const text = description orelse return false;
+    return std.mem.trim(u8, text, " \t\r\n").len != 0;
+}
+
 pub const Imports = struct {
     classes: bool = false,
     enums: bool = false,

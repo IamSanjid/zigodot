@@ -5,7 +5,7 @@ test "interface renderers read planned facts, never raw interface declarations" 
         @embedFile("../bindgen/handle.zig"),
         @embedFile("../bindgen/structure.zig"),
         @embedFile("../bindgen/interface.zig"),
-        @embedFile("../bindgen/enum.zig"),
+        @embedFile("../bindgen/enum_emit.zig"),
         @embedFile("../bindgen/common.zig"),
     };
     const forbidden = [_][]const u8{ "InterfaceJson", "input/", "interface_types" };
@@ -62,7 +62,7 @@ test "renderers cannot fail on content after output starts" {
         @embedFile("../bindgen/handle.zig"),
         @embedFile("../bindgen/structure.zig"),
         @embedFile("../bindgen/interface.zig"),
-        @embedFile("../bindgen/enum.zig"),
+        @embedFile("../bindgen/enum_emit.zig"),
         @embedFile("../bindgen/common.zig"),
     };
     const moved_errors = [_][]const u8{

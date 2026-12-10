@@ -244,7 +244,7 @@ fn verifyBuiltin(
         }
     }
     const custom_relative = try class_path.customBuiltinPath(arena, builtin.file_name);
-    const sections = (try custom_code.read(arena, io, custom_relative, options.custom_cache)) orelse custom_code.Sections{};
+    const sections = (try custom_code.read(arena, io, options.custom_root, custom_relative, options.custom_cache)) orelse custom_code.Sections{};
     const active_templates = try templates.*.filtered(arena, .builtin, builtin_name, &.{});
     try accountBuiltinFlags(arena, &expected_imports, &builtin, sections, &active_templates);
     if (!importsEqual(builtin.imports, expected_imports)) {

@@ -3,21 +3,23 @@ pub fn validate(
     io: Io,
     planned: *const plan.Plan,
     templates: *const template_mod.Set,
+    custom_root: []const u8,
     cache: ?*custom_code.Cache,
 ) !void {
     try validatePackedArrayBuiltins(planned.builtins);
-    for (planned.builtins) |*builtin| try validateBuiltin(arena, io, builtin, templates, cache);
-    for (planned.classes) |*class| try validateClass(arena, io, class, templates, cache);
-    try validateUtility(arena, io, planned, cache);
+    for (planned.builtins) |*builtin| try validateBuiltin(arena, io, builtin, templates, custom_root, cache);
+    for (planned.classes) |*class| try validateClass(arena, io, class, templates, custom_root, cache);
+    try validateUtility(arena, io, planned, custom_root, cache);
 }
 
 fn readCustomSections(
     arena: Allocator,
     io: Io,
+    custom_root: []const u8,
     relative_path: []const u8,
     cache: ?*custom_code.Cache,
 ) !custom_code.Sections {
-    const sections = (try custom_code.read(arena, io, relative_path, cache)) orelse return .{};
+    const sections = (try custom_code.read(arena, io, custom_root, relative_path, cache)) orelse return .{};
     if (sections.extensions.len != 0) return error.UnsupportedCustomPlacement;
     return sections;
 }
@@ -27,10 +29,11 @@ fn validateBuiltin(
     io: Io,
     builtin: *const plan.Builtin,
     templates: *const template_mod.Set,
+    custom_root: []const u8,
     cache: ?*custom_code.Cache,
 ) !void {
     const custom_relative = try class_path.customBuiltinPath(arena, builtin.file_name);
-    const sections = readCustomSections(arena, io, custom_relative, cache) catch |err| return err;
+    const sections = readCustomSections(arena, io, custom_root, custom_relative, cache) catch |err| return err;
 
     var emitted: std.ArrayList([]const u8) = .empty;
     for (builtin.methods) |method| try emitted.append(arena, try names.camel(arena, method.name));
@@ -98,9 +101,10 @@ fn validateClass(
     io: Io,
     class: *const plan.Class,
     templates: *const template_mod.Set,
+    custom_root: []const u8,
     cache: ?*custom_code.Cache,
 ) !void {
-    const sections = readCustomSections(arena, io, class.custom_path, cache) catch |err| return err;
+    const sections = readCustomSections(arena, io, custom_root, class.custom_path, cache) catch |err| return err;
 
     for (sections.replacements) |section| {
         if (classReplacementUsed(class, section.name)) continue;
@@ -158,6 +162,7 @@ fn validateUtility(
     arena: Allocator,
     io: Io,
     planned: *const plan.Plan,
+    custom_root: []const u8,
     cache: ?*custom_code.Cache,
 ) !void {
     var categories: std.ArrayList(plan.UtilityCategory) = .empty;
@@ -175,7 +180,7 @@ fn validateUtility(
 
     for (categories.items) |category| {
         const relative_path = try class_path.utilityFile(arena, category.file_name);
-        const sections = readCustomSections(arena, io, relative_path, cache) catch |err| return err;
+        const sections = readCustomSections(arena, io, custom_root, relative_path, cache) catch |err| return err;
 
         var emitted: std.ArrayList([]const u8) = .empty;
         for (planned.utility_functions) |function| {

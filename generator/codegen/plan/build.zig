@@ -170,7 +170,7 @@ fn projectBuiltin(
         .imports = imports,
     };
     const custom_relative = try class_path.customBuiltinPath(arena, planned_builtin.file_name);
-    const sections = (try custom_code.read(arena, io, custom_relative, options.custom_cache)) orelse custom_code.Sections{};
+    const sections = (try custom_code.read(arena, io, options.custom_root, custom_relative, options.custom_cache)) orelse custom_code.Sections{};
     const active_templates = try templates.*.filtered(arena, .builtin, planned_builtin.name, &.{});
     try accountBuiltinFlags(arena, &planned_builtin.imports, &planned_builtin, sections, &active_templates);
     return planned_builtin;

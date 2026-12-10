@@ -456,10 +456,10 @@ pub fn verifyClassMethodExposures(
                 .{ class.name, owner_method.name, inherited.doc_symbol, expected_doc_symbol },
             );
         }
-        if (exposure.owner_has_docs != shared_verify.hasText(owner_method.description)) {
+        if (exposure.owner_has_docs != hasText(owner_method.description)) {
             return fail(
                 "class {s} method exposure {s}: owner_has_docs is {}, declaring entry says {}",
-                .{ class.name, owner_method.name, exposure.owner_has_docs, shared_verify.hasText(owner_method.description) },
+                .{ class.name, owner_method.name, exposure.owner_has_docs, hasText(owner_method.description) },
             );
         }
         if (seen_names.contains(owner_method.name)) {
@@ -535,4 +535,5 @@ const containsName = plan_model.containsName;
 const exposedConstant = plan_model.exposedConstant;
 const exposedProperty = plan_model.exposedProperty;
 const fail = shared_verify.fail;
+const hasText = plan_model.hasText;
 const optionalStringsEqual = shared_verify.optionalStringsEqual;

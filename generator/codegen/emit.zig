@@ -8,9 +8,9 @@ pub fn run(arena: Allocator, io: Io, api: Api, options: Options) !void {
     benchmark.mark("plan verify");
     try codegen_plan_verify.verify(&planned, &api, io, options, &templates);
 
-    try validate.validate(arena, io, &planned, &templates, options.custom_cache);
+    try validate.validate(arena, io, &planned, &templates, options.custom_root, options.custom_cache);
 
-    try custom_code.warnUnsupportedArtifacts(arena, io);
+    try custom_code.warnUnsupportedArtifacts(arena, io, options.custom_root);
 
     const artifacts = try output.plannedArtifacts(arena, &planned);
     const planned_manifest = try output.plannedManifest(arena, &artifacts, options);
