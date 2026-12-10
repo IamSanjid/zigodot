@@ -80,12 +80,11 @@ pub fn writeWithExtra(
         try common.writeDeprecated(writer, view.deprecated, 0, 3);
         try common.writeDesc(writer, view.header_description, 0, 3);
     }
-    const base: usize = indent;
     const prefix_len = enum_utils.commonPrefixLen(view.values);
     if (view.is_bitfield) {
-        try writeBitfield(writer, arena, view, prefix_len, base, extra_code);
+        try writeBitfield(writer, arena, view, prefix_len, indent, extra_code);
     } else {
-        try writePlain(writer, arena, view, prefix_len, base, extra_code);
+        try writePlain(writer, arena, view, prefix_len, indent, extra_code);
     }
 }
 

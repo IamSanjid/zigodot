@@ -1,6 +1,6 @@
 //! Godot API spelling classification: splits a raw type into a base (class,
 //! builtin, enum, primitive, ...) and pointer depth. Pure text rules; Zig naming
-//! and engine resolution live in `type_resolver.zig`.
+//! and engine resolution live in `resolver.zig`.
 
 pub const ContainerKind = enum {
     array,

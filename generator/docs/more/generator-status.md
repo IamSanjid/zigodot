@@ -19,7 +19,7 @@ through a shared reader.
   `cli/` options
 - one shared lowered declaration form per run (`model/lowered.zig`) checked
   before projection by `model/verify/lowered.zig`, which takes no schema input;
-  type identity is interned for the run in `model/semantic_types.zig`
+  type identity is interned for the run in `model/types/semantic.zig`
 - each backend plan is types-only in `plan.zig` plus a `plan/` directory:
   `plan/build.zig` and `plan/build/{class,members,defaults}.zig` project,
   `plan/verify.zig` and `plan/verify/{facts,schema,class,exposure}.zig` check,

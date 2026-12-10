@@ -53,6 +53,7 @@ generator/bindgen/custom/
   builtins/<snake>.zig
   classes/<api_type>/<snake>.zig
   classes/<snake>.zig              # classes without api_type
+  constants.zig
   enums.zig
   interface.zig
   native.zig

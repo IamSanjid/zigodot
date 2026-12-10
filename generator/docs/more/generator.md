@@ -27,6 +27,7 @@ generator/
   faults.zig             # deterministic fault injection for lifecycle tests
   manifest.zig           # persisted ownership manifest and stale deletion
   staging.zig            # run lock, staging tree, transactional commit
+  README.md
   input/                 # JSON schemas and the only file-reading loaders
     ExtensionApiJson.zig
     InterfaceJson.zig
@@ -45,16 +46,21 @@ generator/
     lowered.zig          # shared lowered declaration form (records)
     lowering.zig         # schema -> lowered form pipeline (lower, countNativeMembers)
     names.zig
+    plan.zig             # shared plan record types
+    plan_build.zig       # shared plan projection
     primitive.zig        # canonical C primitive rows, builtin member types
     types/               # the Godot type model (see generator-types.md)
       coverage.zig
+      intern.zig
       pool.zig
       project.zig        # projected type uses (ProjectedTypeUse, project*TypeUse)
       ref.zig
+      resolved.zig
       resolver.zig
       rules.zig
       semantic.zig
     verify/              # structural verification and shared plan checks
+      class.zig          # class structure checks
       exposure.zig
       lowered.zig        # structural verification of the lowered form
       plan.zig           # shared plan invariant checks
@@ -64,12 +70,18 @@ generator/
     templates.zig
   emit/                  # shared text emitters and writer helpers
     aggregator.zig       # aggregator module scaffolding
+    class_module.zig     # class aggregator modules
     defaults.zig
+    dispatch.zig         # tag-driven declaration dispatch
     docs.zig
     name_cache.zig       # memo over naming conversions
     imports.zig
+    output.zig           # planned artifacts and manifest derivation
+    property.zig         # Properties struct rendering
     stream.zig           # generated-file streaming writer and flush handling
     text.zig
+    utility.zig          # utility generation and aggregator
+    virtual.zig          # Virtual struct rendering
   cli/                   # option parsing and the input boundary
     api_options.zig
     cli.zig
@@ -109,6 +121,7 @@ generator/
     artifacts.zig
     bindgen_plan_build.zig
     bindgen_plan_verify.zig
+    bindgen_validate.zig
     codegen_plan_build.zig
     codegen_plan_verify.zig
     inherited_property_payload.zig
@@ -118,6 +131,7 @@ generator/
     shared_naming.zig
     version_policy.zig
     fixtures/            # golden generated outputs
+  docs/                  # generator-internal design docs
 ```
 
 ## Pipeline
@@ -141,7 +155,7 @@ the shared `TypeResolver`. Each backend builds one plan per run, and
 `model/lowering.zig`) produces closed declaration facts in the shared form
 (`model/lowered.zig`) and interns every resolved type in the run's
 `semantic_types.SemanticTypes` table.
-`verify/lowered.verify` checks that form against the semantic table; it takes no
+`model/verify/lowered.zig` checks that form against the semantic table; it takes no
 schema and imports neither schema nor resolver, so it cannot repeat the
 lowering's reading of the input. Each backend then projects its own presentation
 facts from the shared form. A plan `TypePool` interns resolved spellings and

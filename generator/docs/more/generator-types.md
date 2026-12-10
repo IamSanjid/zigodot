@@ -18,8 +18,11 @@ to the file that happens to call it first.
 | Godot spelling rules | `types/rules.zig` | split a raw spelling into base + depth, classify container/enum/primitive, ptrcall primitive slots | resolution, Zig naming |
 | C primitive rows | `primitive.zig` | canonical C primitive rows with per-consumer projections (C member layout, ptrcall slot/public type, interface alias); builtin member storage classification | Godot resolution, naming |
 | Resolution | `types/resolver.zig` | raw spelling -> `ResolvedType` (semantic ref, Zig spelling, import facts); class index, builtin tables, renames, interface lookup, module roots (`TypeNames`) | planning, rendering, file layout |
+| Resolved record | `types/resolved.zig` | the `ResolvedType` record: semantic ref, Zig spelling, import facts | resolution, interning |
 | Semantic identity | `types/ref.zig`, `types/semantic.zig` | the `TypeRef` union and its per-run interning | spelling, imports |
 | Presentation identity | `types/pool.zig` | intern resolved uses by (ref, spelling, imports) -> `TypeId` | semantics, file layout |
+| Generic interning | `types/intern.zig` | `Interner(T, Id, Context)` entries/map behind the semantic and presentation ids | semantics, spelling |
+| Projection | `types/project.zig` | lowered type use -> `ProjectedTypeUse` (pool id, semantic id, scalar/enum facts) for a backend file scope | rendering, file layout |
 | Naming policy | `names.zig` | engine -> Zig identifier | type classification |
 | Path vocabulary | `class_path.zig` | output-relative class, aggregator, utility, and builtin file paths; builtin custom keys stay distinct from the builtin output directory; dotted class names | import namespaces |
 | Coverage | `types/coverage.zig` | classify every input spelling for the report | resolution |

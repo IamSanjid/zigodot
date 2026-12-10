@@ -1,5 +1,5 @@
 //! Semantic identity of a resolved type: the union interned by
-//! `semantic_types.zig` and carried by every plan type use. No spelling,
+//! `semantic.zig` and carried by every plan type use. No spelling,
 //! import, or ABI slot facts.
 
 pub const IntMeta = enum {

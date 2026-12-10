@@ -35,17 +35,26 @@ src/godot/
   classes/                codegen class output
   builtins/               hand-written builtins plus generated builtins
   utility/                generated utility namespaces
+  constants.zig           codegen output
+  enums.zig
+  native.zig
+  singletons.zig
   reflect/                type, hierarchy, and object helpers
   annotations/            opt-in markers
   registration/           optional Registry and lifecycle helpers
   tests.zig               normal test root; imports tests/all.zig
   tests/                  hand-written tests, compile probes, and the live fixture tree
+    annotations/          tests mirroring the annotation modules
+    builtins/             tests mirroring the builtin modules
+    reflect/              tests mirroring the reflect modules
+    registration/         tests mirroring the registration modules
     compile_errors/       probe roots pinned by test-compile-errors
     live/                 separate dynamic-library tree for test-godot-live
 build/                    build helpers and template support
   godot.zig               addBundle and addRun helpers
   generator.zig           bindgen/codegen build wiring
   tests.zig               test actions and live fixture installs
+  class_files.zig         optional class-file scan wiring
   template.zig            template step wiring
   templates/              template assets (root files, levels, descriptor)
   tools/                  class-file scanner and template generator
