@@ -34,17 +34,24 @@ pub const BuiltTests = struct {
 
 pub const GeneratedTreeCheckOptions = struct {
     naming: *std.Build.Module,
-    /// Output options of the generation run that `zig build gen` just performed.
-    /// The check compares the persisted ownership manifests against plans built
-    /// with the same options, so a custom-option build checks its own identity.
+    /// Output options and paths of the generation run that `zig build gen`
+    /// just performed. The check compares the persisted ownership manifests
+    /// against plans built with the same options, so a custom-option build
+    /// checks its own identity and trees.
     builtin_build_conf: BuildConfiguration,
     member_initialization: MemberInitialization,
     strip_deprecation: bool,
+    extension_api_json: []const u8,
+    interface_json: []const u8,
+    bindgen_output_dir: []const u8,
+    codegen_output_dir: []const u8,
 };
 
-/// Name of the output-ownership check test. `build.zig` runs it after codegen so
+/// The post-generation check test. `build.zig` runs it after codegen so
 /// `zig build gen` fails when a persisted manifest drifts from its plan or tree.
 pub const manifest_check_test = "output ownership manifests match the generated trees";
+
+const option_check_test = "check option plumbing carries non-default paths and roots";
 
 pub fn runBindgen(b: *std.Build, opt: RunBindgenOptions) *std.Build.Step.Run {
     const run = b.addRunArtifact(opt.generator);
@@ -104,7 +111,8 @@ pub fn buildTestsAndRun(
     return .{ .compile = compile, .run = run };
 }
 
-/// Post-generation check step: runs only the manifest-vs-plan-and-tree check.
+/// Post-generation check step: runs the manifest-vs-plan-and-tree check and
+/// its option-plumbing test.
 /// The caller orders it after the generation steps; its cwd is the project root,
 /// so the checked relative input/output paths resolve exactly like generation.
 /// The same generator state root the run steps received is injected through
@@ -122,6 +130,10 @@ pub fn buildAndRunGeneratedTreeCheck(
     // reads the manifests the run wrote whatever local `--cache-dir` this
     // build used.
     generated.addOptionPathUntracked("cache_root", b.graph.path(.global_cache, ""));
+    generated.addOptionPathUntracked("extension_api_json", b.path(opt.extension_api_json));
+    generated.addOptionPathUntracked("interface_json", b.path(opt.interface_json));
+    generated.addOptionPathUntracked("bindgen_output_dir", b.path(opt.bindgen_output_dir));
+    generated.addOptionPathUntracked("codegen_output_dir", b.path(opt.codegen_output_dir));
 
     const tests = b.addTest(.{
         .root_module = b.createModule(.{
@@ -135,7 +147,7 @@ pub fn buildAndRunGeneratedTreeCheck(
                 .{ .name = "generated_tree_options", .module = generated.createModule() },
             },
         }),
-        .filters = &.{manifest_check_test},
+        .filters = &.{ manifest_check_test, option_check_test },
     });
 
     const run = b.addRunArtifact(tests);

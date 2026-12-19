@@ -10,14 +10,6 @@ pub fn resolve(
     return type_resolver.resolveFor(raw, context, .class_file);
 }
 
-pub fn resolveBuiltin(
-    type_resolver: *resolver.TypeResolver,
-    raw: []const u8,
-    context: TypePosition,
-) !ResolvedType {
-    return type_resolver.resolveFor(raw, context, .builtin_file);
-}
-
 pub fn writeArg(writer: *Io.Writer, resolved: ResolvedType, expr: []const u8) !void {
     switch (resolved.ref) {
         .class_ptr => try writer.print("@ptrCast({s})", .{expr}),

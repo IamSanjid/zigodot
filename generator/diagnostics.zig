@@ -105,8 +105,6 @@ pub const Code = enum {
     unsupported_inline_default,
     negative_enum_value,
     invalid_c_type_name,
-    unsupported_packed_array,
-    duplicate_packed_accessor,
     unknown_template_target,
     unknown_custom_replacement,
     duplicate_template_method,
@@ -129,7 +127,6 @@ pub const Code = enum {
 
     default_not_reconstructed,
     overlay_not_handled,
-    api_builtin_missing,
     untested_api_version,
     inherited_custom_conflict,
 
@@ -625,9 +622,9 @@ test "warnings join the bundle, sort with errors, and stay non-fatal" {
     );
     reportWith(.unresolved_type, .of(.class, "Beta"), .err, "Unresolved type: `Foo`", .{});
     warn(
-        .api_builtin_missing,
+        .missing_builtin_class,
         .of(.builtin, "Vector2"),
-        "Packed array builtin `Vector2` is absent from the API",
+        "Builtin `Vector2` is absent from the API",
         .{},
     );
 

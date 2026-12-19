@@ -65,7 +65,7 @@ test "custom extend on an inherited property renders the owner descriptor from t
     };
     const template_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
     const planned = try bindgen_plan_build.build(arena, io, api, build_options, &template_set);
-    try bindgen_plan_verify.verify(&planned, &api, io, build_options, &template_set);
+    try bindgen_plan_verify.verify(&planned);
 
     const base = findClass(planned.classes, "HoverPayloadBase");
     const child = findClass(planned.classes, "HoverPayloadChild");
@@ -73,9 +73,9 @@ test "custom extend on an inherited property renders the owner descriptor from t
     try std.testing.expectEqual(@as(usize, 3), base.properties.len);
     try std.testing.expectEqual(@as(usize, 0), child.properties.len);
     try std.testing.expectEqual(@as(usize, 3), child.property_exposures.len);
-    try std.testing.expect(@sizeOf(bindgen_plan.ClassPropertyExposure) < @sizeOf(bindgen_plan.ClassProperty));
+    try std.testing.expect(@sizeOf(plan.ClassPropertyExposure) < @sizeOf(plan.ClassProperty));
 
-    const inherited = bindgen_plan.exposedProperty(planned.classes, child.property_exposures[0]);
+    const inherited = plan_build.exposedProperty(planned.classes, child.property_exposures[0]);
     const owner = base.properties[0];
     try std.testing.expectEqualStrings(owner.name, inherited.name);
     try std.testing.expectEqualStrings(owner.type, inherited.type);
@@ -178,7 +178,7 @@ test "custom extend on an inherited property renders the owner descriptor from t
     try std.testing.expectEqual(@as(usize, 0), countOccurrences(child_src, "Base payload property."));
 }
 
-fn findClass(classes: anytype, name: []const u8) @TypeOf(classes[0]) {
+fn findClass(classes: []const plan.Class, name: []const u8) plan.Class {
     for (classes) |planned_class| {
         if (std.mem.eql(u8, planned_class.name, name)) return planned_class;
     }
@@ -232,7 +232,6 @@ const Io = std.Io;
 
 const bindgen_options = @import("../bindgen/Options.zig");
 const bindgen_class_gen = @import("../bindgen/class.zig");
-const bindgen_plan = @import("../bindgen/plan.zig");
 const bindgen_plan_build = @import("../bindgen/plan/build.zig");
 const bindgen_plan_verify = @import("../bindgen/plan/verify.zig");
 const bindgen_templates = @import("../bindgen/templates.zig");
@@ -241,3 +240,5 @@ const Api = api_mod.Api;
 const Schema = api_mod.Schema;
 const BuildConfiguration = @import("../model/build_configuration.zig").BuildConfiguration;
 const builtin_catalog = @import("../model/builtin_catalog.zig");
+const plan = @import("../model/plan.zig");
+const plan_build = @import("../model/plan_build.zig");

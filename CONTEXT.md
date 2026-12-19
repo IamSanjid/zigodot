@@ -235,7 +235,7 @@ build/                    build helpers, example scan wiring, and template suppo
                           .gdextension is embedded by build/godot.zig for descriptor rendering
   tools/class_files_scan_and_gen.zig
   tools/template_gen.zig  template generator executable
-generator/                host-side bindgen/codegen generator; backends add plan.zig plus plan/{build,verify}/
+generator/                host-side bindgen/codegen generator; each backend has a plan/{build,verify}/ directory, shared records in model/plan.zig
   docs/more/              generator-internal design docs
 docs/more/                runtime, build, and style reference docs
 gd_interface/             GDExtension header and JSON inputs

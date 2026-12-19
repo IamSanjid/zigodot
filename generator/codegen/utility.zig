@@ -58,14 +58,14 @@ pub fn writeCategory(
         try writer.writeAll("\n");
     }
 
-    try writer.print("const bindings = @import(\"{s}\");\n", .{options.bindings_module});
-    try writer.writeAll("const dispatcher = @import(\"../dispatcher.zig\");\n");
-    try writer.writeAll("const builtins = @import(\"../builtins/builtins.zig\");\n");
-    try writer.writeAll("const classes = @import(\"../classes/classes.zig\");\n");
-    try writer.writeAll("const enums = @import(\"../enums.zig\");\n");
-    try writer.writeAll("const native = @import(\"../native.zig\");\n");
-    try writer.writeAll("const std = @import(\"std\");\n");
-    if (has_varargs) try writer.writeAll("const variant_args = @import(\"../variant_args.zig\");\n");
+    try imports_mod.writeBindingsImport(writer, options.bindings_module);
+    try imports_mod.writeRelativeImport(writer, "dispatcher", "utility", .dispatcher);
+    try imports_mod.writeRelativeImport(writer, "builtins", "utility", .builtins);
+    try imports_mod.writeRelativeImport(writer, "classes", "utility", .classes);
+    try imports_mod.writeRelativeImport(writer, "enums", "utility", .enums);
+    try imports_mod.writeRelativeImport(writer, "native", "utility", .native);
+    try imports_mod.writeStdImport(writer);
+    if (has_varargs) try imports_mod.writeRelativeImport(writer, "variant_args", "utility", .variant_args);
     try custom_code.writeRaw(writer, custom.imports);
 }
 
@@ -96,7 +96,7 @@ fn writeFunction(
         if (index != 0) try writer.writeAll(", ");
         try names.writeArgName(writer, argument.name, index);
         try writer.writeAll(": ");
-        try writePublicType(writer, types, argument.type_use);
+        try writer.writeAll(argument.type_use.publicZig(types));
     }
     if (function.is_vararg) {
         if (function.arguments.len != 0) try writer.writeAll(", ");
@@ -105,16 +105,11 @@ fn writeFunction(
     try writer.writeAll(") ");
 
     const resolved_return = types.resolved(function.returns.type_id);
-    try writePublicType(writer, types, function.returns);
+    try writer.writeAll(function.returns.publicZig(types));
     try writer.writeAll(" {\n");
 
     if (function.is_vararg) {
-        try writer.writeAll("    var encoded_vargs = variant_args.varArgs(vargs);\n");
-        try writer.writeAll("    defer encoded_vargs.deinit();\n\n");
-        try writer.writeAll("    var binding_vargs: [vargs.len]bindings.builtins.Variant = undefined;\n");
-        try writer.writeAll("    inline for (encoded_vargs.get(), 0..) |value, i| {\n");
-        try writer.writeAll("        binding_vargs[i] = value.toBinding();\n");
-        try writer.writeAll("    }\n");
+        try vararg_emit.writeBindingBridge(writer, "    ");
     }
 
     if (resolved_return.ref.isVoid()) {
@@ -144,11 +139,6 @@ fn writeFunction(
         try writer.writeAll(";\n");
     }
     try writer.writeAll("}\n\n");
-}
-
-fn writePublicType(writer: *Io.Writer, types: *const TypePool, type_use: plan.TypeUse) !void {
-    if (type_use.scalar) |scalar_value| return writer.writeAll(scalar_value.public_type);
-    try writer.writeAll(types.resolved(type_use.type_id).zig);
 }
 
 test "planned utility functions render without schema access" {
@@ -297,13 +287,15 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const docs = @import("../emit/docs.zig");
+const imports_mod = @import("../emit/imports.zig");
 const stream_mod = @import("../emit/stream.zig");
 const emit_utility = @import("../emit/utility.zig");
+const vararg_emit = @import("../emit/vararg.zig");
 const class_path = @import("../model/class_path.zig");
 const names = @import("../model/names.zig");
 const type_pool = @import("../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");
 const type_mapping = @import("type_mapping.zig");

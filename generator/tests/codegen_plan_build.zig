@@ -1,35 +1,35 @@
 test "inherited wrapper exposure is a compact ref, not a method entry" {
-    try std.testing.expect(@sizeOf(ClassMethodExposure) < @sizeOf(ClassMethod));
+    try std.testing.expect(@sizeOf(plan.ClassMethodExposure) < @sizeOf(plan.ClassMethod));
     std.debug.print(
         "codegen class method entry = {d} bytes, inherited exposure = {d} bytes\n",
-        .{ @sizeOf(ClassMethod), @sizeOf(ClassMethodExposure) },
+        .{ @sizeOf(plan.ClassMethod), @sizeOf(plan.ClassMethodExposure) },
     );
 }
 
 test "inherited constant and property exposures are compact refs" {
-    try std.testing.expect(@sizeOf(ClassConstantExposure) < @sizeOf(ClassConstant));
-    try std.testing.expect(@sizeOf(ClassPropertyExposure) < @sizeOf(ClassProperty));
+    try std.testing.expect(@sizeOf(plan.ClassConstantExposure) < @sizeOf(plan.ClassConstant));
+    try std.testing.expect(@sizeOf(plan.ClassPropertyExposure) < @sizeOf(plan.ClassProperty));
     std.debug.print(
         "codegen constant entry = {d} bytes, exposure = {d}; property entry = {d} bytes, exposure = {d}\n",
         .{
-            @sizeOf(ClassConstant),
-            @sizeOf(ClassConstantExposure),
-            @sizeOf(ClassProperty),
-            @sizeOf(ClassPropertyExposure),
+            @sizeOf(plan.ClassConstant),
+            @sizeOf(plan.ClassConstantExposure),
+            @sizeOf(plan.ClassProperty),
+            @sizeOf(plan.ClassPropertyExposure),
         },
     );
 }
 
 test "inherited signal and virtual exposures are compact refs" {
-    try std.testing.expect(@sizeOf(ClassSignalExposure) < @sizeOf(ClassSignal));
-    try std.testing.expect(@sizeOf(ClassVirtualExposure) < @sizeOf(ClassVirtual));
+    try std.testing.expect(@sizeOf(plan.ClassSignalExposure) < @sizeOf(plan.ClassSignal));
+    try std.testing.expect(@sizeOf(plan.ClassVirtualExposure) < @sizeOf(plan.ClassVirtual));
     std.debug.print(
         "codegen signal entry = {d} bytes, exposure = {d}; virtual entry = {d} bytes, exposure = {d}\n",
         .{
-            @sizeOf(ClassSignal),
-            @sizeOf(ClassSignalExposure),
-            @sizeOf(ClassVirtual),
-            @sizeOf(ClassVirtualExposure),
+            @sizeOf(plan.ClassSignal),
+            @sizeOf(plan.ClassSignalExposure),
+            @sizeOf(plan.ClassVirtual),
+            @sizeOf(plan.ClassVirtualExposure),
         },
     );
 }
@@ -160,7 +160,7 @@ test "build plans own and inherited class signals with Variant transport types" 
     try std.testing.expectEqual(@as(usize, 0), example.signals[0].arguments.len);
     try std.testing.expectEqualStrings("ValueChanged", example.signals[1].zig_name);
     try std.testing.expectEqual(@as(usize, 1), example.signal_exposures.len);
-    const base_only = exposedSignal(planned.classes, example.signal_exposures[0]);
+    const base_only = model_plan_build.exposedSignal(planned.classes, example.signal_exposures[0]);
     try std.testing.expectEqualStrings("base_only", base_only.name);
     try std.testing.expectEqualStrings("BaseOnly", base_only.zig_name);
     try std.testing.expectEqualStrings("Base", base_only.origin.inherited.owner);
@@ -221,7 +221,7 @@ test "build plans own and inherited class constants, properties and enums" {
                 .{ .name = "DERIVED_FLAG", .value = 2 },
                 .{ .name = "BASE_FLAG", .value = 9 },
             },
-            .enums = &.{.{ .name = "DerivedMode" }},
+            .enums = &.{.{ .name = "derived_mode" }},
             .properties = &.{
                 .{ .name = "derived_text", .type = "String" },
                 .{ .name = "derived_multi", .type = "Base,-Derived" },
@@ -249,9 +249,16 @@ test "build plans own and inherited class constants, properties and enums" {
     try std.testing.expectEqual(@as(i64, 9), derived.constants[1].value);
 
     try std.testing.expectEqual(@as(usize, 2), derived.enums.len);
-    try std.testing.expectEqualStrings("DerivedMode", derived.enums[0].name);
+    try std.testing.expectEqualStrings("derived_mode", derived.enums[0].name);
+    try std.testing.expectEqualStrings("DerivedMode", derived.enums[0].zig_name);
+    try std.testing.expect(!derived.enums[0].is_bitfield);
     try std.testing.expectEqualStrings("classes.core.Derived", derived.enums[0].binding_path);
     try std.testing.expectEqualStrings("BaseMode", derived.enums[1].name);
+    try std.testing.expectEqualStrings("BaseMode", derived.enums[1].zig_name);
+    try std.testing.expect(!derived.enums[1].is_bitfield);
+    try std.testing.expectEqual(@as(usize, 1), derived.enums[1].values.len);
+    try std.testing.expectEqualStrings("BASE_IDLE", derived.enums[1].values[0].name);
+    try std.testing.expectEqual(@as(i64, 0), derived.enums[1].values[0].value);
     try std.testing.expectEqualStrings("classes.core.Base", derived.enums[1].binding_path);
 
     try std.testing.expectEqual(@as(usize, 3), derived.properties.len);
@@ -268,7 +275,7 @@ test "build plans own and inherited class constants, properties and enums" {
         "f32",
         planned.types.resolved(derived.properties[2].type_use.?.type_id).zig,
     );
-    const base_mode_property = exposedProperty(planned.classes, derived.property_exposures[0]);
+    const base_mode_property = model_plan_build.exposedProperty(planned.classes, derived.property_exposures[0]);
     try std.testing.expectEqualStrings("base_mode", base_mode_property.name);
     try std.testing.expectEqualStrings("Base", base_mode_property.origin.inherited.owner);
     const base_mode = base_mode_property.type_use.?;
@@ -313,7 +320,7 @@ test "planned inline defaults render math, primitive and enum literals" {
     const arena = arena_state.allocator();
     var pool: TypePool = .init(arena);
 
-    const vector_use: TypeUse = .{
+    const vector_use: plan.TypeUse = .{
         .type_id = try pool.intern(.{
             .ref = .{ .builtin = "Vector2" },
             .zig = "builtins.Vector2",
@@ -323,14 +330,14 @@ test "planned inline defaults render math, primitive and enum literals" {
     try std.testing.expect(vector.inline_default);
     try std.testing.expectEqualStrings("builtins.Vector2{ .x = 1, .y = 2 }", vector.inline_zig.?);
 
-    const int_use: TypeUse = .{
+    const int_use: plan.TypeUse = .{
         .type_id = try pool.intern(.{ .ref = .integer, .zig = "i64" }),
     };
     const integer = try planDefault(arena, &pool, int_use, "int", "0");
     try std.testing.expect(integer.inline_default);
     try std.testing.expectEqualStrings("0", integer.inline_zig.?);
 
-    const enum_use: TypeUse = .{
+    const enum_use: plan.TypeUse = .{
         .type_id = try pool.intern(.{
             .ref = .{ .enum_ref = .{ .name = "Error" } },
             .zig = "enums.Error",
@@ -461,6 +468,7 @@ test "build resolves layout, self-type, defaults, enum facts, imports and global
     const vector2 = planned.builtins[0];
     try std.testing.expectEqualStrings("Vector2", vector2.name);
     try std.testing.expectEqual(@as(?usize, 8), vector2.size);
+    try std.testing.expectEqual(@as(usize, 4), vector2.alignment);
     try std.testing.expect(vector2.top_level);
     try std.testing.expectEqualStrings("builtins.Vector2", vector2.self_type);
     try std.testing.expectEqual(@as(usize, 2), vector2.layout.?.len);
@@ -470,6 +478,7 @@ test "build resolves layout, self-type, defaults, enum facts, imports and global
     const aabb = planned.builtins[2];
     try std.testing.expectEqualStrings("AABB", aabb.name);
     try std.testing.expectEqual(@as(?usize, 24), aabb.size);
+    try std.testing.expectEqual(@as(usize, 4), aabb.alignment);
     try std.testing.expect(aabb.top_level);
     try std.testing.expectEqualStrings("builtins.AABB", aabb.self_type);
 
@@ -583,6 +592,16 @@ test "build resolves native structures, singletons and utility signatures" {
     const audio_frame = planned.native_structures[0];
     try std.testing.expectEqualStrings("AudioFrame", audio_frame.name);
     try std.testing.expectEqual(@as(usize, 2), audio_frame.members.len);
+    try std.testing.expectEqualStrings("f32", audio_frame.members[0].zig);
+    try std.testing.expectEqualStrings("f32", audio_frame.members[1].zig);
+    try std.testing.expectEqual(
+        std.meta.Tag(lowered.NativeMemberType).primitive,
+        std.meta.activeTag(audio_frame.members[0].type),
+    );
+    try std.testing.expectEqual(
+        std.meta.Tag(lowered.NativeMemberType).primitive,
+        std.meta.activeTag(audio_frame.members[1].type),
+    );
 
     try std.testing.expectEqual(@as(usize, 1), planned.singletons.len);
     try std.testing.expectEqualStrings("Engine", planned.singletons[0].name);
@@ -768,7 +787,7 @@ test "build plans class shells, ordered wrappers, options and resolved class typ
     try std.testing.expect(resource.methods[2].is_virtual);
     try std.testing.expectEqualStrings("_ready", resource.methods[2].zig_name);
     try std.testing.expectEqual(@as(usize, 1), resource.ancestors.len);
-    const resource_release = exposedMethod(planned.classes, resource.method_exposures[0]);
+    const resource_release = model_plan_build.exposedMethod(planned.classes, resource.method_exposures[0]);
     try std.testing.expect(resource_release.origin == .inherited);
     try std.testing.expectEqual(@as(usize, 0), resource_release.origin.inherited.ancestor_index);
     try std.testing.expectEqualStrings("RefCounted", resource_release.origin.inherited.owner_zig);
@@ -841,7 +860,7 @@ const docs = @import("../emit/docs.zig");
 const lowered = @import("../model/lowered.zig");
 const lowered_verify = @import("../model/verify/lowered.zig");
 const names = @import("../model/names.zig");
-const plan_verify = @import("../model/verify/plan.zig");
+const model_plan_build = @import("../model/plan_build.zig");
 const semantic_types = @import("../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../model/types/pool.zig");
@@ -851,51 +870,12 @@ const TypeResolver = type_resolver.TypeResolver;
 const Options = @import("../codegen/Options.zig");
 const type_mapping = @import("../codegen/type_mapping.zig");
 
-const plan_mod = @import("../codegen/plan.zig");
-const Plan = plan_mod.Plan;
-const Declaration = plan_mod.Declaration;
-const GlobalEnum = plan_mod.GlobalEnum;
-const Singleton = plan_mod.Singleton;
-const UtilityFunction = plan_mod.UtilityFunction;
-const UtilityArgument = plan_mod.UtilityArgument;
-const Builtin = plan_mod.Builtin;
-const Imports = plan_mod.Imports;
-const Member = plan_mod.Member;
-const Argument = plan_mod.Argument;
-const Default = plan_mod.Default;
-const Method = plan_mod.Method;
-const Constructor = plan_mod.Constructor;
-const Operator = plan_mod.Operator;
-const TypeUse = plan_mod.TypeUse;
-const Class = plan_mod.Class;
-const ClassMethodExposure = plan_mod.ClassMethodExposure;
-const exposedMethod = plan_mod.exposedMethod;
-const ClassImports = plan_mod.ClassImports;
-const ClassImport = plan_mod.ClassImport;
-const ClassConstant = plan_mod.ClassConstant;
-const ClassEnum = plan_mod.ClassEnum;
-const ClassProperty = plan_mod.ClassProperty;
-const ClassConstantExposure = plan_mod.ClassConstantExposure;
-const exposedConstant = plan_mod.exposedConstant;
-const ClassPropertyExposure = plan_mod.ClassPropertyExposure;
-const exposedProperty = plan_mod.exposedProperty;
-const ClassSignalExposure = plan_mod.ClassSignalExposure;
-const exposedSignal = plan_mod.exposedSignal;
-const ClassVirtualExposure = plan_mod.ClassVirtualExposure;
-const exposedVirtual = plan_mod.exposedVirtual;
-const ClassSignal = plan_mod.ClassSignal;
-const ClassSignalArgument = plan_mod.ClassSignalArgument;
-const ClassVirtual = plan_mod.ClassVirtual;
-const ClassMethod = plan_mod.ClassMethod;
-const ClassArgument = plan_mod.ClassArgument;
-const ClassReturn = plan_mod.ClassReturn;
-const ClassOptions = plan_mod.ClassOptions;
-const OptionField = plan_mod.OptionField;
+const plan = @import("../model/plan.zig");
 
 const plan_build = @import("../codegen/plan/build.zig");
 const template_mod = @import("../codegen/templates.zig");
 
-fn build(arena: Allocator, api: Api, options: Options) !Plan {
+fn build(arena: Allocator, api: Api, options: Options) !plan.Plan {
     const templates = try template_mod.load(arena, std.testing.io, Options.default_custom_root);
     return plan_build.build(arena, std.testing.io, api, options, &templates);
 }

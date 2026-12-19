@@ -4,7 +4,7 @@ pub fn build(
     api: Api,
     options: Options,
     templates: *const template_mod.Set,
-) !Plan {
+) !plan.Plan {
     const config = options.api.builtin_build_conf;
     const real_name = config.realTypeName();
 
@@ -20,9 +20,9 @@ pub fn build(
     const singletons = try plan_build.projectSingletons(arena, shared.singletons);
     const utility_functions = try plan_build.projectUtilityFunctions(arena, &pool, &resolver, shared.utility_functions, null);
     const classes = try buildClasses(arena, io, &pool, &resolver, real_name, shared.classes, options, templates);
-    const native_structures = try projectNativeStructures(arena, shared.native_structures);
-    const globals = try projectGlobals(arena, shared.globals);
-    const declarations = try declaration.buildList(arena, Declaration, .{
+    const native_structures = try projectNativeStructures(arena, real_name, shared.native_structures);
+    const globals = shared.globals;
+    const declarations = try declaration.buildList(arena, plan.Declaration, plan.Sources, .{
         .builtin = builtins,
         .class = classes,
         .global_constant = globals.constants,
@@ -51,8 +51,8 @@ fn projectBuiltins(
     shared: []const lowered.Builtin,
     options: Options,
     templates: *const template_mod.Set,
-) ![]const Builtin {
-    const builtins = try arena.alloc(Builtin, shared.len);
+) ![]const plan.Builtin {
+    const builtins = try arena.alloc(plan.Builtin, shared.len);
     for (shared, 0..) |builtin, index| {
         builtins[index] = try projectBuiltin(arena, io, pool, resolver, builtin, options, templates);
     }
@@ -64,9 +64,37 @@ fn projectBuiltinUse(
     resolver: *TypeResolver,
     scope: type_resolver.Scope,
     shared: lowered.BuiltinTypeUse,
-) !TypeUse {
+) !plan.TypeUse {
     const projected = try project.projectBuiltinTypeUse(pool, resolver, scope, shared);
     return plan_build.typeUseFromProjected(projected, projected.scalar);
+}
+
+// Builtins whose struct is defined by the handwritten tree rather than emitted here.
+const handwritten_builtins = [_][]const u8{
+    "AABB",
+    "Basis",
+    "Color",
+    "Plane",
+    "Projection",
+    "Quaternion",
+    "Rect2",
+    "Rect2i",
+    "RID",
+    "Transform2D",
+    "Transform3D",
+    "Vector2",
+    "Vector2i",
+    "Vector3",
+    "Vector3i",
+    "Vector4",
+    "Vector4i",
+};
+
+fn isHandwritten(name: []const u8) bool {
+    for (handwritten_builtins) |candidate| {
+        if (std.mem.eql(u8, candidate, name)) return true;
+    }
+    return false;
 }
 
 fn projectBuiltin(
@@ -77,14 +105,14 @@ fn projectBuiltin(
     shared: lowered.Builtin,
     options: Options,
     templates: *const template_mod.Set,
-) !Builtin {
+) !plan.Builtin {
     const top_level = isHandwritten(shared.name);
-    const layout: ?[]const Member = if (shared.is_opaque)
+    const layout: ?[]const plan.Member = if (shared.is_opaque)
         null
     else
         try projectBuiltinMembers(arena, pool, resolver, shared.members);
 
-    var imports = Imports{};
+    var imports = plan.Imports{};
     if (!top_level) {
         if (layout) |members| {
             for (members) |member| {
@@ -93,7 +121,7 @@ fn projectBuiltin(
         }
     }
 
-    const methods = try arena.alloc(Method, shared.methods.len);
+    const methods = try arena.alloc(plan.Method, shared.methods.len);
     for (shared.methods, 0..) |decl, index| {
         methods[index] = .{
             .name = decl.name,
@@ -111,7 +139,7 @@ fn projectBuiltin(
         for (methods[index].arguments) |argument| accountImports(&imports, pool, argument.type_use);
     }
 
-    const constructors = try arena.alloc(Constructor, shared.constructors.len);
+    const constructors = try arena.alloc(plan.Constructor, shared.constructors.len);
     for (shared.constructors, 0..) |decl, index| {
         const arguments = try projectArguments(arena, pool, resolver, decl.arguments);
         for (arguments) |argument| accountImports(&imports, pool, argument.type_use);
@@ -122,11 +150,11 @@ fn projectBuiltin(
         };
     }
 
-    const operators = try arena.alloc(Operator, shared.operators.len);
+    const operators = try arena.alloc(plan.Operator, shared.operators.len);
     for (shared.operators, 0..) |decl, index| {
         const returns = try projectBuiltinUse(pool, resolver, .utility_file, decl.returns);
         accountImports(&imports, pool, returns);
-        const right: ?TypeUse = if (decl.right) |right_use|
+        const right: ?plan.TypeUse = if (decl.right) |right_use|
             try projectBuiltinUse(pool, resolver, .utility_file, right_use)
         else
             null;
@@ -140,7 +168,7 @@ fn projectBuiltin(
         };
     }
 
-    const enums = try arena.alloc(ClassEnum, shared.enums.len);
+    const enums = try arena.alloc(plan.ClassEnum, shared.enums.len);
     for (shared.enums, 0..) |shared_enum, enum_index| {
         enums[enum_index] = .{
             .name = shared_enum.name,
@@ -150,13 +178,14 @@ fn projectBuiltin(
         };
     }
 
-    var planned_builtin: Builtin = .{
+    var planned_builtin: plan.Builtin = .{
         .name = shared.name,
         .file_name = try names.snake(arena, shared.name),
         .declared = shared.declared,
         .docs = shared.docs,
         .has_destructor = shared.has_destructor,
         .size = shared.size,
+        .alignment = shared.alignment,
         .layout = layout,
         .top_level = top_level,
         .self_type = if (top_level)
@@ -181,7 +210,7 @@ pub fn projectBuiltinMembers(
     pool: *TypePool,
     resolver: *TypeResolver,
     shared: []const lowered.BuiltinMember,
-) ![]const Member {
+) ![]const plan.Member {
     return plan_build.projectBuiltinMembers(arena, pool, resolver, .utility_file, shared);
 }
 
@@ -190,8 +219,8 @@ fn projectArguments(
     pool: *TypePool,
     resolver: *TypeResolver,
     shared: []const lowered.BuiltinArgument,
-) ![]const Argument {
-    const arguments = try arena.alloc(Argument, shared.len);
+) ![]const plan.Argument {
+    const arguments = try arena.alloc(plan.Argument, shared.len);
     for (shared, 0..) |argument, index| {
         const type_use = try projectBuiltinUse(pool, resolver, .utility_file, argument.type_use);
         arguments[index] = .{
@@ -207,33 +236,18 @@ fn projectArguments(
     return arguments;
 }
 
-fn projectGlobals(arena: Allocator, shared: lowered.Globals) !Globals {
-    const constants = try arena.alloc(GlobalConstant, shared.constants.len);
-    for (shared.constants, 0..) |constant, index| {
-        constants[index] = .{
-            .name = constant.name,
-            .value = constant.value,
-            .description = constant.description,
-        };
-    }
-    const enums = try arena.alloc(GlobalEnum, shared.enums.len);
-    for (shared.enums, 0..) |global_enum, index| {
-        enums[index] = .{
-            .name = global_enum.name,
-            .is_bitfield = global_enum.is_bitfield,
-            .values = global_enum.values,
-        };
-    }
-    return .{ .constants = constants, .enums = enums };
-}
-
-fn projectNativeStructures(arena: Allocator, shared: []const lowered.NativeStructure) ![]const NativeStructure {
-    const structures = try arena.alloc(NativeStructure, shared.len);
+fn projectNativeStructures(
+    arena: Allocator,
+    real_name: []const u8,
+    shared: []const lowered.NativeStructure,
+) ![]const plan.NativeStructure {
+    const structures = try arena.alloc(plan.NativeStructure, shared.len);
     for (shared, 0..) |structure, index| {
-        const members = try arena.alloc(NativeMember, structure.members.len);
+        const members = try arena.alloc(plan.NativeMember, structure.members.len);
         for (structure.members, 0..) |member, member_index| {
             members[member_index] = .{
                 .name = member.name,
+                .zig = try plan_build.nativeMemberZig(arena, real_name, member.type),
                 .type = member.type,
                 .semantic_id = member.semantic_id,
                 .array_len = member.array_len,
@@ -270,29 +284,12 @@ const Options = @import("../Options.zig");
 const custom_code = @import("../custom.zig");
 const template_mod = @import("../templates.zig");
 
-const plan_mod = @import("../plan.zig");
-const Plan = plan_mod.Plan;
-const Declaration = plan_mod.Declaration;
-const Builtin = plan_mod.Builtin;
-const ClassEnum = plan_mod.ClassEnum;
-const Globals = plan_mod.Globals;
-const GlobalConstant = plan_mod.GlobalConstant;
-const GlobalEnum = plan_mod.GlobalEnum;
-const NativeStructure = plan_mod.NativeStructure;
-const NativeMember = plan_mod.NativeMember;
-const Imports = plan_mod.Imports;
-const Member = plan_mod.Member;
-const Argument = plan_mod.Argument;
-const Method = plan_mod.Method;
-const Constructor = plan_mod.Constructor;
-const Operator = plan_mod.Operator;
-const TypeUse = plan_mod.TypeUse;
+const plan = @import("../../model/plan.zig");
 
 const shared_build = @import("imports.zig");
 const accountBuiltinFlags = shared_build.accountBuiltinFlags;
 const accountImports = shared_build.accountImports;
 const accountResolvedImports = shared_build.accountResolvedImports;
-const isHandwritten = shared_build.isHandwritten;
 
 const build_class = @import("build/class.zig");
 const buildClasses = build_class.buildClasses;

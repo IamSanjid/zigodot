@@ -25,7 +25,7 @@ pub fn finish(arena: Allocator, io: Io, options: Options, classes: []const plan.
     var extra_imports: std.ArrayList(class_module.ExtraImport) = .empty;
     for (classes) |planned_class| {
         const api_type = planned_class.api_type orelse continue;
-        if (imports_mod.contains(seen_api_types.items, api_type)) continue;
+        if (names.containsName(seen_api_types.items, api_type)) continue;
         try seen_api_types.append(arena, api_type);
         try extra_imports.append(arena, .{
             .api_type = api_type,
@@ -129,7 +129,7 @@ fn emitClass(
         try writeClassMethod(writer, arena, types, class_name, method, sections);
     }
     for (planned.method_exposures) |exposure| {
-        const method = plan.exposedMethod(classes, exposure);
+        const method = plan_build.exposedMethod(classes, exposure);
         try writeClassMethod(writer, arena, types, class_name, &method, sections);
     }
 
@@ -201,12 +201,12 @@ fn writeVirtualStruct(
     planned: *const plan.Class,
     sections: custom_code.Sections,
 ) !void {
-    const virtuals = try plan.mergedVirtuals(
+    const virtuals = try plan_build.mergedVirtuals(
         arena,
         classes,
         planned.virtuals,
         planned.virtual_exposures,
-        &plan.exposedVirtual,
+        &plan_build.exposedVirtual,
     );
     return virtual_mod.writeStruct(
         writer,
@@ -262,7 +262,7 @@ fn writeClassConstants(
         }
     }
     for (planned.constant_exposures) |exposure| {
-        const constant = plan.exposedConstant(classes, exposure);
+        const constant = plan_build.exposedConstant(classes, exposure);
         try docs.writeInheritedReference(
             writer,
             constant.owner_has_docs,
@@ -290,7 +290,7 @@ fn writeClassSignals(
         try writeClassSignal(writer, arena, types, signal, sections);
     }
     for (planned.signal_exposures) |exposure| {
-        const signal = plan.exposedSignal(classes, exposure);
+        const signal = plan_build.exposedSignal(classes, exposure);
         try writeClassSignal(writer, arena, types, &signal, sections);
     }
 }
@@ -420,12 +420,12 @@ fn writeClassProperties(
     planned: *const plan.Class,
     sections: custom_code.Sections,
 ) !void {
-    const properties = try plan.mergedProperties(
+    const properties = try plan_build.mergedProperties(
         arena,
         classes,
         planned.properties,
         planned.property_exposures,
-        &plan.exposedProperty,
+        &plan_build.exposedProperty,
     );
     const renders = try arena.alloc(property_mod.PropertyRender, properties.len);
     for (properties, renders) |*property, *slot| {
@@ -467,7 +467,7 @@ fn writeOwnMethod(
     sections: custom_code.Sections,
     override_name: ?[]const u8,
 ) !void {
-    const has_options = method.has_options;
+    const has_options = method.options_name != null;
     if (has_options) try writeOptions(writer, types, method, sections);
 
     try docs.write(writer, arena, method.description, 4, "///");
@@ -535,12 +535,7 @@ fn writeOwnMethod(
         const resolved_argument = types.resolved(argument.type_use.type_id);
         switch (resolved_argument.ref) {
             .enum_ref => |info| {
-                if (info.bitfield) {
-                    try abi_emit.writeBitfieldArgSlot(writer, info.bitfield_bits, index, "        ", source);
-                } else {
-                    try writer.print("        const arg{d}_slot: i64 = @backingInt({s});\n", .{ index, source });
-                }
-                try writer.print("        args[{d}] = @ptrCast(&arg{d}_slot);\n", .{ index, index });
+                try abi_emit.writeEnumArgSlot(writer, info.bitfield_bits, info.bitfield, index, "        ", source);
             },
             else => if (argument.type_use.scalar) |scalar_value| {
                 try abi_emit.writeArgSlot(writer, scalar_value, index, "        ", source);
@@ -752,7 +747,7 @@ fn writeForwardedMethod(
     wrapper_zig: ?[]const u8,
 ) !void {
     const inherited = method.origin.inherited;
-    const has_options = method.has_options;
+    const has_options = method.options_name != null;
 
     try writeInheritedReference(writer, method);
     try writer.writeAll("    pub inline fn ");
@@ -895,14 +890,14 @@ fn writeImports(
     planned: *const plan.Class,
 ) !void {
     const prefix = planned.root_prefix;
-    try writer.print("const builtins = @import(\"{s}builtins/builtins.zig\");\n", .{prefix});
-    try writer.print("const enums = @import(\"{s}enums.zig\");\n", .{prefix});
-    try writer.print("const constants = @import(\"{s}constants.zig\");\n", .{prefix});
-    if (planned.imports.interface) try writer.print("const interface = @import(\"{s}interface.zig\");\n", .{prefix});
-    if (planned.imports.lazy) try writer.print("const lazy = @import(\"{s}lazy.zig\");\n", .{prefix});
-    if (planned.imports.native) try writer.print("const native = @import(\"{s}native.zig\");\n", .{prefix});
+    try imports_mod.writeRootImport(writer, "builtins", prefix, .builtins);
+    try imports_mod.writeRootImport(writer, "enums", prefix, .enums);
+    try imports_mod.writeRootImport(writer, "constants", prefix, .constants);
+    if (planned.imports.interface) try imports_mod.writeRootImport(writer, "interface", prefix, .interface);
+    if (planned.imports.lazy) try imports_mod.writeRootImport(writer, "lazy", prefix, .lazy);
+    if (planned.imports.native) try imports_mod.writeRootImport(writer, "native", prefix, .native);
     try writer.writeAll("const StringName = builtins.StringName;\n");
-    try writer.writeAll("const std = @import(\"std\");\n");
+    try imports_mod.writeStdImport(writer);
 
     try imports_mod.writeClassImportsTail(writer, planned);
 }
@@ -920,6 +915,7 @@ const stream_mod = @import("../emit/stream.zig");
 const virtual_mod = @import("../emit/virtual.zig");
 const class_path = @import("../model/class_path.zig");
 const names = @import("../model/names.zig");
+const plan_build = @import("../model/plan_build.zig");
 const type_pool = @import("../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
 const type_ref = @import("../model/types/ref.zig");
@@ -930,7 +926,7 @@ const common = @import("common.zig");
 const custom_code = @import("custom.zig");
 const default_emit = @import("default_emit.zig");
 const enum_emit = @import("enum_emit.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");
 const result_init = @import("result_init.zig");
 const template_mod = @import("templates.zig");
 const variant_support = @import("variant_support.zig");

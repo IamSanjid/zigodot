@@ -15,12 +15,12 @@ test {
     _ = @import("emit/defaults.zig");
     _ = @import("emit/docs.zig");
     _ = @import("emit/imports.zig");
-    _ = @import("emit/name_cache.zig");
     _ = @import("emit/stream.zig");
     _ = @import("emit/text.zig");
     _ = @import("emit/dispatch.zig");
     _ = @import("emit/output.zig");
     _ = @import("emit/utility.zig");
+    _ = @import("emit/vararg.zig");
 
     _ = @import("overlay/custom.zig");
     _ = @import("overlay/templates.zig");
@@ -47,10 +47,11 @@ test {
     _ = @import("model/types/pool.zig");
     _ = @import("model/types/project.zig");
     _ = @import("model/types/coverage.zig");
+    _ = @import("model/verify/common.zig");
     _ = @import("model/verify/plan.zig");
     _ = @import("model/verify/exposure.zig");
-    _ = @import("model/verify/schema.zig");
     _ = @import("model/verify/lowered.zig");
+    _ = @import("model/verify/class.zig");
 
     _ = @import("bindgen/enum_utils.zig");
     _ = @import("bindgen/abi_emit.zig");
@@ -71,7 +72,7 @@ test {
     _ = @import("bindgen/class.zig");
     _ = @import("bindgen/singleton.zig");
     _ = @import("bindgen/native.zig");
-    _ = @import("bindgen/plan.zig");
+    _ = @import("bindgen/plan/result_init.zig");
     _ = @import("bindgen/plan/imports.zig");
     _ = @import("bindgen/plan/build.zig");
     _ = @import("bindgen/plan/build/class.zig");
@@ -79,9 +80,6 @@ test {
     _ = @import("bindgen/plan/build/defaults.zig");
     _ = @import("bindgen/plan/verify.zig");
     _ = @import("bindgen/plan/verify/facts.zig");
-    _ = @import("bindgen/plan/verify/schema.zig");
-    _ = @import("bindgen/plan/verify/class.zig");
-    _ = @import("bindgen/plan/verify/exposure.zig");
     _ = @import("bindgen/dispatch.zig");
     _ = @import("bindgen/output.zig");
     _ = @import("bindgen/result_init.zig");
@@ -97,7 +95,6 @@ test {
     _ = @import("codegen/templates.zig");
     _ = @import("codegen/overrides.zig");
     _ = @import("codegen/class.zig");
-    _ = @import("codegen/plan.zig");
     _ = @import("codegen/plan/imports.zig");
     _ = @import("codegen/plan/build.zig");
     _ = @import("codegen/plan/build/class.zig");
@@ -105,9 +102,6 @@ test {
     _ = @import("codegen/plan/build/defaults.zig");
     _ = @import("codegen/plan/verify.zig");
     _ = @import("codegen/plan/verify/facts.zig");
-    _ = @import("codegen/plan/verify/schema.zig");
-    _ = @import("codegen/plan/verify/class.zig");
-    _ = @import("codegen/plan/verify/exposure.zig");
     _ = @import("codegen/dispatch.zig");
     _ = @import("codegen/builtin.zig");
     _ = @import("codegen/artifacts.zig");

@@ -396,12 +396,7 @@ fn writeMethod(
     for (method.arguments, 0..) |argument, index| {
         const source = try argSource(arena, argument.name, argument.default, index);
         if (argument.type_use.is_enum) {
-            if (argument.type_use.is_bitfield) {
-                try abi_emit.writeBitfieldArgSlot(writer, argument.type_use.bitfield_bits, index, "    ", source);
-            } else {
-                try writer.print("    const arg{d}_slot: i64 = @backingInt({s});\n", .{ index, source });
-            }
-            try writer.print("    args[{d}] = @ptrCast(&arg{d}_slot);\n", .{ index, index });
+            try abi_emit.writeEnumArgSlot(writer, argument.type_use.bitfield_bits, argument.type_use.is_bitfield, index, "    ", source);
         } else if (argument.type_use.scalar) |scalar_value| {
             try abi_emit.writeArgSlot(writer, scalar_value, index, "    ", source);
         } else {
@@ -515,10 +510,7 @@ fn writeLazyOperator(
 ) !void {
     try writer.writeAll("lazy.Operator(.");
     try writer.writeAll(try names.variantTypeName(arena, builtin));
-    try writer.print(", .{s}, .", .{names.operatorTag(.{
-        .name = operator_name,
-        .right_type = right_type,
-    })});
+    try writer.print(", .{s}, .", .{names.operatorTag(operator_name, right_type)});
     if (right_type) |raw_right| {
         try writer.writeAll(try names.variantTypeName(arena, raw_right));
     } else {
@@ -540,7 +532,7 @@ fn writeConstructor(
     constructor: plan.Constructor,
     types: *const type_pool.TypePool,
 ) !void {
-    const name = try names.constructorName(arena, constructor);
+    const name = try constructor.zigName(arena);
     try docs.write(writer, arena, constructor.description, 0, "///");
     try writer.writeAll("pub fn ");
     try writer.writeAll(name);
@@ -556,12 +548,7 @@ fn writeConstructor(
     for (constructor.arguments, 0..) |argument, index| {
         const source = try argSource(arena, argument.name, null, index);
         if (argument.type_use.is_enum) {
-            if (argument.type_use.is_bitfield) {
-                try abi_emit.writeBitfieldArgSlot(writer, argument.type_use.bitfield_bits, index, "    ", source);
-            } else {
-                try writer.print("    const arg{d}_slot: i64 = @backingInt({s});\n", .{ index, source });
-            }
-            try writer.print("    args[{d}] = @ptrCast(&arg{d}_slot);\n", .{ index, index });
+            try abi_emit.writeEnumArgSlot(writer, argument.type_use.bitfield_bits, argument.type_use.is_bitfield, index, "    ", source);
         } else if (argument.type_use.scalar) |scalar_value| {
             try abi_emit.writeArgSlot(writer, scalar_value, index, "    ", source);
         } else {
@@ -583,7 +570,7 @@ fn writeOperator(
     operator: plan.Operator,
     types: *const type_pool.TypePool,
 ) !void {
-    const name = try names.operatorName(arena, operator);
+    const name = try operator.zigName(arena);
     try docs.write(writer, arena, operator.description, 0, "///");
     try writer.writeAll("pub fn ");
     try writer.writeAll(name);
@@ -675,15 +662,15 @@ fn writeImports(
     builtin: *const plan.Builtin,
     builtins: []const plan.Builtin,
 ) !void {
-    try writer.writeAll("const std = @import(\"std\");\n");
-    try writer.writeAll("const interface = @import(\"../interface.zig\");\n");
-    if (builtin.imports.lazy) try writer.writeAll("const lazy = @import(\"../lazy.zig\");\n");
-    if (builtin.imports.classes) try writer.writeAll("const classes = @import(\"../classes/classes.zig\");\n");
-    if (builtin.imports.enums) try writer.writeAll("const enums = @import(\"../enums.zig\");\n");
-    if (builtin.imports.native) try writer.writeAll("const native = @import(\"../native.zig\");\n");
+    try imports_mod.writeStdImport(writer);
+    try imports_mod.writeRelativeImport(writer, "interface", "builtins", .interface);
+    if (builtin.imports.lazy) try imports_mod.writeRelativeImport(writer, "lazy", "builtins", .lazy);
+    if (builtin.imports.classes) try imports_mod.writeRelativeImport(writer, "classes", "builtins", .classes);
+    if (builtin.imports.enums) try imports_mod.writeRelativeImport(writer, "enums", "builtins", .enums);
+    if (builtin.imports.native) try imports_mod.writeRelativeImport(writer, "native", "builtins", .native);
     for (builtins) |other| {
         if (std.mem.eql(u8, other.name, builtin.name)) continue;
-        try writer.print("const {s} = @import(\"{s}.zig\").{s};\n", .{ other.name, other.file_name, other.name });
+        try imports_mod.writeSiblingTypeImport(writer, other.name, other.file_name);
     }
 }
 
@@ -888,6 +875,7 @@ const Io = std.Io;
 const diagnostics = @import("../diagnostics.zig");
 const aggregator = @import("../emit/aggregator.zig");
 const docs = @import("../emit/docs.zig");
+const imports_mod = @import("../emit/imports.zig");
 const stream_mod = @import("../emit/stream.zig");
 const text = @import("../emit/text.zig");
 const class_path = @import("../model/class_path.zig");
@@ -899,7 +887,7 @@ const common = @import("common.zig");
 const custom_code = @import("custom.zig");
 const default_emit = @import("default_emit.zig");
 const enum_emit = @import("enum_emit.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");
 const plan_imports = @import("plan/imports.zig");
 const result_init = @import("result_init.zig");
 const template_mod = @import("templates.zig");

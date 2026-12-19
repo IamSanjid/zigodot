@@ -124,10 +124,6 @@ fn emitBuiltin(
         try custom_code.writeIndented(writer, rendered, 4);
     }
 
-    if (plan.packedArraySpec(builtin.name)) |spec| {
-        try writePackedArrayAccessors(writer, arena, builtin.name, builtin.file_name, spec.element);
-    }
-
     for (custom_sections.methods) |section| {
         try custom_code.writeIndented(writer, section.code, 4);
     }
@@ -352,11 +348,7 @@ fn writeVarargMethod(
     const resolved_return = types.resolved(method.returns.type_id);
     try writeResolvedType(writer, resolved_return, builtin.name, builtin.top_level);
     try writer.writeAll(" {\n");
-    try writer.writeAll("        var encoded_vargs = variant_args.varArgs(vargs);\n");
-    try writer.writeAll("        defer encoded_vargs.deinit();\n\n");
-    try writer.writeAll("        var binding_vargs: [vargs.len]bindings.builtins.Variant = undefined;\n");
-    try writer.writeAll("        inline for (encoded_vargs.get(), 0..) |value, i| {\n");
-    try writer.writeAll("            binding_vargs[i] = value.toBinding();\n        }\n");
+    try vararg_emit.writeBindingBridge(writer, "        ");
 
     if (resolved_return.ref.isVoid()) {
         try writer.writeAll("        ");
@@ -455,7 +447,7 @@ fn writeConstructor(
     types: *const type_pool.TypePool,
     constructor: plan.Constructor,
 ) !void {
-    const name = try names.constructorName(arena, constructor);
+    const name = try constructor.zigName(arena);
     try docs.write(writer, arena, constructor.description, 4, "///");
     try writer.writeAll("    pub inline fn ");
     try names.writeRawIdent(writer, name);
@@ -496,7 +488,7 @@ fn writeOperator(
     types: *const type_pool.TypePool,
     operator: plan.Operator,
 ) !void {
-    const name = try names.operatorName(arena, operator);
+    const name = try operator.zigName(arena);
     try docs.write(writer, arena, operator.description, 4, "///");
     try writer.writeAll("    pub inline fn ");
     try names.writeRawIdent(writer, name);
@@ -621,67 +613,14 @@ fn writeImports(
     builtin: *const plan.Builtin,
     options: Options,
 ) !void {
-    try writer.print("const bindings = @import(\"{s}\");\n", .{options.bindings_module});
-    try writer.writeAll("const dispatcher = @import(\"../../dispatcher.zig\");\n");
-    try writer.writeAll("const builtins = @import(\"../builtins.zig\");\n");
-    if (builtin.imports.classes) try writer.writeAll("const classes = @import(\"../../classes/classes.zig\");\n");
-    if (builtin.imports.enums) try writer.writeAll("const enums = @import(\"../../enums.zig\");\n");
-    if (builtin.imports.native) try writer.writeAll("const native = @import(\"../../native.zig\");\n");
-    if (builtin.imports.std) try writer.writeAll("const std = @import(\"std\");\n");
-    if (builtin.imports.variant_args) try writer.writeAll("const variant_args = @import(\"../../variant_args.zig\");\n");
-}
-
-fn writePackedArrayAccessors(
-    writer: *Io.Writer,
-    arena: Allocator,
-    class_name: []const u8,
-    file_name: []const u8,
-    element: []const u8,
-) !void {
-    const snake = file_name;
-    const index_code = try std.fmt.allocPrint(
-        arena,
-        "\npub inline fn index(self: *{s}, p_index: i64) *{s} {{\n" ++
-            "    return @ptrCast(@alignCast(dispatcher.dispatch(.{s}_operator_index, .{{ self, p_index }})));\n" ++
-            "}}\n",
-        .{ class_name, element, snake },
-    );
-    const index_const_code = try std.fmt.allocPrint(
-        arena,
-        "\npub inline fn indexConst(self: *const {s}, p_index: i64) *const {s} {{\n" ++
-            "    return @ptrCast(@alignCast(dispatcher.dispatch(.{s}_operator_index_const, .{{ self, p_index }})));\n" ++
-            "}}\n",
-        .{ class_name, element, snake },
-    );
-    const as_slice_code = try std.fmt.allocPrint(
-        arena,
-        "\n" ++
-            "/// Mutable view (forces a COW detach).\n" ++
-            "pub inline fn asSlice(self: *{s}) []{s} {{\n" ++
-            "    const len: usize = @intCast(self.size());\n" ++
-            "    if (len == 0) return &.{{}};\n" ++
-            "    const start = self.index(0);\n" ++
-            "    return @as([*]{s}, @ptrCast(start))[0..len];\n" ++
-            "}}\n",
-        .{ class_name, element, element },
-    );
-    const as_slice_const_code = try std.fmt.allocPrint(
-        arena,
-        "\n" ++
-            "/// Read-only view. Invalid after the array is modified or freed.\n" ++
-            "pub inline fn asSliceConst(self: *const {s}) []const {s} {{\n" ++
-            "    const len: usize = @intCast(self.size());\n" ++
-            "    if (len == 0) return &.{{}};\n" ++
-            "    const start = self.indexConst(0);\n" ++
-            "    return @as([*]const {s}, @ptrCast(start))[0..len];\n" ++
-            "}}\n",
-        .{ class_name, element, element },
-    );
-
-    try custom_code.writeIndented(writer, index_code, 4);
-    try custom_code.writeIndented(writer, index_const_code, 4);
-    try custom_code.writeIndented(writer, as_slice_code, 4);
-    try custom_code.writeIndented(writer, as_slice_const_code, 4);
+    try imports_mod.writeBindingsImport(writer, options.bindings_module);
+    try imports_mod.writeRelativeImport(writer, "dispatcher", "builtins/generated", .dispatcher);
+    try imports_mod.writeRelativeImport(writer, "builtins", "builtins/generated", .builtins);
+    if (builtin.imports.classes) try imports_mod.writeRelativeImport(writer, "classes", "builtins/generated", .classes);
+    if (builtin.imports.enums) try imports_mod.writeRelativeImport(writer, "enums", "builtins/generated", .enums);
+    if (builtin.imports.native) try imports_mod.writeRelativeImport(writer, "native", "builtins/generated", .native);
+    if (builtin.imports.std) try imports_mod.writeStdImport(writer);
+    if (builtin.imports.variant_args) try imports_mod.writeRelativeImport(writer, "variant_args", "builtins/generated", .variant_args);
 }
 
 test "codegen builtin renderer compiles" {
@@ -697,6 +636,7 @@ test "builtin import lines follow the planned import facts" {
     const plain: plan.Builtin = .{
         .name = "Plain",
         .size = null,
+        .alignment = 8,
         .top_level = false,
         .self_type = "Plain",
     };
@@ -714,6 +654,7 @@ test "builtin import lines follow the planned import facts" {
     const typed: plan.Builtin = .{
         .name = "Typed",
         .size = null,
+        .alignment = 8,
         .top_level = false,
         .self_type = "Typed",
         .imports = .{ .classes = true, .enums = true, .native = true, .std = true },
@@ -735,6 +676,7 @@ test "builtin import lines follow the planned import facts" {
     const vararg: plan.Builtin = .{
         .name = "Vararg",
         .size = null,
+        .alignment = 8,
         .top_level = false,
         .self_type = "Vararg",
         .imports = .{ .variant_args = true },
@@ -768,6 +710,7 @@ test "vararg builtin wrapper encodes through variant_args and bridges binding va
     const builtin: plan.Builtin = .{
         .name = "Callable",
         .size = null,
+        .alignment = 8,
         .top_level = true,
         .self_type = "Callable",
     };
@@ -809,6 +752,7 @@ test "builtin custom code std use is planned" {
     const builtin: plan.Builtin = .{
         .name = "Plain",
         .size = null,
+        .alignment = 8,
         .top_level = true,
         .self_type = "builtins.Plain",
     };
@@ -838,43 +782,6 @@ test "builtin custom code std use is planned" {
     var template_imports: plan.Imports = .{};
     try plan_imports.accountBuiltinFlags(arena, &template_imports, &builtin, .{}, &template_only);
     try std.testing.expect(template_imports.std);
-}
-
-test "packed array accessors render the former custom overlays exactly" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-
-    var buffer: [4096]u8 = undefined;
-    var writer: Io.Writer = .fixed(&buffer);
-    try writePackedArrayAccessors(&writer, arena_state.allocator(), "PackedByteArray", "packed_byte_array", "u8");
-
-    try std.testing.expectEqualStrings(
-        "\n" ++
-            "    pub inline fn index(self: *PackedByteArray, p_index: i64) *u8 {\n" ++
-            "        return @ptrCast(@alignCast(dispatcher.dispatch(.packed_byte_array_operator_index, .{ self, p_index })));\n" ++
-            "    }\n" ++
-            "\n" ++
-            "    pub inline fn indexConst(self: *const PackedByteArray, p_index: i64) *const u8 {\n" ++
-            "        return @ptrCast(@alignCast(dispatcher.dispatch(.packed_byte_array_operator_index_const, .{ self, p_index })));\n" ++
-            "    }\n" ++
-            "\n" ++
-            "    /// Mutable view (forces a COW detach).\n" ++
-            "    pub inline fn asSlice(self: *PackedByteArray) []u8 {\n" ++
-            "        const len: usize = @intCast(self.size());\n" ++
-            "        if (len == 0) return &.{};\n" ++
-            "        const start = self.index(0);\n" ++
-            "        return @as([*]u8, @ptrCast(start))[0..len];\n" ++
-            "    }\n" ++
-            "\n" ++
-            "    /// Read-only view. Invalid after the array is modified or freed.\n" ++
-            "    pub inline fn asSliceConst(self: *const PackedByteArray) []const u8 {\n" ++
-            "        const len: usize = @intCast(self.size());\n" ++
-            "        if (len == 0) return &.{};\n" ++
-            "        const start = self.indexConst(0);\n" ++
-            "        return @as([*]const u8, @ptrCast(start))[0..len];\n" ++
-            "    }\n",
-        writer.buffered(),
-    );
 }
 
 test "planned member types render scalars and declared builtins" {
@@ -920,7 +827,9 @@ const Io = std.Io;
 
 const api_options = @import("../cli/api_options.zig");
 const docs = @import("../emit/docs.zig");
+const imports_mod = @import("../emit/imports.zig");
 const stream_mod = @import("../emit/stream.zig");
+const vararg_emit = @import("../emit/vararg.zig");
 const class_path = @import("../model/class_path.zig");
 const names = @import("../model/names.zig");
 const type_pool = @import("../model/types/pool.zig");
@@ -929,7 +838,7 @@ const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");
 const function_metadata = @import("function_metadata.zig");
 const overrides = @import("overrides.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");
 const plan_imports = @import("plan/imports.zig");
 const template_mod = @import("templates.zig");
 const type_mapping = @import("type_mapping.zig");

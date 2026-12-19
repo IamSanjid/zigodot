@@ -1,13 +1,8 @@
-pub const writeFile = names.writeFile;
 pub const writeConstant = names.writeConstant;
-pub const writeEnumVariant = names.writeEnumVariant;
 pub const writeArgument = names.writeArgument;
 pub const writeField = names.writeField;
-pub const writeProperty = names.writeProperty;
 pub const writeMethod = names.writeMethod;
 pub const writeFunc = names.writeFunc;
-pub const writeTypeName = names.writeTypeName;
-pub const writeSignal = names.writeSignal;
 
 pub const Description = []const []const u8;
 

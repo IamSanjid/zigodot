@@ -7,8 +7,8 @@ pub fn buildClasses(
     shared: []const lowered.Class,
     options: Options,
     templates: *const template_mod.Set,
-) ![]const Class {
-    const classes = try arena.alloc(Class, resolver.infos.len);
+) ![]const plan.Class {
+    const classes = try arena.alloc(plan.Class, resolver.infos.len);
 
     var cache: ProjectionCache = .{};
 
@@ -57,7 +57,7 @@ fn buildClass(
     shared_classes: []const lowered.Class,
     class_index: usize,
     cache: *ProjectionCache,
-) !Class {
+) !plan.Class {
     const class = info.class;
     const shared = shared_classes[class_index];
 
@@ -68,14 +68,13 @@ fn buildClass(
     const planned_virtuals = try projectClassVirtuals(arena, pool, resolver, real_name, info, shared_classes, class_index, cache);
     const planned_methods = try projectClassMethods(arena, pool, resolver, real_name, shared_classes, class_index, cache);
 
-    const inherited_name: ?[]const u8 = if (shared.ancestors.len == 0) null else shared.ancestors[0];
-    const planned: Class = .{
+    const planned: plan.Class = .{
         .name = shared.name,
         .zig_class_name = shared.zig_class_name,
         .root_prefix = shared.root_prefix,
         .api_type = shared.api_type,
-        .inherits = inherited_name,
-        .inherits_zig = if (inherited_name) |base| resolver.zigClassName(base) else null,
+        .inherits = shared.inherits,
+        .inherits_zig = if (shared.inherits) |base| resolver.zigClassName(base) else null,
         .docs = shared.docs,
         .path = shared.path,
         .custom_path = shared.path,
@@ -101,21 +100,24 @@ fn buildClassEnums(
     resolver: *TypeResolver,
     shared_classes: []const lowered.Class,
     class_index: usize,
-) ![]const ClassEnum {
-    var enums: std.ArrayList(ClassEnum) = .empty;
+) ![]const plan.ClassEnum {
+    var enums: std.ArrayList(plan.ClassEnum) = .empty;
     var seen: std.ArrayList([]const u8) = .empty;
     var current: ?usize = class_index;
     while (current) |index| {
         const shared = shared_classes[index];
         const declaring = resolver.classInfo(shared.name) orelse {
-            shared_verify.report("Class {s}: enum owner is not a resolver class", .{shared.name});
+            common_verify.report("Class {s}: enum owner is not a resolver class", .{shared.name});
             return error.MissingEnumOwner;
         };
         for (shared.enums) |class_enum| {
-            if (containsName(seen.items, class_enum.name)) continue;
+            if (names.containsName(seen.items, class_enum.name)) continue;
             try seen.append(arena, class_enum.name);
             try enums.append(arena, .{
                 .name = class_enum.name,
+                .zig_name = class_enum.zig_name,
+                .is_bitfield = class_enum.is_bitfield,
+                .values = class_enum.values,
                 .binding_path = try class_path.bindingName(arena, declaring.class),
             });
         }
@@ -130,8 +132,9 @@ const Io = std.Io;
 
 const class_path = @import("../../../model/class_path.zig");
 const lowered = @import("../../../model/lowered.zig");
+const names = @import("../../../model/names.zig");
 const plan_build = @import("../../../model/plan_build.zig");
-const shared_verify = @import("../../../model/verify/plan.zig");
+const common_verify = @import("../../../model/verify/common.zig");
 const type_pool = @import("../../../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
 const type_resolver = @import("../../../model/types/resolver.zig");
@@ -140,9 +143,7 @@ const Options = @import("../../Options.zig");
 const custom_code = @import("../../custom.zig");
 const template_mod = @import("../../templates.zig");
 
-const plan_mod = @import("../../plan.zig");
-const Class = plan_mod.Class;
-const ClassEnum = plan_mod.ClassEnum;
+const plan = @import("../../../model/plan.zig");
 const ProjectionCache = plan_build.ProjectionCache;
 const projectClassConstants = plan_build.projectClassConstants;
 const projectClassProperties = plan_build.projectClassProperties;
@@ -150,9 +151,8 @@ const buildConstantExposures = plan_build.buildConstantExposures;
 const buildPropertyExposures = plan_build.buildPropertyExposures;
 
 const shared_build = @import("../imports.zig");
-const ClassImportBuilder = shared_build.ClassImportBuilder;
+const ClassImportBuilder = plan_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
-const containsName = shared_build.containsName;
 
 const plan_members = @import("members.zig");
 const projectClassSignals = plan_members.projectClassSignals;

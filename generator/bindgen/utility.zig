@@ -45,11 +45,12 @@ pub fn writeCategory(
 
     const sections = (try custom_code.read(arena, io, options.custom_root, relative_path, options.custom_cache)) orelse custom_code.Sections{};
     try custom_code.writeRaw(writer, sections.imports);
-    try writer.writeAll("\nconst builtins = @import(\"../builtins/builtins.zig\");\n");
-    try writer.writeAll("const classes = @import(\"../classes/classes.zig\");\n");
-    try writer.writeAll("const interface = @import(\"../interface.zig\");\n");
-    try writer.writeAll("const lazy = @import(\"../lazy.zig\");\n");
-    try writer.writeAll("const enums = @import(\"../enums.zig\");\n");
+    try writer.writeByte('\n');
+    try imports_mod.writeRelativeImport(writer, "builtins", "utility", .builtins);
+    try imports_mod.writeRelativeImport(writer, "classes", "utility", .classes);
+    try imports_mod.writeRelativeImport(writer, "interface", "utility", .interface);
+    try imports_mod.writeRelativeImport(writer, "lazy", "utility", .lazy);
+    try imports_mod.writeRelativeImport(writer, "enums", "utility", .enums);
 }
 
 pub fn writeAggregator(
@@ -80,11 +81,11 @@ fn writeFunction(
         try writer.writeAll(", ");
         try names.writeArgName(writer, argument.name, 0);
         try writer.writeAll(": ");
-        try writePublicType(writer, types, argument.type_use);
+        try writer.writeAll(argument.type_use.publicZig(types));
     }
     if (function.is_vararg) try writer.writeAll(", vargs: anytype");
     try writer.writeAll(") ");
-    try writePublicType(writer, types, function.returns);
+    try writer.writeAll(function.returns.publicZig(types));
     try writer.writeAll(" {\n");
 
     try writer.print("    var args: [{d}", .{function.arguments.len});
@@ -94,12 +95,7 @@ fn writeFunction(
     for (function.arguments, 0..) |argument, index| {
         const source = try names.argName(arena, argument.name, 0);
         if (argument.type_use.is_enum) {
-            if (argument.type_use.is_bitfield) {
-                try abi_emit.writeBitfieldArgSlot(writer, argument.type_use.bitfield_bits, index, "    ", source);
-            } else {
-                try writer.print("    const arg{d}_slot: i64 = @backingInt({s});\n", .{ index, source });
-            }
-            try writer.print("    args[{d}] = @ptrCast(&arg{d}_slot);\n", .{ index, index });
+            try abi_emit.writeEnumArgSlot(writer, argument.type_use.bitfield_bits, argument.type_use.is_bitfield, index, "    ", source);
         } else if (argument.type_use.scalar) |scalar_value| {
             try abi_emit.writeArgSlot(writer, scalar_value, index, "    ", source);
         } else {
@@ -171,11 +167,6 @@ fn writeFunction(
     try writer.writeAll("}\n");
 }
 
-fn writePublicType(writer: *Io.Writer, types: *const TypePool, type_use: plan.TypeUse) !void {
-    if (type_use.scalar) |scalar_value| return writer.writeAll(scalar_value.public_type);
-    try writer.writeAll(types.resolved(type_use.type_id).zig);
-}
-
 test "planned utility functions render without schema access" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
@@ -219,6 +210,7 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const docs = @import("../emit/docs.zig");
+const imports_mod = @import("../emit/imports.zig");
 const stream_mod = @import("../emit/stream.zig");
 const emit_utility = @import("../emit/utility.zig");
 const class_path = @import("../model/class_path.zig");
@@ -229,5 +221,5 @@ const Options = @import("Options.zig");
 const abi_emit = @import("abi_emit.zig");
 const common = @import("common.zig");
 const custom_code = @import("custom.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");
 const result_init = @import("result_init.zig");

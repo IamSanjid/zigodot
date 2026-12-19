@@ -36,14 +36,14 @@ pub fn plannedArtifacts(arena: Allocator, inputs: ArtifactInputs, spec: Spec) !a
     var api_types: std.ArrayList([]const u8) = .empty;
     for (inputs.classes) |planned_class| {
         const api_type = planned_class.api_type orelse continue;
-        if (imports_mod.contains(api_types.items, api_type)) continue;
+        if (names.containsName(api_types.items, api_type)) continue;
         try api_types.append(arena, api_type);
         try set.add(try class_path.apiAggregatorFile(arena, api_type));
     }
 
     var categories: std.ArrayList([]const u8) = .empty;
     for (inputs.utility_categories) |category| {
-        if (imports_mod.contains(categories.items, category.name)) continue;
+        if (names.containsName(categories.items, category.name)) continue;
         try categories.append(arena, category.name);
         try set.add(try class_path.utilityFile(arena, category.file_name));
     }
@@ -118,6 +118,6 @@ const Allocator = std.mem.Allocator;
 const artifact_set = @import("../artifact_set.zig");
 const manifest_mod = @import("../manifest.zig");
 const class_path = @import("../model/class_path.zig");
-const model_plan = @import("../model/plan.zig");
-const UtilityCategory = model_plan.UtilityCategory;
-const imports_mod = @import("imports.zig");
+const names = @import("../model/names.zig");
+const plan = @import("../model/plan.zig");
+const UtilityCategory = plan.UtilityCategory;

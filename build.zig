@@ -147,6 +147,10 @@ pub fn build(b: *std.Build) !void {
         .builtin_build_conf = gdext_builtin_build_conf,
         .member_initialization = gdext_member_init,
         .strip_deprecation = gdext_strip_deprecation,
+        .extension_api_json = gdext_extension_api_json,
+        .interface_json = gdext_interface_json,
+        .bindgen_output_dir = gdext_bindgen_output_dir,
+        .codegen_output_dir = gdext_codegen_output_dir,
     });
     generated_tree_check.step.dependOn(&run_bindgen.step);
     generated_tree_check.step.dependOn(&run_codegen.step);

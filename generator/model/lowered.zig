@@ -1,3 +1,6 @@
+//! Schema-shaped records of the lowering stage, before backend plan projection.
+//! Type uses carry interned semantic ids, not pool ids; provenance `site` lives here only.
+
 pub const Lowered = struct {
     builtins: []const Builtin,
     classes: []const Class,

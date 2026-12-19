@@ -20,14 +20,15 @@ through a shared reader.
 - one shared lowered declaration form per run (`model/lowered.zig`) checked
   before projection by `model/verify/lowered.zig`, which takes no schema input;
   type identity is interned for the run in `model/types/semantic.zig`
-- each backend plan is types-only in `plan.zig` plus a `plan/` directory:
+- each backend plan's records are the shared backend-facing records in
+  `model/plan.zig`, plus a `plan/` directory per backend:
   `plan/build.zig` and `plan/build/{class,members,defaults}.zig` project,
-  `plan/verify.zig` and `plan/verify/{facts,schema,class,exposure}.zig` check,
-  and `plan/imports.zig` holds import and generated-path accounting
+  `plan/verify.zig` and `plan/verify/facts.zig` check, and
+  `plan/imports.zig` holds import and generated-path accounting
 - each backend plan projects presentation facts (spellings, imports, default
   classification, bindgen result-init) into its own `TypePool`, records the
-  shared semantic id on every type use, and is verified against the schema
-  before any output exists
+  shared semantic id on every type use, and is verified against its own plan
+  pools and records before any output exists; no verifier re-reads the schema
 - generated output flattening: lowered classes keep own members plus ordered
   exposure refs, and renderers flatten inherited wrappers and aliases into each
   class file. Inherited doc text stays at the owner and derived sites get one
@@ -65,9 +66,8 @@ through a shared reader.
 - `zig build gen` post-generation check (`checks.zig`): both plans are rebuilt
   with the build options, their manifests must match the persisted manifests and
   the files on disk, and a missing manifest fails with a regenerate instruction
-- run-scoped caches: `overlay/custom.Reader` reads each custom path once per
-  run (misses included) through each backend's `Options.custom_cache`, and
-  `emit/name_cache.zig` memoizes naming conversions per render
+- run-scoped cache: `overlay/custom.Reader` reads each custom path once per
+  run (misses included) through each backend's `Options.custom_cache`
 - `--benchmark` adds a per-phase table and arena high-water mark to a direct
   generator run
 - shared emitter helpers: the streaming writer (`emit/stream.zig`), the
@@ -76,7 +76,8 @@ through a shared reader.
   and duplication patterns
 - plan tests are concern files under `generator/tests/`:
   `bindgen_plan_build.zig`, `bindgen_plan_verify.zig`, `codegen_plan_build.zig`,
-  and `codegen_plan_verify.zig`; `generator/tests.zig` is a thin root over them
+  and `codegen_plan_verify.zig`; `generator/tests.zig` aggregates them with
+  production-module inline tests
 - bindgen output (interface, classes, builtins, utility, global constants/enums,
   native aliases, singletons) and codegen output (classes, utility, generated
   builtins, constants/enums/native/singletons)
@@ -132,10 +133,11 @@ API `int` metadata selects the public Zig width while ptrcall stays canonical
 
 ### Backend helper overlap
 
-The two class renderers still own their aggregator drivers and five per-file
+The two class renderers share their aggregator drivers through
+`emit/class_module.zig` (`prepare`/`finish`) and still own five per-file
 `writeImports` functions. The shared aggregator scaffolding, stream setup, and
-optional-string writer already live in `emit/`; the remaining overlap is backend
-policy and was kept separate on purpose.
+optional-string writer live in `emit/`; the remaining overlap is backend policy
+and was kept separate on purpose.
 
 ### Checked capacities
 
@@ -164,14 +166,19 @@ of the 2,448 `.zig` files under `src/godot` on the current tree. Formatting
 policy belongs to the deferred generated-code validation work; only the
 hand-written sources under `generator/` are kept formatted.
 
-### Cross-backend verification duplication
+### Verification ownership
 
-`model/decl.zig` and `model/verify/plan.zig` own the shared declaration list and
-type-use checks, and `model/verify/lowered.zig` owns the structural pass. Each
-backend's `plan/verify/` still owns its schema cross-check and surface
-verifiers, so the two check implementations overlap. Consolidating the
-duplicated schema checks is the remaining cross-backend step; layout, imports,
-and class aggregation stay backend-owned.
+`model/verify/common.zig` owns the stage-neutral error and reporting
+vocabulary, `model/verify/lowered.zig` owns the lowered structural pass,
+`model/verify/plan.zig` owns the shared plan pool/type-use checks, and
+`model/verify/{class,exposure}.zig` own the plan-local class and inherited
+exposure checks. Each backend's `plan/verify.zig` adds only its own surface
+pins (options, defaults, bindgen result-init, singleton fact, and
+empty-field pins for the other backend's facts) over the shared checks. The
+schema cross-check phase is gone: projection owns spellings, imports, counts,
+and ordering from the lowered form, and the verifiers check plan-local facts
+and plan-born strings only. The import graph of every verifier file is pinned
+in `.notes/layer-check/layers_scan.zig`.
 
 ### Unsupported vararg return types
 

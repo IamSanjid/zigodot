@@ -6,7 +6,7 @@ pub fn projectClassMethods(
     shared_classes: []const lowered.Class,
     class_index: usize,
     cache: *ProjectionCache,
-) ![]const ClassMethod {
+) ![]const plan.ClassMethod {
     const planned = try plan_build.projectClassMethods(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
     for (planned, shared_classes[class_index].methods) |*method, shared_method| {
         if (!shared_method.is_virtual and !shared_method.is_vararg and
@@ -27,8 +27,8 @@ pub fn buildMethodExposures(
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
     class_index: usize,
-    classes: []const Class,
-) ![]const ClassMethodExposure {
+    classes: []const plan.Class,
+) ![]const plan.ClassMethodExposure {
     return plan_build.buildMethodExposures(arena, resolver, info, shared_classes, class_index, classes, hooks);
 }
 
@@ -40,7 +40,7 @@ pub fn projectClassSignals(
     shared_classes: []const lowered.Class,
     class_index: usize,
     cache: *ProjectionCache,
-) ![]const ClassSignal {
+) ![]const plan.ClassSignal {
     return plan_build.projectClassSignals(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
 }
 
@@ -48,8 +48,8 @@ pub fn buildSignalExposures(
     arena: Allocator,
     shared_classes: []const lowered.Class,
     class_index: usize,
-    classes: []const Class,
-) ![]const ClassSignalExposure {
+    classes: []const plan.Class,
+) ![]const plan.ClassSignalExposure {
     return plan_build.buildSignalExposures(arena, shared_classes, class_index, classes);
 }
 
@@ -62,7 +62,7 @@ pub fn projectClassVirtuals(
     shared_classes: []const lowered.Class,
     class_index: usize,
     cache: *ProjectionCache,
-) ![]const ClassVirtual {
+) ![]const plan.ClassVirtual {
     _ = info;
     return plan_build.projectClassVirtuals(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
 }
@@ -73,8 +73,8 @@ pub fn buildVirtualExposures(
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
     class_index: usize,
-    classes: []const Class,
-) ![]const ClassVirtualExposure {
+    classes: []const plan.Class,
+) ![]const plan.ClassVirtualExposure {
     const exposures = try plan_build.buildVirtualExposures(arena, resolver, info, shared_classes, class_index, classes, hooks);
     const class = shared_classes[class_index];
     for (exposures, class.inherited.virtuals) |*exposure, ref| {
@@ -88,7 +88,7 @@ pub fn buildVirtualExposures(
 fn fillSignalArgument(
     arena: Allocator,
     pool: *TypePool,
-    argument: *ClassSignalArgument,
+    argument: *plan.ClassSignalArgument,
     shared: lowered.ClassSignalArgument,
 ) !void {
     _ = arena;
@@ -103,7 +103,7 @@ fn fillSignalArgument(
 fn fillClassReturn(
     pool: *TypePool,
     resolver: *TypeResolver,
-    returns: *ClassReturn,
+    returns: *plan.ClassReturn,
     method: *const lowered.ClassMethod,
 ) void {
     _ = method;
@@ -124,7 +124,7 @@ fn inheritedVirtualName(
 ) ![]const u8 {
     const ancestor_name = class.ancestors[ref.ancestor_index];
     const base = resolver.classInfo(ancestor_name) orelse {
-        shared_verify.report(
+        common_verify.report(
             "Class {s}: codegen forwarder ancestor `{s}` is not a resolver class",
             .{ class.name, ancestor_name },
         );
@@ -139,8 +139,8 @@ fn buildOptionFields(
     resolver: *TypeResolver,
     real_name: []const u8,
     decls: []const lowered.ClassMethodArgument,
-) ![]const OptionField {
-    var fields: std.ArrayList(OptionField) = .empty;
+) ![]const plan.OptionField {
+    var fields: std.ArrayList(plan.OptionField) = .empty;
     for (decls) |argument| {
         const default_value = argument.default_value orelse continue;
         const parsed = defaults.parseDefault(argument.type, default_value);
@@ -187,7 +187,7 @@ fn baseVirtualName(
     raw_name: []const u8,
 ) ![]const u8 {
     const base = resolver.baseInfo(info) orelse {
-        shared_verify.report(
+        common_verify.report(
             "Class {s}: inherited virtual `{s}` has no base class to alias",
             .{ class.name, raw_name },
         );
@@ -203,24 +203,14 @@ const defaults = @import("../../../model/defaults.zig");
 const lowered = @import("../../../model/lowered.zig");
 const names = @import("../../../model/names.zig");
 const plan_build = @import("../../../model/plan_build.zig");
-const shared_verify = @import("../../../model/verify/plan.zig");
+const common_verify = @import("../../../model/verify/common.zig");
 const type_pool = @import("../../../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
 const type_resolver = @import("../../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const type_mapping = @import("../../type_mapping.zig");
 
-const plan_mod = @import("../../plan.zig");
-const Class = plan_mod.Class;
-const ClassMethodExposure = plan_mod.ClassMethodExposure;
-const ClassSignalExposure = plan_mod.ClassSignalExposure;
-const ClassVirtualExposure = plan_mod.ClassVirtualExposure;
-const ClassSignal = plan_mod.ClassSignal;
-const ClassSignalArgument = plan_mod.ClassSignalArgument;
-const ClassVirtual = plan_mod.ClassVirtual;
-const ClassMethod = plan_mod.ClassMethod;
-const ClassReturn = plan_mod.ClassReturn;
-const OptionField = plan_mod.OptionField;
+const plan = @import("../../../model/plan.zig");
 const ProjectionCache = plan_build.ProjectionCache;
 
 const plan_defaults = @import("defaults.zig");

@@ -672,15 +672,6 @@ fn nativeMemberRef(member_type: NativeMemberType) TypeRef {
     };
 }
 
-pub fn countNativeMembers(format: []const u8) usize {
-    var count: usize = 0;
-    var split = std.mem.splitScalar(u8, format, ';');
-    while (split.next()) |text| {
-        if (c_type.parseMember(text) != null) count += 1;
-    }
-    return count;
-}
-
 fn classifyNativeMember(
     schema: Schema,
     resolver: *TypeResolver,
@@ -794,9 +785,7 @@ fn lowerUtilityTypeUse(
     };
 }
 
-test "native member declarations parse and count" {
-    const format = "const void* p_binding; uint32_t version; ObjectID id = 0; MyStruct* p_next;";
-    try std.testing.expectEqual(@as(usize, 4), countNativeMembers(format));
+test "native member declarations parse" {
     const parsed = c_type.parseMember("uint32_t version").?;
     try std.testing.expectEqualStrings("version", parsed.name);
     try std.testing.expectEqualStrings("uint32_t", parsed.raw_type);

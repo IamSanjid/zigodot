@@ -75,9 +75,9 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const class_path = @import("../model/class_path.zig");
-const model_plan = @import("../model/plan.zig");
-const UtilityCategory = model_plan.UtilityCategory;
-const UtilityFunction = model_plan.UtilityFunction;
+const plan = @import("../model/plan.zig");
+const UtilityCategory = plan.UtilityCategory;
+const UtilityFunction = plan.UtilityFunction;
 const type_pool = @import("../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
 const aggregator = @import("aggregator.zig");

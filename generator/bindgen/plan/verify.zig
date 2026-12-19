@@ -1,77 +1,51 @@
-pub fn verify(
-    plan: *const Plan,
-    api: *const Api,
-    io: Io,
-    options: Options,
-    templates: *const template_mod.Set,
-) !void {
-    var bundle: shared_verify.Diagnostics = .{};
-    shared_verify.beginBundle(&bundle);
-    defer shared_verify.endBundle();
+pub fn verify(planned: *const Plan) !void {
+    var bundle: common_verify.Diagnostics = .{};
+    common_verify.beginBundle(&bundle);
+    defer common_verify.endBundle();
 
-    verifyAgainstSchema(plan, api, &bundle, io, options, templates) catch |err| {
-        _ = bundle.finish() catch {};
-        return err;
-    };
-    verifyStructure(plan, &bundle) catch |err| {
+    verifyStructure(planned, &bundle) catch |err| {
         _ = bundle.finish() catch {};
         return err;
     };
 }
 
-fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !void {
-    try shared_verify.verifyTypePool(&plan.types);
-
-    try declaration.verifyList(Declaration, plan.declarations, .{
-        .builtin = plan.builtins,
-        .class = plan.classes,
-        .global_constant = plan.globals.constants,
-        .global_enum = plan.globals.enums,
-        .native_structure = plan.native_structures,
-        .singleton = plan.singletons,
-        .utility_function = plan.utility_functions,
-    });
-
-    for (plan.builtins) |builtin| {
+fn verifyStructure(planned: *const Plan, diagnostics: *common_verify.Diagnostics) !void {
+    for (planned.builtins) |builtin| {
         diagnostics.beginDeclaration(.builtin, builtin.name);
-        diagnostics.check(builtin.name, "builtin name", shared_verify.verifyNonEmpty("builtin name", builtin.name));
+        diagnostics.check(builtin.name, "builtin file name", common_verify.verifyNonEmpty("builtin file name", builtin.file_name));
+        diagnostics.check(builtin.name, "builtin facts", verifyBuiltinFacts(builtin));
         if (builtin.layout) |members| {
             for (members) |member| {
                 diagnostics.check(
                     member.name,
-                    "builtin member name",
-                    shared_verify.verifyNonEmpty("builtin member name", member.name),
-                );
-                diagnostics.check(
-                    member.name,
                     "builtin member type",
-                    shared_verify.verifyBuiltinMemberType(&plan.types, member),
+                    shared_verify.verifyBuiltinMemberType(&planned.types, member),
                 );
             }
         }
         for (builtin.methods) |method| {
             diagnostics.check(
                 method.name,
-                "builtin method name",
-                shared_verify.verifyNonEmpty("builtin method name", method.name),
-            );
-            diagnostics.check(
-                method.name,
-                "argument default order",
-                shared_verify.verifyDefaultOrder(method.name, method.arguments),
-            );
-            diagnostics.check(
-                method.name,
                 "argument type uses",
-                verifyStructureArguments(&plan.types, method.arguments, true),
+                verifyStructureArguments(&planned.types, method.arguments, true),
             );
             diagnostics.check(
                 method.name,
                 "return type use",
-                shared_verify.verifyProjectedTypeUse(&plan.types, method.returns, true, true),
+                shared_verify.verifyProjectedTypeUse(&planned.types, method.returns, true, true),
+            );
+            diagnostics.check(
+                method.name,
+                "result initializer",
+                helpers.verifyResultInit(&planned.types, builtin.name, method.name, method.returns),
             );
             diagnostics.check(method.name, "options policy", verifyBuiltinOptionsPolicy(method));
             for (method.arguments) |argument| {
+                diagnostics.check(
+                    method.name,
+                    "argument default facts",
+                    helpers.verifyBuiltinArgumentDefault(builtin.name, method.name, argument),
+                );
                 if (argument.default) |default| {
                     diagnostics.check(
                         method.name,
@@ -85,132 +59,108 @@ fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !
             diagnostics.check(
                 builtin.name,
                 "constructor arguments",
-                verifyStructureArguments(&plan.types, constructor.arguments, true),
+                verifyStructureArguments(&planned.types, constructor.arguments, true),
             );
+            for (constructor.arguments) |argument| {
+                diagnostics.check(
+                    builtin.name,
+                    "argument default facts",
+                    helpers.verifyBuiltinArgumentDefault(builtin.name, "constructor", argument),
+                );
+            }
         }
         for (builtin.operators) |operator| {
             diagnostics.check(
                 operator.name,
-                "builtin operator name",
-                shared_verify.verifyNonEmpty("builtin operator name", operator.name),
+                "operator return type use",
+                shared_verify.verifyProjectedTypeUse(&planned.types, operator.returns, true, true),
             );
             diagnostics.check(
                 operator.name,
-                "operator return type use",
-                shared_verify.verifyProjectedTypeUse(&plan.types, operator.returns, true, true),
+                "result initializer",
+                helpers.verifyResultInit(&planned.types, builtin.name, operator.name, operator.returns),
             );
             if (operator.right) |right| {
                 diagnostics.check(
                     operator.name,
                     "operator right type use",
-                    shared_verify.verifyProjectedTypeUse(&plan.types, right, true, true),
+                    shared_verify.verifyProjectedTypeUse(&planned.types, right, true, true),
                 );
             }
         }
     }
-    for (plan.globals.constants) |constant| {
-        diagnostics.beginDeclaration(.global_constant, constant.name);
-        diagnostics.check(
-            constant.name,
-            "global constant name",
-            shared_verify.verifyNonEmpty("global constant name", constant.name),
-        );
-    }
-    for (plan.globals.enums) |enumeration| {
-        diagnostics.beginDeclaration(.global_enum, enumeration.name);
-        diagnostics.check(
-            enumeration.name,
-            "global enum name",
-            shared_verify.verifyNonEmpty("global enum name", enumeration.name),
-        );
-        diagnostics.check(
-            enumeration.name,
-            "global enum zig name",
-            shared_verify.verifyNonEmpty("global enum zig name", enumeration.zig_name),
-        );
-    }
-    for (plan.native_structures) |structure| {
+    for (planned.native_structures) |structure| {
         diagnostics.beginDeclaration(.native_structure, structure.name);
-        diagnostics.check(
-            structure.name,
-            "native structure name",
-            shared_verify.verifyNonEmpty("native structure name", structure.name),
-        );
         for (structure.members) |member| {
             diagnostics.check(
                 member.name,
-                "native member name",
-                shared_verify.verifyNonEmpty("native member name", member.name),
-            );
-            diagnostics.check(
-                member.name,
                 "native member zig",
-                shared_verify.verifyOptionalNonEmpty("native member zig", member.zig),
+                common_verify.verifyOptionalNonEmpty("native member zig", member.zig),
             );
             if (member.semantic_id) |id| {
                 diagnostics.check(
                     member.name,
                     "native member semantic id",
-                    shared_verify.verifySemanticId(&plan.types.semantic, id),
+                    common_verify.verifySemanticId(&planned.types.semantic, id),
                 );
             }
         }
     }
-    for (plan.singletons) |singleton| {
+    for (planned.singletons) |singleton| {
         diagnostics.beginDeclaration(.singleton, singleton.name);
         diagnostics.check(
             singleton.name,
-            "singleton name",
-            shared_verify.verifyNonEmpty("singleton name", singleton.name),
+            "singleton class path",
+            common_verify.verifyNonEmpty("singleton class path", singleton.class_path),
         );
     }
-    for (plan.utility_functions) |function| {
+    for (planned.utility_functions) |function| {
         diagnostics.beginDeclaration(.utility_function, function.name);
         diagnostics.check(
             function.name,
-            "utility function name",
-            shared_verify.verifyNonEmpty("utility function name", function.name),
-        );
-        diagnostics.check(
-            function.name,
-            "utility function category",
-            shared_verify.verifyNonEmpty("utility function category", function.category),
+            "utility function category file",
+            common_verify.verifyNonEmpty("utility function category file", function.category_file),
         );
         diagnostics.check(
             function.name,
             "utility argument type uses",
-            verifyUtilityStructureArguments(&plan.types, function.arguments, true),
+            verifyUtilityStructureArguments(&planned.types, function.arguments, true),
         );
         diagnostics.check(
             function.name,
             "utility return type use",
-            shared_verify.verifyProjectedTypeUse(&plan.types, function.returns, true, true),
+            shared_verify.verifyProjectedTypeUse(&planned.types, function.returns, true, true),
+        );
+        diagnostics.check(
+            function.name,
+            "result initializer",
+            helpers.verifyResultInit(&planned.types, "utility", function.name, function.returns),
         );
     }
-    for (plan.classes) |class| {
+    for (planned.classes) |class| {
         diagnostics.beginDeclaration(.class, class.name);
-        diagnostics.check(class.name, "class shell", verifyClassStructure(plan.classes, class, false));
-        diagnostics.check(class.name, "class type uses", verifyClassTypeUses(&plan.types, class, true, true));
+        diagnostics.check(class.name, "class shell", verifyClassStructure(planned.classes, class, false));
+        diagnostics.check(class.name, "class type uses", verifyClassTypeUses(&planned.types, class, true, true));
+        diagnostics.check(class.name, "singleton fact", verifySingletonFact(planned, class));
+        diagnostics.check(class.name, "binding path", verifyBindingPathEmpty(class));
+        for (class.enums) |class_enum| {
+            diagnostics.check(class_enum.name, "enum binding path", verifyEnumBindingPathEmpty(class.name, class_enum));
+        }
         for (class.signals) |signal| {
-            for (signal.arguments) |argument| {
-                diagnostics.check(
-                    signal.name,
-                    "signal argument type use",
-                    shared_verify.verifyProjectedTypeUse(&plan.types, argument.type_use, true, true),
-                );
-            }
+            diagnostics.check(signal.name, "signal facts", verifySignalFacts(class, signal));
         }
         for (class.methods) |method| {
-            diagnostics.check(
-                method.name,
-                "argument default order",
-                shared_verify.verifyClassDefaultOrder(method.name, method.arguments),
-            );
+            diagnostics.check(method.name, "options facts", verifyMethodOptionsAbsent(class.name, method));
             for (method.arguments) |argument| {
                 diagnostics.check(
                     method.name,
                     "argument type use",
-                    shared_verify.verifyProjectedTypeUse(&plan.types, argument.type_use, true, true),
+                    shared_verify.verifyProjectedTypeUse(&planned.types, argument.type_use, true, true),
+                );
+                diagnostics.check(
+                    method.name,
+                    "argument default facts",
+                    helpers.verifyArgumentDefault(class.name, method.name, argument),
                 );
                 if (argument.default) |default| {
                     diagnostics.check(
@@ -223,12 +173,44 @@ fn verifyStructure(plan: *const Plan, diagnostics: *shared_verify.Diagnostics) !
             diagnostics.check(
                 method.name,
                 "return type use",
-                shared_verify.verifyProjectedTypeUse(&plan.types, method.returns.type_use, true, true),
+                shared_verify.verifyProjectedTypeUse(&planned.types, method.returns.type_use, true, true),
+            );
+            diagnostics.check(
+                method.name,
+                "result initializer",
+                helpers.verifyResultInit(&planned.types, class.name, method.name, method.returns.type_use),
             );
             diagnostics.check(method.name, "options policy", verifyClassOptionsPolicy(class.name, method));
         }
+        for (class.virtuals) |virtual| {
+            diagnostics.check(virtual.name, "virtual facts", verifyVirtualFacts(class.name, virtual));
+            for (virtual.arguments) |argument| {
+                diagnostics.check(
+                    virtual.name,
+                    "argument default facts",
+                    helpers.verifyArgumentDefault(class.name, virtual.name, argument),
+                );
+            }
+        }
+        diagnostics.check(class.name, "constant exposures", shared_exposure.verifyClassConstantExposures(planned, class));
+        diagnostics.check(class.name, "property exposures", shared_exposure.verifyClassPropertyExposures(planned, class));
+        diagnostics.check(class.name, "signal exposures", shared_exposure.verifyClassSignalExposures(planned, class, true));
+        diagnostics.check(class.name, "virtual exposures", shared_exposure.verifyClassVirtualExposures(planned, class));
+        diagnostics.check(class.name, "method exposures", shared_class.verifyClassMethodExposures(planned, class));
     }
     try diagnostics.finish();
+
+    try shared_exposure.verifySharedClassArguments(planned);
+
+    try declaration.verifyList(Declaration, plan.Sources, planned.declarations, .{
+        .builtin = planned.builtins,
+        .class = planned.classes,
+        .global_constant = planned.globals.constants,
+        .global_enum = planned.globals.enums,
+        .native_structure = planned.native_structures,
+        .singleton = planned.singletons,
+        .utility_function = planned.utility_functions,
+    });
 }
 
 fn verifyStructureArguments(pool: *const TypePool, arguments: []const Argument, require_scalar: bool) !void {
@@ -244,9 +226,9 @@ fn verifyUtilityStructureArguments(pool: *const TypePool, arguments: []const Uti
 }
 
 fn verifyBuiltinOptionsPolicy(method: Method) shared_verify.StructureError!void {
-    const expected_options = !method.is_vararg and plan_mod.argumentsHaveDefault(method.arguments);
+    const expected_options = !method.is_vararg and plan.argumentsHaveDefault(method.arguments);
     if (method.has_options == expected_options) return;
-    shared_verify.report(
+    common_verify.report(
         "builtin method {s}: has_options is {}, planned defaults require {}",
         .{ method.name, method.has_options, expected_options },
     );
@@ -255,42 +237,152 @@ fn verifyBuiltinOptionsPolicy(method: Method) shared_verify.StructureError!void 
 
 fn verifyClassOptionsPolicy(class_name: []const u8, method: ClassMethod) shared_verify.StructureError!void {
     const expected_options = !method.is_virtual and !method.is_vararg and
-        plan_mod.classArgumentsHaveDefault(method.arguments);
-    if (method.has_options != expected_options or (method.options_name != null) != expected_options) {
-        shared_verify.report(
-            "class {s} method {s}: has_options is {}, planned defaults require {}",
-            .{ class_name, method.name, method.has_options, expected_options },
+        plan.classArgumentsHaveDefault(method.arguments);
+    if ((method.options_name != null) != expected_options) {
+        common_verify.report(
+            "class {s} method {s}: options_name presence disagrees with planned defaults {}",
+            .{ class_name, method.name, expected_options },
         );
         return error.FactDisagreement;
     }
     if (method.options_name) |options_name| {
-        try shared_verify.verifyNonEmpty("class method options_name", options_name);
+        try common_verify.verifyNonEmpty("class method options_name", options_name);
+    }
+}
+
+fn verifyBuiltinFacts(builtin: Builtin) !void {
+    if (builtin.top_level) {
+        return common_verify.fail("builtin {s}: planned top_level is set, bindgen plans carry none", .{builtin.name});
+    }
+    if (builtin.self_type.len != 0) {
+        return common_verify.fail(
+            "builtin {s}: planned self type `{s}`, bindgen plans carry none",
+            .{ builtin.name, builtin.self_type },
+        );
+    }
+    for (builtin.enums) |class_enum| {
+        if (class_enum.binding_path.len != 0) {
+            return common_verify.fail(
+                "builtin {s} enum {s}: planned binding path `{s}`, bindgen plans carry none",
+                .{ builtin.name, class_enum.name, class_enum.binding_path },
+            );
+        }
+    }
+    if (!builtin.declared and (builtin.docs.brief != null or builtin.docs.description != null or
+        builtin.has_destructor or builtin.methods.len != 0 or builtin.constructors.len != 0 or
+        builtin.operators.len != 0 or builtin.enums.len != 0))
+    {
+        return common_verify.fail("builtin {s}: custom-only catalog entry carries declared class facts", .{builtin.name});
+    }
+}
+
+fn verifySingletonFact(planned: *const Plan, class: Class) !void {
+    var expected_singleton = false;
+    for (planned.singletons) |singleton| {
+        const class_path = singleton.class_path;
+        if (std.mem.eql(u8, class_path, class.name)) {
+            expected_singleton = true;
+        } else if (class_path.len > class.name.len + 1 and
+            class_path[class_path.len - class.name.len - 1] == '.' and
+            std.mem.eql(u8, class_path[class_path.len - class.name.len ..], class.name))
+        {
+            expected_singleton = true;
+        }
+    }
+    if (class.is_singleton != expected_singleton) {
+        return common_verify.fail("class {s}: planned is_singleton disagrees with the planned singletons", .{class.name});
+    }
+}
+
+fn verifyBindingPathEmpty(class: Class) !void {
+    if (class.binding_path.len != 0) {
+        return common_verify.fail(
+            "class {s}: planned binding path `{s}`, bindgen plans carry none",
+            .{ class.name, class.binding_path },
+        );
+    }
+}
+
+fn verifyEnumBindingPathEmpty(class_name: []const u8, class_enum: ClassEnum) !void {
+    if (class_enum.binding_path.len != 0) {
+        return common_verify.fail(
+            "class {s} enum {s}: planned binding path `{s}`, bindgen plans carry none",
+            .{ class_name, class_enum.name, class_enum.binding_path },
+        );
+    }
+}
+
+fn verifySignalFacts(class: Class, signal: ClassSignal) !void {
+    if (!std.mem.eql(u8, signal.class_name, class.name)) {
+        return common_verify.fail(
+            "class {s} signal {s}: descriptor targets class {s}",
+            .{ class.name, signal.name, signal.class_name },
+        );
+    }
+    const expected_is_object = std.mem.eql(u8, class.name, "Object");
+    if (signal.is_object != expected_is_object) {
+        return common_verify.fail("class {s} signal {s}: is_object is wrong", .{ class.name, signal.name });
+    }
+    for (signal.arguments) |argument| {
+        if (argument.borrowed_object) {
+            return common_verify.fail(
+                "class {s} signal {s} argument {s}: borrowed_object is set, bindgen plans carry none",
+                .{ class.name, signal.name, argument.name },
+            );
+        }
+    }
+}
+
+fn verifyVirtualFacts(class_name: []const u8, virtual: ClassVirtual) !void {
+    if (virtual.owner_zig_name != null) {
+        return common_verify.fail(
+            "class {s} virtual {s}: owner name {?s}, expected null",
+            .{ class_name, virtual.name, virtual.owner_zig_name },
+        );
+    }
+    if (virtual.declaring_zig_name != null) {
+        return common_verify.fail(
+            "class {s} virtual {s}: declaring name {?s}, expected null",
+            .{ class_name, virtual.name, virtual.declaring_zig_name },
+        );
+    }
+    if (virtual.owner_has_docs) {
+        return common_verify.fail("class {s} virtual {s}: own entry carries an inherited-docs flag", .{ class_name, virtual.name });
+    }
+}
+
+fn verifyMethodOptionsAbsent(class_name: []const u8, method: ClassMethod) !void {
+    if (method.options != null) {
+        return common_verify.fail(
+            "class {s} method {s}: planned options are present, bindgen plans carry none",
+            .{ class_name, method.name },
+        );
     }
 }
 
 const std = @import("std");
-const Io = std.Io;
 
 const declaration = @import("../../model/decl.zig");
-const model = @import("../../model/Api.zig");
+const common_verify = @import("../../model/verify/common.zig");
 const shared_verify = @import("../../model/verify/plan.zig");
+const shared_exposure = @import("../../model/verify/exposure.zig");
 
-const Api = model.Api;
 const TypePool = @import("../../model/types/pool.zig").TypePool;
-const Options = @import("../Options.zig");
 
-const plan_mod = @import("../plan.zig");
-const Plan = plan_mod.Plan;
-const Argument = plan_mod.Argument;
-const ClassMethod = plan_mod.ClassMethod;
-const Declaration = plan_mod.Declaration;
-const Method = plan_mod.Method;
-const UtilityArgument = plan_mod.UtilityArgument;
+const plan = @import("../../model/plan.zig");
+const Plan = plan.Plan;
+const Argument = plan.Argument;
+const Builtin = plan.Builtin;
+const Class = plan.Class;
+const ClassEnum = plan.ClassEnum;
+const ClassMethod = plan.ClassMethod;
+const ClassSignal = plan.ClassSignal;
+const ClassVirtual = plan.ClassVirtual;
+const Declaration = plan.Declaration;
+const Method = plan.Method;
+const UtilityArgument = plan.UtilityArgument;
 
-const template_mod = @import("../templates.zig");
-
-const verify_schema = @import("verify/schema.zig");
-const verifyAgainstSchema = verify_schema.verifyAgainstSchema;
+const helpers = @import("verify/facts.zig");
 const shared_class = @import("../../model/verify/class.zig");
 const verifyClassStructure = shared_class.verifyClassStructure;
 const verifyClassTypeUses = shared_class.verifyClassTypeUses;

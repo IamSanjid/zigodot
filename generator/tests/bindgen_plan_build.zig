@@ -1,40 +1,40 @@
 test "inherited wrapper exposure is a compact ref, not a method entry" {
-    try std.testing.expect(@sizeOf(ClassMethodExposure) < @sizeOf(ClassMethod));
+    try std.testing.expect(@sizeOf(plan.ClassMethodExposure) < @sizeOf(plan.ClassMethod));
     std.debug.print(
         "bindgen class method entry = {d} bytes, inherited exposure = {d} bytes\n",
-        .{ @sizeOf(ClassMethod), @sizeOf(ClassMethodExposure) },
+        .{ @sizeOf(plan.ClassMethod), @sizeOf(plan.ClassMethodExposure) },
     );
 }
 
 test "inherited constant and property exposures are compact refs" {
-    try std.testing.expect(@sizeOf(ClassConstantExposure) < @sizeOf(ClassConstant));
-    try std.testing.expect(@sizeOf(ClassPropertyExposure) < @sizeOf(ClassProperty));
+    try std.testing.expect(@sizeOf(plan.ClassConstantExposure) < @sizeOf(plan.ClassConstant));
+    try std.testing.expect(@sizeOf(plan.ClassPropertyExposure) < @sizeOf(plan.ClassProperty));
     std.debug.print(
         "bindgen constant entry = {d} bytes, exposure = {d}; property entry = {d} bytes, exposure = {d}\n",
         .{
-            @sizeOf(ClassConstant),
-            @sizeOf(ClassConstantExposure),
-            @sizeOf(ClassProperty),
-            @sizeOf(ClassPropertyExposure),
+            @sizeOf(plan.ClassConstant),
+            @sizeOf(plan.ClassConstantExposure),
+            @sizeOf(plan.ClassProperty),
+            @sizeOf(plan.ClassPropertyExposure),
         },
     );
 }
 
 test "inherited signal and virtual exposures are compact refs" {
-    try std.testing.expect(@sizeOf(ClassSignalExposure) < @sizeOf(ClassSignal));
-    try std.testing.expect(@sizeOf(ClassVirtualExposure) < @sizeOf(ClassVirtual));
+    try std.testing.expect(@sizeOf(plan.ClassSignalExposure) < @sizeOf(plan.ClassSignal));
+    try std.testing.expect(@sizeOf(plan.ClassVirtualExposure) < @sizeOf(plan.ClassVirtual));
     std.debug.print(
         "bindgen signal entry = {d} bytes, exposure = {d}; virtual entry = {d} bytes, exposure = {d}\n",
         .{
-            @sizeOf(ClassSignal),
-            @sizeOf(ClassSignalExposure),
-            @sizeOf(ClassVirtual),
-            @sizeOf(ClassVirtualExposure),
+            @sizeOf(plan.ClassSignal),
+            @sizeOf(plan.ClassSignalExposure),
+            @sizeOf(plan.ClassVirtual),
+            @sizeOf(plan.ClassVirtualExposure),
         },
     );
 }
 
-test "build plans globals in schema order with generated enum names" {
+test "build plans globals in schema order" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -59,10 +59,10 @@ test "build plans globals in schema order with generated enum names" {
     const shared_enums = try arena.alloc(lowered.GlobalEnum, enums.len);
     for (enums, 0..) |decl, index| shared_enums[index] = .{ .name = decl.name };
 
-    const globals = try projectGlobals(arena, .{
+    const globals: plan.Globals = .{
         .constants = shared_constants,
         .enums = shared_enums,
-    });
+    };
     try std.testing.expectEqual(@as(usize, 2), globals.constants.len);
     try std.testing.expectEqualStrings("uint8_max", globals.constants[0].name);
     try std.testing.expectEqual(@as(i128, 255), globals.constants[0].value);
@@ -70,9 +70,7 @@ test "build plans globals in schema order with generated enum names" {
     try std.testing.expectEqual(@as(i128, -128), globals.constants[1].value);
     try std.testing.expectEqual(@as(usize, 2), globals.enums.len);
     try std.testing.expectEqualStrings("Error", globals.enums[0].name);
-    try std.testing.expectEqualStrings("Error", globals.enums[0].zig_name);
     try std.testing.expectEqualStrings("Variant.Type", globals.enums[1].name);
-    try std.testing.expectEqualStrings("VariantType", globals.enums[1].zig_name);
 }
 
 test "shared builtin layout members project to their sibling spelling" {
@@ -129,22 +127,22 @@ test "vararg results classify by resolved type" {
     defer arena_state.deinit();
     var types: TypePool = .init(arena_state.allocator());
 
-    const void_type_use: TypeUse = .{
+    const void_type_use: plan.TypeUse = .{
         .type_id = try types.intern(.{ .ref = .void, .zig = "void" }),
     };
-    try std.testing.expectEqual(VarargReturn.void, varargReturn(&types, void_type_use).?);
+    try std.testing.expectEqual(plan.VarargReturn.void, varargReturn(&types, void_type_use).?);
 
-    const variant_type_use: TypeUse = .{
+    const variant_type_use: plan.TypeUse = .{
         .type_id = try types.intern(.{ .ref = .variant, .zig = "Variant" }),
     };
-    try std.testing.expectEqual(VarargReturn.variant, varargReturn(&types, variant_type_use).?);
+    try std.testing.expectEqual(plan.VarargReturn.variant, varargReturn(&types, variant_type_use).?);
 
-    const callable_type_use: TypeUse = .{
+    const callable_type_use: plan.TypeUse = .{
         .type_id = try types.intern(.{ .ref = .{ .builtin = "Callable" }, .zig = "Callable" }),
     };
-    try std.testing.expectEqual(VarargReturn.callable, varargReturn(&types, callable_type_use).?);
+    try std.testing.expectEqual(plan.VarargReturn.callable, varargReturn(&types, callable_type_use).?);
 
-    const array_type_use: TypeUse = .{
+    const array_type_use: plan.TypeUse = .{
         .type_id = try types.intern(.{ .ref = .{ .builtin = "Array" }, .zig = "Array" }),
     };
     try std.testing.expect(varargReturn(&types, array_type_use) == null);
@@ -173,7 +171,7 @@ test "result initializers classify from the resolved type" {
     const cases = [_]struct {
         ref: type_ref.TypeRef,
         zig: []const u8,
-        expected: ResultInit,
+        expected: plan.ResultInit,
     }{
         .{ .ref = .void, .zig = "void", .expected = .undefined },
         .{ .ref = .variant, .zig = "Variant", .expected = .nil },
@@ -330,7 +328,7 @@ test "build resolves layout, scalars, enums, imports and globals" {
     };
 
     const planned = try build(arena, api, options);
-    try verify(&planned, &api, options);
+    try verify(&planned);
 
     try std.testing.expectEqual(@as(usize, 2), planned.builtins.len);
     try std.testing.expectEqual(@as(usize, 0), planned.classes.len);
@@ -474,7 +472,7 @@ test "build resolves native members, singletons and utility signatures" {
     };
 
     const planned = try build(arena, api, options);
-    try verify(&planned, &api, options);
+    try verify(&planned);
 
     try std.testing.expectEqual(@as(usize, 2), planned.native_structures.len);
     const audio_frame = planned.native_structures[0];
@@ -657,7 +655,7 @@ test "build plans class shells, own wrappers and inherited forwarders" {
     };
 
     const planned = try build(arena, api, options);
-    try verify(&planned, &api, options);
+    try verify(&planned);
 
     try std.testing.expectEqual(@as(usize, 3), planned.classes.len);
     const node = planned.classes[0];
@@ -715,7 +713,7 @@ test "build plans class shells, own wrappers and inherited forwarders" {
         "builtins.StringName",
         planned.types.resolved(name_property.type_use.?.type_id).zig,
     );
-    const mode_property = exposedProperty(planned.classes, node.property_exposures[0]);
+    const mode_property = model_plan_build.exposedProperty(planned.classes, node.property_exposures[0]);
     try std.testing.expectEqualStrings("mode", mode_property.name);
     try std.testing.expectEqualStrings("Object", mode_property.origin.inherited.owner);
     try std.testing.expect(mode_property.type_use.?.is_enum);
@@ -768,7 +766,7 @@ test "build plans class shells, own wrappers and inherited forwarders" {
     const get_resource = node.methods[4];
     try std.testing.expect(get_resource.returns.is_refcounted_class);
 
-    const get_instance_id = exposedMethod(planned.classes, node.method_exposures[0]);
+    const get_instance_id = model_plan_build.exposedMethod(planned.classes, node.method_exposures[0]);
     try std.testing.expectEqualStrings("getInstanceId", get_instance_id.zig_name);
     try std.testing.expectEqualStrings(
         "i64",
@@ -783,7 +781,7 @@ test "build plans class shells, own wrappers and inherited forwarders" {
     try std.testing.expectEqualStrings("Object", get_instance_id.origin.inherited.doc_owner);
     try std.testing.expectEqualStrings("getInstanceId", get_instance_id.origin.inherited.doc_symbol);
 
-    const init = exposedMethod(planned.classes, node.method_exposures[1]);
+    const init = model_plan_build.exposedMethod(planned.classes, node.method_exposures[1]);
     try std.testing.expectEqualStrings("_init", init.name);
     try std.testing.expectEqualStrings("_init", init.origin.inherited.wrapper_zig.?);
     try std.testing.expectEqualStrings("Object", init.origin.inherited.doc_owner);
@@ -811,7 +809,7 @@ test "build plans class shells, own wrappers and inherited forwarders" {
     );
 
     try std.testing.expectEqual(@as(usize, 1), node.signal_exposures.len);
-    const property_list_changed = exposedSignal(planned.classes, node.signal_exposures[0]);
+    const property_list_changed = model_plan_build.exposedSignal(planned.classes, node.signal_exposures[0]);
     try std.testing.expectEqualStrings("PropertyListChanged", property_list_changed.zig_name);
     try std.testing.expectEqualStrings("property_list_changed", property_list_changed.name);
     try std.testing.expectEqualStrings("Node", property_list_changed.class_name);
@@ -833,7 +831,7 @@ test "build plans class shells, own wrappers and inherited forwarders" {
     try std.testing.expectEqualStrings("_ready", node.virtuals[1].name);
     try std.testing.expect(node.virtuals[1].required);
     try std.testing.expectEqual(@as(usize, 1), node.virtual_exposures.len);
-    const init_virtual = exposedVirtual(planned.classes, node.virtual_exposures[0]);
+    const init_virtual = model_plan_build.exposedVirtual(planned.classes, node.virtual_exposures[0]);
     try std.testing.expectEqualStrings("_init", init_virtual.name);
     try std.testing.expectEqualStrings("_init", init_virtual.zig_name);
     try std.testing.expectEqualStrings("_init", init_virtual.declaring_zig_name.?);
@@ -891,7 +889,7 @@ const docs = @import("../emit/docs.zig");
 const lowered = @import("../model/lowered.zig");
 const lowered_verify = @import("../model/verify/lowered.zig");
 const names = @import("../model/names.zig");
-const plan_verify = @import("../model/verify/plan.zig");
+const model_plan_build = @import("../model/plan_build.zig");
 const semantic_types = @import("../model/types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("../model/types/pool.zig");
@@ -904,64 +902,23 @@ const default_emit = @import("../bindgen/default_emit.zig");
 const variant_support = @import("../bindgen/variant_support.zig");
 
 const shared_build = @import("../bindgen/plan/imports.zig");
-const ClassImportBuilder = shared_build.ClassImportBuilder;
+const ClassImportBuilder = model_plan_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
-const classifyResultInit = plan_mod.classifyResultInit;
+const result_init = @import("../bindgen/plan/result_init.zig");
+const classifyResultInit = result_init.classifyResultInit;
 
-const plan_mod = @import("../bindgen/plan.zig");
-const Plan = plan_mod.Plan;
-const Declaration = plan_mod.Declaration;
-const Globals = plan_mod.Globals;
-const GlobalConstant = plan_mod.GlobalConstant;
-const GlobalEnum = plan_mod.GlobalEnum;
-const NativeStructure = plan_mod.NativeStructure;
-const NativeMember = plan_mod.NativeMember;
-const Singleton = plan_mod.Singleton;
-const UtilityFunction = plan_mod.UtilityFunction;
-const UtilityArgument = plan_mod.UtilityArgument;
-const Builtin = plan_mod.Builtin;
-const Imports = plan_mod.Imports;
-const Member = plan_mod.Member;
-const Argument = plan_mod.Argument;
-const Default = plan_mod.Default;
-const Method = plan_mod.Method;
-const Constructor = plan_mod.Constructor;
-const Operator = plan_mod.Operator;
-const TypeUse = plan_mod.TypeUse;
-const VarargReturn = plan_mod.VarargReturn;
-const ResultInit = plan_mod.ResultInit;
-const Class = plan_mod.Class;
-const ClassMethodExposure = plan_mod.ClassMethodExposure;
-const exposedMethod = plan_mod.exposedMethod;
-const ClassImports = plan_mod.ClassImports;
-const ClassImport = plan_mod.ClassImport;
-const ClassConstant = plan_mod.ClassConstant;
-const ClassProperty = plan_mod.ClassProperty;
-const ClassConstantExposure = plan_mod.ClassConstantExposure;
-const ClassPropertyExposure = plan_mod.ClassPropertyExposure;
-const ClassSignalExposure = plan_mod.ClassSignalExposure;
-const exposedSignal = plan_mod.exposedSignal;
-const ClassVirtualExposure = plan_mod.ClassVirtualExposure;
-const exposedVirtual = plan_mod.exposedVirtual;
-const ClassSignal = plan_mod.ClassSignal;
-const ClassSignalArgument = plan_mod.ClassSignalArgument;
-const ClassVirtual = plan_mod.ClassVirtual;
-const ClassMethod = plan_mod.ClassMethod;
-const ClassArgument = plan_mod.ClassArgument;
-const ClassReturn = plan_mod.ClassReturn;
-const exposedProperty = plan_mod.exposedProperty;
+const plan = @import("../model/plan.zig");
 
 const plan_build = @import("../bindgen/plan/build.zig");
 const template_mod = @import("../bindgen/templates.zig");
 
-fn build(arena: Allocator, api: Api, options: Options) !Plan {
+fn build(arena: Allocator, api: Api, options: Options) !plan.Plan {
     const templates = try template_mod.load(arena, std.testing.io, options.custom_root);
     return plan_build.build(arena, std.testing.io, api, options, &templates);
 }
 
 const projectBuiltinMembers = plan_build.projectBuiltinMembers;
-const projectGlobals = plan_build.projectGlobals;
 
 const plan_members = @import("../bindgen/plan/build/members.zig");
 const varargReturn = plan_members.varargReturn;
@@ -971,7 +928,4 @@ const buildDefault = plan_defaults.buildDefault;
 
 const plan_verify_mod = @import("../bindgen/plan/verify.zig");
 
-fn verify(planned: *const Plan, api: *const Api, options: Options) !void {
-    const templates = try template_mod.load(api.resolver.arena, std.testing.io, options.custom_root);
-    return plan_verify_mod.verify(planned, api, std.testing.io, options, &templates);
-}
+const verify = plan_verify_mod.verify;

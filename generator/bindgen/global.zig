@@ -100,7 +100,7 @@ fn writeEnum(writer: *Io.Writer, arena: Allocator, global_enum: plan.GlobalEnum,
         arena,
         try enum_emit.fromExtension(arena, global_enum.name, global_enum.is_bitfield, global_enum.values),
         0,
-        sections.extensionCode(global_enum.zig_name),
+        sections.extensionCode(try names.pascal(arena, global_enum.name)),
     );
 }
 
@@ -126,6 +126,27 @@ test "planned global constants render without schema access" {
     );
 }
 
+test "planned global enum extension code keys on the pascal name" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const enums = [_]plan.GlobalEnum{
+        .{ .name = "Error" },
+        .{ .name = "Variant.Type" },
+    };
+    const sections: custom_code.Sections = .{ .extensions = &.{
+        .{ .target = "Error", .code = "pub const from_error: @This() = @fromBackingInt(@intCast(0));\n" },
+        .{ .target = "VariantType", .code = "pub const from_variant: @This() = @fromBackingInt(@intCast(1));\n" },
+    } };
+
+    var aw: Io.Writer.Allocating = .init(std.testing.allocator);
+    defer aw.deinit();
+    try emitEnums(&aw.writer, arena, &enums, sections);
+    try std.testing.expect(std.mem.indexOf(u8, aw.writer.buffered(), "from_error") != null);
+    try std.testing.expect(std.mem.indexOf(u8, aw.writer.buffered(), "from_variant") != null);
+}
+
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -137,4 +158,5 @@ const common = @import("common.zig");
 const custom_code = @import("custom.zig");
 const enum_emit = @import("enum_emit.zig");
 const enum_utils = @import("enum_utils.zig");
-const plan = @import("plan.zig");
+const names = @import("../model/names.zig");
+const plan = @import("../model/plan.zig");

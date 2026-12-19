@@ -1,8 +1,8 @@
 pub fn writeClassDefault(
     writer: *Io.Writer,
     types: *const TypePool,
-    default: anytype,
-    type_use: anytype,
+    default: plan.Default,
+    type_use: plan.TypeUse,
 ) !bool {
     const parsed = default.parsed;
     if (parsed) |facts| {
@@ -96,8 +96,8 @@ pub fn writeClassDefault(
 pub fn writeBuiltinDefault(
     writer: *Io.Writer,
     types: *const TypePool,
-    default: anytype,
-    type_use: anytype,
+    default: plan.Default,
+    type_use: plan.TypeUse,
 ) !bool {
     const parsed = default.parsed;
     if (parsed) |facts| {
@@ -163,5 +163,6 @@ const Io = std.Io;
 
 const defaults = @import("../model/defaults.zig");
 const defaults_emit = @import("../emit/defaults.zig");
+const plan = @import("../model/plan.zig");
 const type_pool = @import("../model/types/pool.zig");
 const TypePool = type_pool.TypePool;

@@ -77,11 +77,11 @@ pub const Set = struct {
         };
     }
 
-    pub fn validate(self: Set, api: ExtensionApiJson) !void {
+    pub fn validate(self: Set, api: *const Api) !void {
         for (self.classes) |template| {
             const targets = template.targets orelse continue;
             for (targets) |target| {
-                if (!api.hasClass(target.name)) {
+                if (!api.schema.hasClass(target.name)) {
                     diagnostics.reportWith(
                         .unknown_template_target,
                         .{
@@ -100,7 +100,14 @@ pub const Set = struct {
         for (self.builtins) |template| {
             const targets = template.targets orelse continue;
             for (targets) |target| {
-                if (!api.hasBuiltin(target.name) or type_rules.isTypePrimitiveName(target.name)) {
+                var planned = false;
+                for (api.catalog) |entry| {
+                    if (std.mem.eql(u8, entry.name, target.name)) {
+                        planned = true;
+                        break;
+                    }
+                }
+                if (!planned or type_rules.isTypePrimitiveName(target.name)) {
                     diagnostics.reportWith(
                         .unknown_template_target,
                         .{
@@ -473,11 +480,50 @@ test "keyword method names are accepted" {
     try std.testing.expectEqualStrings("align", list.items[0].method);
 }
 
+test "templates_for validates builtins against the planned catalog" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const parsed = try model.Schema.parse(arena,
+        \\{
+        \\  "header": { "version_major": 4, "version_minor": 8, "precision": "single" },
+        \\  "builtin_class_sizes": [
+        \\    { "build_configuration": "float_64", "sizes": [{ "name": "Variant", "size": 24 }] }
+        \\  ],
+        \\  "builtin_classes": [],
+        \\  "classes": [{ "name": "Node" }]
+        \\}
+    );
+    const catalog = [_]builtin_catalog.Entry{.{ .name = "Variant", .size = 24 }};
+    const api = try Api.init(arena, parsed.value, .float_64, &catalog);
+
+    var accepted: std.ArrayList(Template) = .empty;
+    try parseFile(arena,
+        \\// @templates_for Variant
+        \\// @section artifact extra
+        \\// @section_end artifact extra
+    , "<variant-target>", .builtin, &accepted);
+    const accepted_set = Set{ .builtins = accepted.items };
+    try accepted_set.validate(&api);
+
+    var rejected: std.ArrayList(Template) = .empty;
+    try parseFile(arena,
+        \\// @templates_for Missing
+        \\// @section artifact extra
+        \\// @section_end artifact extra
+    , "<unknown-target>", .builtin, &rejected);
+    const rejected_set = Set{ .builtins = rejected.items };
+    try std.testing.expectError(error.UnknownTemplateTarget, rejected_set.validate(&api));
+}
+
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
-const ExtensionApiJson = @import("../input/ExtensionApiJson.zig");
+const model = @import("../model/Api.zig");
+const Api = model.Api;
+const builtin_catalog = @import("../model/builtin_catalog.zig");
 const type_rules = @import("../model/types/rules.zig");
 const custom = @import("custom.zig");

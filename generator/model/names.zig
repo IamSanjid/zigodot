@@ -42,6 +42,13 @@ pub fn writeSignal(writer: *Io.Writer, name: []const u8) !void {
     try writeConverted(writer, .zig, .signal, name);
 }
 
+pub fn containsName(names_list: []const []const u8, name: []const u8) bool {
+    for (names_list) |existing| {
+        if (std.mem.eql(u8, existing, name)) return true;
+    }
+    return false;
+}
+
 pub fn snake(arena: Allocator, raw: []const u8) ![]const u8 {
     return rawConvert(arena, .snake, raw);
 }
@@ -146,72 +153,24 @@ pub fn actualName(arena: Allocator, raw_name: []const u8) ![]const u8 {
     return buffer.written();
 }
 
-/// Builtin constructor name for a value with:
-/// - `index`: `usize`
-/// - `arguments`: slice of structs with `name: []const u8` and `type: []const u8`
-pub fn constructorName(arena: Allocator, constructor: anytype) ![]const u8 {
-    var buf: [160]u8 = undefined;
-    var fixed: Io.Writer = .fixed(&buf);
-
-    for (constructor.arguments, 0..) |argument, index| {
-        if (std.mem.eql(u8, argument.name, "from")) {
-            try fixed.writeAll("from");
-            naming.writeConvert(&fixed, .zig, .type, argument.type) catch return error.IdentifierTooLong;
-            for (constructor.arguments, 0..) |other, other_index| {
-                if (other_index == index) continue;
-                const source = if (other.name.len != 0) other.name else other.type;
-                naming.writeConvert(&fixed, .zig, .type, source) catch return error.IdentifierTooLong;
-            }
-            return arena.dupe(u8, fixed.buffered());
-        }
-    }
-
-    if (constructor.index == 0) {
-        try fixed.writeAll("init");
-    } else {
-        try fixed.writeAll("init");
-        for (constructor.arguments) |argument| {
-            const source = if (argument.name.len != 0) argument.name else argument.type;
-            naming.writeConvert(&fixed, .zig, .type, source) catch return error.IdentifierTooLong;
-        }
-    }
-    return arena.dupe(u8, fixed.buffered());
-}
-
-/// Builtin operator name for a value with:
-/// - `name`: `[]const u8`
-/// - `right_type`: `?[]const u8`, `null` for a unary operator
-pub fn operatorName(arena: Allocator, operator: anytype) ![]const u8 {
-    var buf: [160]u8 = undefined;
-    var fixed: Io.Writer = .fixed(&buf);
-    const row = operator_rows.get(operator.name) orelse OperatorRow{};
-    const base = if (operator.right_type == null) row.unary else row.binary;
-    try fixed.writeAll("op");
-    try fixed.writeByte(std.ascii.toUpper(base[0]));
-    try fixed.writeAll(base[1..]);
-    if (operator.right_type) |right_type| try fixed.writeAll(right_type);
-    return arena.dupe(u8, fixed.buffered());
-}
-
-/// Variant operator tag for a value with:
-/// - `name`: `[]const u8`
-/// - `right_type`: `?[]const u8`, `null` for a unary operator
-pub fn operatorTag(operator: anytype) []const u8 {
-    const row = operator_rows.get(operator.name) orelse OperatorRow{};
-    if (operator.right_type == null) {
+/// Variant operator tag for an operator with `name` and optional `right_type`
+/// (`null` for a unary operator).
+pub fn operatorTag(name: []const u8, right_type: ?[]const u8) []const u8 {
+    const row = operator_rows.get(name) orelse OperatorRow{};
+    if (right_type == null) {
         if (row.unary_tag) |tag| return tag;
     }
     return row.tag;
 }
 
-const OperatorRow = struct {
+pub const OperatorRow = struct {
     unary: []const u8 = "op",
     binary: []const u8 = "op",
     tag: []const u8 = "max",
     unary_tag: ?[]const u8 = null,
 };
 
-const operator_rows = std.StaticStringMap(OperatorRow).initComptime(.{
+pub const operator_rows = std.StaticStringMap(OperatorRow).initComptime(.{
     .{ "==", OperatorRow{ .binary = "eql", .tag = "equal" } },
     .{ "!=", OperatorRow{ .binary = "notEql", .tag = "not_equal" } },
     .{ "<", OperatorRow{ .binary = "lt", .tag = "less" } },
@@ -314,6 +273,12 @@ fn rawConvert(
     const func = @field(naming, @tagName(to));
     func(&fixed, raw) catch return error.IdentifierTooLong;
     return arena.dupe(u8, fixed.buffered());
+}
+
+test "containsName checks arbitrary name lists" {
+    const list = [_][]const u8{ "get_node", "set_name" };
+    try std.testing.expect(containsName(&list, "set_name"));
+    try std.testing.expect(!containsName(&list, "translate"));
 }
 
 test "argName matches writeArgName over representative names" {

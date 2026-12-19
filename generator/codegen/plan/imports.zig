@@ -8,33 +8,6 @@ pub fn accountResolvedImports(imports: *Imports, resolved: type_resolver.Resolve
     imports.native = imports.native or resolved.import_native;
 }
 
-const handwritten_builtins = [_][]const u8{
-    "AABB",
-    "Basis",
-    "Color",
-    "Plane",
-    "Projection",
-    "Quaternion",
-    "Rect2",
-    "Rect2i",
-    "RID",
-    "Transform2D",
-    "Transform3D",
-    "Vector2",
-    "Vector2i",
-    "Vector3",
-    "Vector3i",
-    "Vector4",
-    "Vector4i",
-};
-
-pub fn isHandwritten(name: []const u8) bool {
-    for (handwritten_builtins) |candidate| {
-        if (std.mem.eql(u8, candidate, name)) return true;
-    }
-    return false;
-}
-
 pub const ClassFlagInputs = struct {
     sections: custom_code.Sections = .{},
 
@@ -211,16 +184,17 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 const names = @import("../../model/names.zig");
+const plan = @import("../../model/plan.zig");
+const plan_build = @import("../../model/plan_build.zig");
 const type_resolver = @import("../../model/types/resolver.zig");
 const TypePool = @import("../../model/types/pool.zig").TypePool;
 const custom_code = @import("../custom.zig");
 const template_mod = @import("../templates.zig");
-const Builtin = @import("../plan.zig").Builtin;
-pub const ClassImportBuilder = @import("../plan.zig").ClassImportBuilder;
-pub const containsName = @import("../plan.zig").containsName;
-const Class = @import("../plan.zig").Class;
-const ClassMethod = @import("../plan.zig").ClassMethod;
-const Imports = @import("../plan.zig").Imports;
-const TypeUse = @import("../plan.zig").TypeUse;
-const exposedMethod = @import("../plan.zig").exposedMethod;
-const exposedVirtual = @import("../plan.zig").exposedVirtual;
+const Builtin = plan.Builtin;
+const ClassImportBuilder = plan_build.ClassImportBuilder;
+const Class = plan.Class;
+const ClassMethod = plan.ClassMethod;
+const Imports = plan.Imports;
+const TypeUse = plan.TypeUse;
+const exposedMethod = plan_build.exposedMethod;
+const exposedVirtual = plan_build.exposedVirtual;

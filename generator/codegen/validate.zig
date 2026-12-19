@@ -6,7 +6,6 @@ pub fn validate(
     custom_root: []const u8,
     cache: ?*custom_code.Cache,
 ) !void {
-    try validatePackedArrayBuiltins(planned.builtins);
     for (planned.builtins) |*builtin| try validateBuiltin(arena, io, builtin, templates, custom_root, cache);
     for (planned.classes) |*class| try validateClass(arena, io, class, templates, custom_root, cache);
     try validateUtility(arena, io, planned, custom_root, cache);
@@ -43,7 +42,7 @@ fn validateBuiltin(
     const active = try templates.*.filtered(arena, .builtin, builtin.name, &.{});
     for (active.list(.builtin)) |template| {
         if (template.kind != .artifact) continue;
-        if (imports_mod.contains(emitted.items, template.method)) {
+        if (names.containsName(emitted.items, template.method)) {
             diagnostics.reportWith(
                 .duplicate_template_method,
                 .{ .input = .extension_api_json, .declaration = .{ .kind = .builtin, .name = builtin.name }, .spelling = template.method },
@@ -55,24 +54,8 @@ fn validateBuiltin(
         }
         try emitted.append(arena, template.method);
     }
-    if (plan.packedArraySpec(builtin.name) != null) {
-        for (plan.packed_array_accessors) |accessor| {
-            if (imports_mod.contains(emitted.items, accessor)) {
-                diagnostics.reportWith(
-                    .duplicate_packed_accessor,
-                    .{ .input = .extension_api_json, .declaration = .{ .kind = .builtin, .name = builtin.name }, .spelling = accessor },
-                    .err,
-                    "Duplicate packed array accessor `{s}` in {s}",
-                    .{ accessor, builtin.name },
-                );
-                return error.DuplicatePackedArrayAccessor;
-            }
-        }
-        for (plan.packed_array_accessors) |accessor| try emitted.append(arena, accessor);
-    }
-
     for (sections.methods) |section| {
-        if (imports_mod.contains(emitted.items, section.name)) {
+        if (names.containsName(emitted.items, section.name)) {
             diagnostics.reportWith(
                 .duplicate_custom_method,
                 .{ .input = .extension_api_json, .declaration = .{ .kind = .builtin, .name = builtin.name }, .spelling = section.name },
@@ -84,7 +67,7 @@ fn validateBuiltin(
         }
     }
     for (sections.replacements) |section| {
-        if (imports_mod.contains(emitted.items[0..method_count], section.name)) continue;
+        if (names.containsName(emitted.items[0..method_count], section.name)) continue;
         diagnostics.reportWith(
             .unknown_custom_replacement,
             .{ .input = .extension_api_json, .declaration = .{ .kind = .builtin, .name = builtin.name }, .spelling = section.name },
@@ -124,7 +107,7 @@ fn validateClass(
     const active = try templates.*.filtered(arena, .class, class.name, class.template_ancestry);
     for (active.list(.class)) |template| {
         if (template.kind != .artifact) continue;
-        if (imports_mod.contains(emitted.items, template.method)) {
+        if (names.containsName(emitted.items, template.method)) {
             diagnostics.reportWith(
                 .duplicate_template_method,
                 .{ .input = .extension_api_json, .declaration = .{ .kind = .class, .name = class.name }, .spelling = template.method },
@@ -138,7 +121,7 @@ fn validateClass(
     }
 
     for (sections.methods) |section| {
-        if (imports_mod.contains(emitted.items, section.name)) {
+        if (names.containsName(emitted.items, section.name)) {
             diagnostics.reportWith(
                 .duplicate_custom_method,
                 .{ .input = .extension_api_json, .declaration = .{ .kind = .class, .name = class.name }, .spelling = section.name },
@@ -189,7 +172,7 @@ fn validateUtility(
         }
 
         for (sections.methods) |section| {
-            if (imports_mod.contains(emitted.items, section.name)) {
+            if (names.containsName(emitted.items, section.name)) {
                 diagnostics.reportWith(
                     .duplicate_custom_method,
                     .{ .input = .extension_api_json, .declaration = .{ .kind = .utility_function, .name = relative_path }, .spelling = section.name },
@@ -201,7 +184,7 @@ fn validateUtility(
             }
         }
         for (sections.replacements) |section| {
-            if (imports_mod.contains(emitted.items, section.name)) continue;
+            if (names.containsName(emitted.items, section.name)) continue;
             diagnostics.reportWith(
                 .unknown_custom_replacement,
                 .{ .input = .extension_api_json, .declaration = .{ .kind = .utility_function, .name = relative_path }, .spelling = section.name },
@@ -214,100 +197,13 @@ fn validateUtility(
     }
 }
 
-fn validatePackedArrayBuiltins(builtins: []const plan.Builtin) !void {
-    if (unknownPackedArrayBuiltin(builtins)) |name| {
-        diagnostics.reportWith(
-            .unsupported_packed_array,
-            .of(.builtin, name),
-            .err,
-            "Builtin `{s}` is a packed array with no entry in the codegen table; add its element type to `packed_array_specs`.",
-            .{name},
-        );
-        return error.UnknownPackedArrayBuiltin;
-    }
-    for (plan.packed_array_specs) |spec| {
-        if (findBuiltin(builtins, spec.name) == null) {
-            diagnostics.warn(
-                .api_builtin_missing,
-                .of(.builtin, spec.name),
-                "Packed array builtin `{s}` from the codegen table is absent from the API; its accessors are not generated.",
-                .{spec.name},
-            );
-        }
-    }
-}
-
-fn unknownPackedArrayBuiltin(builtins: []const plan.Builtin) ?[]const u8 {
-    for (builtins) |builtin| {
-        const name = builtin.name;
-        if (!isPackedArrayName(name)) continue;
-        if (plan.packedArraySpec(name) == null) return name;
-    }
-    return null;
-}
-
-fn isPackedArrayName(name: []const u8) bool {
-    return std.mem.startsWith(u8, name, "Packed") and std.mem.endsWith(u8, name, "Array");
-}
-
-fn findBuiltin(builtins: []const plan.Builtin, name: []const u8) ?plan.Builtin {
-    for (builtins) |builtin| {
-        if (std.mem.eql(u8, builtin.name, name)) return builtin;
-    }
-    return null;
-}
-
-test "packed array table covers the known builtins exactly once" {
-    try std.testing.expectEqual(@as(usize, 10), plan.packed_array_specs.len);
-    for (plan.packed_array_specs, 0..) |spec, index| {
-        try std.testing.expect(isPackedArrayName(spec.name));
-        try std.testing.expect(spec.element.len != 0);
-        for (plan.packed_array_specs[0..index]) |other| {
-            try std.testing.expect(!std.mem.eql(u8, spec.name, other.name));
-        }
-    }
-}
-
-test "packed array validation detects unknown builtins" {
-    const known_builtins = [_]plan.Builtin{
-        testBuiltin("PackedByteArray"),
-        testBuiltin("PackedInt32Array"),
-        testBuiltin("PackedInt64Array"),
-        testBuiltin("PackedFloat32Array"),
-        testBuiltin("PackedFloat64Array"),
-        testBuiltin("PackedStringArray"),
-        testBuiltin("PackedVector2Array"),
-        testBuiltin("PackedVector3Array"),
-        testBuiltin("PackedVector4Array"),
-        testBuiltin("PackedColorArray"),
-        testBuiltin("Vector2"),
-    };
-    try validatePackedArrayBuiltins(&known_builtins);
-
-    const unknown = [_]plan.Builtin{
-        testBuiltin("PackedByteArray"),
-        testBuiltin("PackedWidgetArray"),
-    };
-    try std.testing.expectEqualStrings("PackedWidgetArray", unknownPackedArrayBuiltin(&unknown).?);
-}
-
-fn testBuiltin(name: []const u8) plan.Builtin {
-    return .{
-        .name = name,
-        .size = null,
-        .top_level = false,
-        .self_type = name,
-    };
-}
-
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
-const imports_mod = @import("../emit/imports.zig");
 const class_path = @import("../model/class_path.zig");
 const names = @import("../model/names.zig");
 const custom_code = @import("custom.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");
 const template_mod = @import("templates.zig");

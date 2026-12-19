@@ -80,6 +80,6 @@ const project = @import("../../../model/types/project.zig");
 const type_resolver = @import("../../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 
-const plan_mod = @import("../../plan.zig");
-const Default = plan_mod.Default;
-const TypeUse = plan_mod.TypeUse;
+const plan = @import("../../../model/plan.zig");
+const Default = plan.Default;
+const TypeUse = plan.TypeUse;

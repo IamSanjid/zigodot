@@ -44,9 +44,9 @@ generator/
     defaults.zig
     interface_types.zig  # gdextension_interface.json declaration lookup
     lowered.zig          # shared lowered declaration form (records)
-    lowering.zig         # schema -> lowered form pipeline (lower, countNativeMembers)
+    lowering.zig         # schema -> lowered form pipeline (lower)
     names.zig
-    plan.zig             # shared plan record types
+    plan.zig             # backend-facing plan record types
     plan_build.zig       # shared plan projection
     primitive.zig        # canonical C primitive rows, builtin member types
     types/               # the Godot type model (see generator-types.md)
@@ -60,11 +60,11 @@ generator/
       rules.zig
       semantic.zig
     verify/              # structural verification and shared plan checks
-      class.zig          # class structure checks
-      exposure.zig
+      class.zig          # class structure and method-exposure checks
+      common.zig         # stage-neutral error and reporting vocabulary
+      exposure.zig       # inherited-exposure and shared-argument checks
       lowered.zig        # structural verification of the lowered form
-      plan.zig           # shared plan invariant checks
-      schema.zig
+      plan.zig           # shared plan pool, type-use, and naming checks
   overlay/               # custom-section and template grammar
     custom.zig
     templates.zig
@@ -74,7 +74,6 @@ generator/
     defaults.zig
     dispatch.zig         # tag-driven declaration dispatch
     docs.zig
-    name_cache.zig       # memo over naming conversions
     imports.zig
     output.zig           # planned artifacts and manifest derivation
     property.zig         # Properties struct rendering
@@ -90,27 +89,24 @@ generator/
     run.zig              # setup: options, interface/API inputs, catalog, Api
     emit.zig             # output lifecycle: plans, staging, interface wrapper
     dispatch.zig         # tag-driven renderer dispatch
-    plan.zig             # plan types and inherited exposure views
     plan/                # projection and verification, split by purpose
+      result_init.zig    # result-init classification for projected type uses
       imports.zig        # import accounting and generated-path helpers
       build.zig          # build entry and non-class projection
       build/class.zig    # class-shell projection
       build/members.zig  # members, signatures, exposures
       build/defaults.zig # type-use and default projection
       verify.zig         # verify entry and structural pass
-      verify/facts.zig   # verifier failure facts and reporting
-      verify/schema.zig  # differential schema checks
-      verify/class.zig   # class shell and member checks
-      verify/exposure.zig # inherited exposure checks
+      verify/facts.zig   # default and result-init fact checks
     interface_plan.zig   # interface.zig plan
     ...                  # category renderers (class, builtin, enum, ...)
     custom.zig           # loader for committed custom data
     templates.zig        # loader for committed template data
     custom/              # committed custom data
   codegen/
-    run.zig              # setup and output lifecycle: options, API, plans
+    run.zig              # setup: options, interface/API inputs, catalog, Api
+    emit.zig             # output lifecycle: plans, validation, staging, artifacts
     dispatch.zig         # tag-driven renderer dispatch
-    plan.zig             # plan types and inherited exposure views
     plan/                # same purpose split as bindgen
     ...                  # category renderers (class, builtin, artifacts, ...)
     custom.zig
@@ -159,8 +155,10 @@ the shared `TypeResolver`. Each backend builds one plan per run, and
 schema and imports neither schema nor resolver, so it cannot repeat the
 lowering's reading of the input. Each backend then projects its own presentation
 facts from the shared form. A plan `TypePool` interns resolved spellings and
-import facts, and each type use records the shared semantic id. A plan verifier
-re-resolves a spelling through the shared table before trusting it.
+import facts, and each type use records the shared semantic id. Plan verification
+checks those projected facts against the plan's own pools and records; it does
+not re-read the schema or re-resolve spellings, so projection owns the spellings,
+imports, counts, and ordering it derived from the lowered form.
 
 The lowered form and the plans do not copy inherited declarations. Lowering
 keeps each class's own members plus an ordered exposure list, and a plan
@@ -201,17 +199,37 @@ Plan coverage:
   `model/verify/lowered.zig` (`UnsupportedVarargDefault`,
   `UnsupportedVirtualDefault`) because neither wrapper path can render it.
 
-`model/verify/plan.zig` keeps the shared checks honest: type ids index the pool,
-enum and scalar facts match the resolved reference, primitive uses keep their
-ptrcall scalar on the surfaces that carry one, and each planned surface covers
-the schema exactly once. Each backend's `plan/verify.zig` adds surface checks
-such as layout, class aggregation, defaults, options and imports, and
-cross-checks the lowered facts against the schema. Plans, templates, and custom
-sections are verified before the output root exists, and the planned artifact
-set is sealed before the first file is written, so a bad plan or a render
-failure leaves the previous tree untouched. Unknown native member types
-(bindgen) and singleton types (both backends) fail planning; unknown types
-never fall back to a guessed spelling.
+Verification is split by stage. `model/verify/common.zig` owns the neutral
+vocabulary both stages share: the error codes and `PlanInvariant`, reporting
+and diagnostic bundles, semantic table/id/scalar checks, default-order, and
+ancestry name shape. `model/verify/lowered.zig` owns the lowered form and
+imports `common`, never the plan verifier. `model/verify/plan.zig` owns the
+plan-stage checks that need plan types: type ids index the pool, enum and
+scalar facts match the pool's resolved reference, primitive uses keep their
+ptrcall scalar on the surfaces that carry one, builtin-member agreement,
+inline/default facts, and class argument naming. `model/verify/class.zig` and
+`model/verify/exposure.zig` own the plan-local class checks: ancestry shape
+and shell existence, own-origin entries, projected type uses, and inherited
+exposures (bounds, grouping, shadowing, and shared argument/return slices).
+The lowered stage keeps the halves that need the source form or its ancestor
+indices; the plan stage keeps only plan-born strings and relations among plan
+fields, so a copied fact is checked once, at the stage that produced it.
+
+Each backend's `plan/verify.zig` takes only the finished plan: it runs the
+shared class/exposure checks, replays its own surface pins (options policy,
+default facts through `plan/verify/facts.zig`, bindgen result-init, the
+singleton fact against the planned singletons, and empty-field pins for facts
+only the other backend plans), and checks the declaration list against the
+plan's own arrays exactly once. There is no schema phase: nothing in either
+backend verifier imports `model/Api.zig`, the resolver, or the schema, and the
+former `verifyAgainstSchema` pass and `model/verify/schema.zig` are gone.
+Plans, templates, and custom sections are verified before the output root
+exists, and the planned artifact set is sealed before the first file is
+written, so a bad plan or a render failure leaves the previous tree untouched.
+Unknown native member types (bindgen) and singleton types (both backends) fail
+planning; unknown types never fall back to a guessed spelling. The pinned
+import graph for every verifier file lives in
+`.notes/layer-check/layers_scan.zig`.
 
 Class facts are planned: `Class.docs`, `Class.path`, `Class.custom_path`,
 `Class.template_ancestry`, and the class import facts (bindgen also plans

@@ -189,7 +189,6 @@ test "virtual vararg void methods import interface" {
             .is_virtual = case.is_virtual,
             .arguments = &.{},
             .returns = &returns,
-            .has_options = false,
             .origin = .own,
         };
         var class: Class = std.mem.zeroes(Class);
@@ -211,15 +210,15 @@ const TypePool = type_pool.TypePool;
 const custom_code = @import("../custom.zig");
 const template_mod = @import("../templates.zig");
 
-const plan_mod = @import("../plan.zig");
-pub const ClassImportBuilder = plan_mod.ClassImportBuilder;
-pub const containsName = plan_mod.containsName;
-const Imports = plan_mod.Imports;
-const Method = plan_mod.Method;
-const TypeUse = plan_mod.TypeUse;
-const Class = plan_mod.Class;
-const exposedMethod = plan_mod.exposedMethod;
-const exposedSignal = plan_mod.exposedSignal;
-const exposedVirtual = plan_mod.exposedVirtual;
-const ClassMethod = plan_mod.ClassMethod;
-const ClassReturn = plan_mod.ClassReturn;
+const plan = @import("../../model/plan.zig");
+const plan_build = @import("../../model/plan_build.zig");
+const ClassImportBuilder = plan_build.ClassImportBuilder;
+const Imports = plan.Imports;
+const Method = plan.Method;
+const TypeUse = plan.TypeUse;
+const Class = plan.Class;
+const exposedMethod = plan_build.exposedMethod;
+const exposedSignal = plan_build.exposedSignal;
+const exposedVirtual = plan_build.exposedVirtual;
+const ClassMethod = plan.ClassMethod;
+const ClassReturn = plan.ClassReturn;

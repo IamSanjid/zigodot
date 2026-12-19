@@ -125,25 +125,25 @@ pub fn hashInto(hasher: *std.hash.Wyhash, ref: TypeRef) void {
     hasher.update(&.{@backingInt(std.meta.activeTag(ref))});
     switch (ref) {
         .void, .boolean, .integer, .floatValue, .variant => {},
-        .builtin => |name| hashStringInto(hasher, name),
-        .typed_array => |element| hashStringInto(hasher, element),
-        .typed_dictionary => |element| hashStringInto(hasher, element),
+        .builtin => |name| type_hash.hashString(hasher, name),
+        .typed_array => |element| type_hash.hashString(hasher, element),
+        .typed_dictionary => |element| type_hash.hashString(hasher, element),
         .enum_ref => |info| {
-            hashOptionalStringInto(hasher, info.owner);
-            hashStringInto(hasher, info.name);
+            type_hash.hashOptionalString(hasher, info.owner);
+            type_hash.hashString(hasher, info.name);
             hasher.update(&.{@as(u8, @intFromBool(info.bitfield))});
             hasher.update(&.{info.bitfield_bits});
         },
         .class_ptr => |info| {
-            hashStringInto(hasher, info.name);
+            type_hash.hashString(hasher, info.name);
             hasher.update(&.{@as(u8, @intFromBool(info.nullable))});
         },
-        .native_ptr => |name| hashStringInto(hasher, name),
-        .native_structure => |name| hashStringInto(hasher, name),
-        .native_primitive => |spelling| hashStringInto(hasher, spelling),
+        .native_ptr => |name| type_hash.hashString(hasher, name),
+        .native_structure => |name| type_hash.hashString(hasher, name),
+        .native_primitive => |spelling| type_hash.hashString(hasher, spelling),
         .object_id => {},
-        .primitive_ptr => |name| hashStringInto(hasher, name),
-        .c_ptr => |spelling| hashStringInto(hasher, spelling),
+        .primitive_ptr => |name| type_hash.hashString(hasher, name),
+        .c_ptr => |spelling| type_hash.hashString(hasher, spelling),
     }
 }
 
@@ -159,7 +159,7 @@ pub fn eql(a: TypeRef, b: TypeRef) bool {
             return info.bitfield == other.bitfield and
                 info.bitfield_bits == other.bitfield_bits and
                 std.mem.eql(u8, info.name, other.name) and
-                eqlOptionalString(info.owner, other.owner);
+                type_hash.eqlOptionalString(info.owner, other.owner);
         },
         .class_ptr => |info| info.nullable == b.class_ptr.nullable and
             std.mem.eql(u8, info.name, b.class_ptr.name),
@@ -170,27 +170,6 @@ pub fn eql(a: TypeRef, b: TypeRef) bool {
         .primitive_ptr => |name| std.mem.eql(u8, name, b.primitive_ptr),
         .c_ptr => |spelling| std.mem.eql(u8, spelling, b.c_ptr),
     };
-}
-
-fn hashStringInto(hasher: *std.hash.Wyhash, text: []const u8) void {
-    const length: u64 = text.len;
-    hasher.update(std.mem.asBytes(&length));
-    hasher.update(text);
-}
-
-fn hashOptionalStringInto(hasher: *std.hash.Wyhash, text: ?[]const u8) void {
-    if (text) |value| {
-        hasher.update(&.{1});
-        hashStringInto(hasher, value);
-    } else {
-        hasher.update(&.{0});
-    }
-}
-
-fn eqlOptionalString(a: ?[]const u8, b: ?[]const u8) bool {
-    const left = a orelse return b == null;
-    const right = b orelse return false;
-    return std.mem.eql(u8, left, right);
 }
 
 test "TypeRef tags and payloads" {
@@ -333,3 +312,5 @@ test "float meta classification" {
 }
 
 const std = @import("std");
+
+const type_hash = @import("hash.zig");

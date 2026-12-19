@@ -26,7 +26,7 @@ pub fn render(
     comptime Options: type,
     arena: Allocator,
     io: Io,
-    planned: *const model_plan.Plan,
+    planned: *const plan.Plan,
     options: Options,
     templates: *const overlay.Set,
 ) !void {
@@ -114,7 +114,7 @@ fn dispatchCategory(
     category: Category,
     arena: Allocator,
     io: Io,
-    planned: *const model_plan.Plan,
+    planned: *const plan.Plan,
     options: Options,
 ) !void {
     if (!categories.claim(category)) return;
@@ -138,5 +138,5 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const faults = @import("../faults.zig");
-const model_plan = @import("../model/plan.zig");
+const plan = @import("../model/plan.zig");
 const overlay = @import("../overlay/templates.zig");

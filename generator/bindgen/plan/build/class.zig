@@ -8,8 +8,8 @@ pub fn buildClasses(
     shared: []const lowered.Class,
     options: Options,
     templates: *const template_mod.Set,
-) ![]const Class {
-    const classes = try arena.alloc(Class, api.resolver.infos.len);
+) ![]const plan.Class {
+    const classes = try arena.alloc(plan.Class, api.resolver.infos.len);
 
     var cache: ProjectionCache = .{};
 
@@ -79,9 +79,9 @@ fn buildClass(
     shared_classes: []const lowered.Class,
     class_index: usize,
     cache: *ProjectionCache,
-) !Class {
+) !plan.Class {
     const shared = shared_classes[class_index];
-    const enums = try arena.alloc(ClassEnum, shared.enums.len);
+    const enums = try arena.alloc(plan.ClassEnum, shared.enums.len);
     for (shared.enums, 0..) |shared_enum, enum_index| {
         enums[enum_index] = .{
             .name = shared_enum.name,
@@ -90,7 +90,7 @@ fn buildClass(
             .values = shared_enum.values,
         };
     }
-    const planned: Class = .{
+    const planned: plan.Class = .{
         .name = shared.name,
         .zig_class_name = shared.zig_class_name,
         .root_prefix = shared.root_prefix,
@@ -156,12 +156,10 @@ const custom_code = @import("../../custom.zig");
 const template_mod = @import("../../templates.zig");
 
 const shared_build = @import("../imports.zig");
-const ClassImportBuilder = shared_build.ClassImportBuilder;
+const ClassImportBuilder = plan_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 
-const plan_mod = @import("../../plan.zig");
-const Class = plan_mod.Class;
-const ClassEnum = plan_mod.ClassEnum;
+const plan = @import("../../../model/plan.zig");
 const ProjectionCache = plan_build.ProjectionCache;
 const projectClassConstants = plan_build.projectClassConstants;
 const projectClassProperties = plan_build.projectClassProperties;

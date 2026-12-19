@@ -1,7 +1,5 @@
 pub const default_root = ".zig-cache";
 
-pub const state_dir = "generator";
-
 pub const locks_dir = "generator/locks";
 
 pub const manifests_dir = "generator/manifests";

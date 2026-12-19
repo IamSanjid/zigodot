@@ -113,7 +113,7 @@ fn emitClass(
         try emitted_static.append(arena, method.is_static);
     }
     for (planned.method_exposures) |exposure| {
-        const method = plan.exposedMethod(classes, exposure);
+        const method = model_plan_build.exposedMethod(classes, exposure);
         try emitMethod(
             writer,
             arena,
@@ -217,7 +217,7 @@ fn writeClassConstants(
         try writer.writeAll(";\n");
     }
     for (planned.constant_exposures) |exposure| {
-        const constant = plan.exposedConstant(classes, exposure);
+        const constant = model_plan_build.exposedConstant(classes, exposure);
         try docs.writeInheritedReference(
             writer,
             constant.owner_has_docs,
@@ -259,12 +259,12 @@ fn writeVirtuals(
     classes: []const plan.Class,
     planned: *const plan.Class,
 ) !void {
-    const virtuals = try plan.mergedVirtuals(
+    const virtuals = try model_plan_build.mergedVirtuals(
         arena,
         classes,
         planned.virtuals,
         planned.virtual_exposures,
-        &plan.exposedVirtual,
+        &model_plan_build.exposedVirtual,
     );
     return virtual_mod.writeStruct(
         writer,
@@ -334,7 +334,7 @@ fn writeClassSignals(
 ) !void {
     try writeSignals(writer, arena, types, planned.signals);
     for (planned.signal_exposures) |exposure| {
-        const signal = plan.exposedSignal(classes, exposure);
+        const signal = model_plan_build.exposedSignal(classes, exposure);
         try writeSignal(writer, arena, types, &signal);
     }
     // One instance-bound `signal` handle covers own and inherited descriptors.
@@ -390,12 +390,12 @@ fn writeProperties(
     classes: []const plan.Class,
     planned: *const plan.Class,
 ) !void {
-    const properties = try plan.mergedProperties(
+    const properties = try model_plan_build.mergedProperties(
         arena,
         classes,
         planned.properties,
         planned.property_exposures,
-        &plan.exposedProperty,
+        &model_plan_build.exposedProperty,
     );
     const renders = try arena.alloc(property_mod.PropertyRender, properties.len);
     for (properties, renders) |*property, *slot| {
@@ -701,12 +701,7 @@ fn writeVarargMethod(
     try writer.writeAll("vargs: anytype) ");
     try writeReturnType(writer, types, method.returns);
     try writer.writeAll(" {\n");
-    try writer.writeAll("        var encoded_vargs = variant_args.varArgs(vargs);\n");
-    try writer.writeAll("        defer encoded_vargs.deinit();\n\n");
-    try writer.writeAll("        var binding_vargs: [vargs.len]bindings.builtins.Variant = undefined;\n");
-    try writer.writeAll("        inline for (encoded_vargs.get(), 0..) |value, i| {\n");
-    try writer.writeAll("            binding_vargs[i] = value.toBinding();\n");
-    try writer.writeAll("        }\n");
+    try vararg_emit.writeBindingBridge(writer, "        ");
 
     const returns_void = isVoidReturn(types, method.returns);
     if (returns_void) {
@@ -912,16 +907,16 @@ fn writeImports(
     options: Options,
 ) !void {
     const prefix = planned.root_prefix;
-    try writer.print("const bindings = @import(\"{s}\");\n", .{options.bindings_module});
-    try writer.print("const dispatcher = @import(\"{s}dispatcher.zig\");\n", .{prefix});
-    try writer.print("const reflect = @import(\"{s}reflect/reflect.zig\");\n", .{prefix});
-    try writer.print("const builtins = @import(\"{s}builtins/builtins.zig\");\n", .{prefix});
-    if (planned.imports.signal) try writer.print("const signal_mod = @import(\"{s}signal.zig\");\n", .{prefix});
-    if (planned.imports.construct) try writer.print("const construct_mod = @import(\"{s}construct.zig\");\n", .{prefix});
-    if (planned.imports.native) try writer.print("const native = @import(\"{s}native.zig\");\n", .{prefix});
-    if (planned.imports.enums) try writer.print("const enums = @import(\"{s}enums.zig\");\n", .{prefix});
-    if (planned.imports.ownership) try writer.print("const ownership = @import(\"{s}ownership.zig\");\n", .{prefix});
-    if (planned.imports.variant_args) try writer.print("const variant_args = @import(\"{s}variant_args.zig\");\n", .{prefix});
+    try imports_mod.writeBindingsImport(writer, options.bindings_module);
+    try imports_mod.writeRootImport(writer, "dispatcher", prefix, .dispatcher);
+    try imports_mod.writeRootImport(writer, "reflect", prefix, .reflect);
+    try imports_mod.writeRootImport(writer, "builtins", prefix, .builtins);
+    if (planned.imports.signal) try imports_mod.writeRootImport(writer, "signal_mod", prefix, .signal);
+    if (planned.imports.construct) try imports_mod.writeRootImport(writer, "construct_mod", prefix, .construct);
+    if (planned.imports.native) try imports_mod.writeRootImport(writer, "native", prefix, .native);
+    if (planned.imports.enums) try imports_mod.writeRootImport(writer, "enums", prefix, .enums);
+    if (planned.imports.ownership) try imports_mod.writeRootImport(writer, "ownership", prefix, .ownership);
+    if (planned.imports.variant_args) try imports_mod.writeRootImport(writer, "variant_args", prefix, .variant_args);
 
     try imports_mod.writeClassImportsTail(writer, planned);
 }
@@ -1190,13 +1185,6 @@ test "class constants, enums and properties render from the plan" {
     );
     try std.testing.expectEqual(@as(usize, 1), derived.imports.entries.len);
     try std.testing.expectEqualStrings("Base", derived.imports.entries[0].name);
-}
-
-fn initSignalTestResolver(
-    arena: Allocator,
-    classes: []const Api.Class,
-) !TypeResolver {
-    return TypeResolver.init(arena, .{ .classes = classes }, "f32", &.{});
 }
 
 fn signalTestOptions() Options {
@@ -1512,9 +1500,11 @@ const docs = @import("../emit/docs.zig");
 const imports_mod = @import("../emit/imports.zig");
 const property_mod = @import("../emit/property.zig");
 const stream_mod = @import("../emit/stream.zig");
+const vararg_emit = @import("../emit/vararg.zig");
 const virtual_mod = @import("../emit/virtual.zig");
 const Api = @import("../model/Api.zig");
 const names = @import("../model/names.zig");
+const model_plan_build = @import("../model/plan_build.zig");
 const type_pool = @import("../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
 const resolver_mod = @import("../model/types/resolver.zig");
@@ -1523,7 +1513,7 @@ const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");
 const function_metadata = @import("function_metadata.zig");
 const overrides = @import("overrides.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");
 const plan_build = @import("plan/build.zig");
 const template_mod = @import("templates.zig");
 const type_mapping = @import("type_mapping.zig");

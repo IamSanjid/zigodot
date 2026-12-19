@@ -37,10 +37,10 @@ are parsed once into typed facts that the plans, emitters and verifiers share.
 modules: `artifact_set.zig`, `staging.zig`, `manifest.zig`, `cache.zig`,
 `checks.zig`, `benchmark.zig`, `diagnostics.zig`, and `faults.zig`. Shared code
 lives in `input/`, `model/`, `overlay/`, `emit/`, and `cli/`; `bindgen/` and
-`codegen/` keep their renderers separate. Each backend has a types-only
-`plan.zig` plus a `plan/` directory: `plan/build.zig` and
-`plan/build/{class,members,defaults}.zig` project, and `plan/verify.zig` with
-`plan/verify/{facts,schema,class,exposure}.zig` checks. Concern-level
+`codegen/` keep their renderers separate. Each backend has a `plan/`
+directory: `plan/build.zig` and `plan/build/{class,members,defaults}.zig`
+project, and `plan/verify.zig` with `plan/verify/facts.zig` checks. The
+shared backend-facing plan records live in `model/plan.zig`. Concern-level
 integration tests live in `tests/`, including the four plan build/verify
 modules.
 

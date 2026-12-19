@@ -54,7 +54,7 @@ fn validateBuiltin(
 
     for (sections.methods) |section| {
         if (try builtinMethodCollides(arena, builtin.methods, section.name) or
-            imports_mod.contains(template_names.items, section.name))
+            names.containsName(template_names.items, section.name))
         {
             diagnostics.reportWith(
                 .duplicate_custom_method,
@@ -65,6 +65,17 @@ fn validateBuiltin(
             );
             return error.DuplicateCustomMethod;
         }
+    }
+    for (sections.replacements) |section| {
+        if (try builtinMethodCollides(arena, builtin.methods, section.name)) continue;
+        diagnostics.reportWith(
+            .unknown_custom_replacement,
+            .{ .input = .extension_api_json, .declaration = .{ .kind = .builtin, .name = builtin.name }, .spelling = section.name },
+            .err,
+            "Unknown custom builtin replacement `{s}` in {s}",
+            .{ section.name, builtin.name },
+        );
+        return error.UnknownCustomReplace;
     }
 }
 
@@ -95,7 +106,7 @@ fn validateClass(
 
     const active = try templates.*.filtered(arena, .class, class.name, class.template_ancestry);
     for (active.list(.class)) |template| {
-        if (imports_mod.contains(emitted.items[0..planned_count], template.method)) {
+        if (names.containsName(emitted.items[0..planned_count], template.method)) {
             diagnostics.reportWith(
                 .duplicate_template_method,
                 .{ .input = .extension_api_json, .declaration = .{ .kind = .class, .name = class.name }, .spelling = template.method },
@@ -109,7 +120,7 @@ fn validateClass(
     }
 
     for (sections.methods) |section| {
-        if (imports_mod.contains(emitted.items, section.name)) {
+        if (names.containsName(emitted.items, section.name)) {
             diagnostics.reportWith(
                 .duplicate_custom_method,
                 .{ .input = .extension_api_json, .declaration = .{ .kind = .class, .name = class.name }, .spelling = section.name },
@@ -128,7 +139,10 @@ fn emittedClassNames(
     class: *const plan.Class,
 ) !std.ArrayList([]const u8) {
     var emitted: std.ArrayList([]const u8) = .empty;
-    const info = resolver.classInfo(class.name) orelse unreachable;
+    const info = resolver.classInfo(class.name) orelse {
+        diagnostics.note("Class {s}: no resolver class info", .{class.name});
+        return error.MissingClassInfo;
+    };
     var current: ?*const type_resolver.Info = info;
     while (current) |class_info| {
         for (class_info.class.methods) |method| {
@@ -164,12 +178,11 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
-const imports_mod = @import("../emit/imports.zig");
 const class_path = @import("../model/class_path.zig");
 const names = @import("../model/names.zig");
 const type_resolver = @import("../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");
 const template_mod = @import("templates.zig");

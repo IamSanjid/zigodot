@@ -8,11 +8,11 @@ pub fn run(
     const cache_root = try cache_mod.resolveRoot(arena, io, options.cache_root);
 
     const templates = try template_mod.load(arena, io, options.custom_root);
-    try templates.validate(api.schema);
+    try templates.validate(api);
 
     const planned = try plan_build.build(arena, io, api.*, options, &templates);
     benchmark.mark("plan verify");
-    try bindgen_plan_verify.verify(&planned, api, io, options, &templates);
+    try bindgen_plan_verify.verify(&planned);
 
     try validate.validate(arena, io, &planned, &templates, options, &api.resolver);
 
@@ -165,7 +165,7 @@ const handle_gen = @import("handle.zig");
 const interface_gen = @import("interface.zig");
 const interface_plan = @import("interface_plan.zig");
 const output = @import("output.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");
 const plan_build = @import("plan/build.zig");
 const bindgen_plan_verify = @import("plan/verify.zig");
 const structure_gen = @import("structure.zig");

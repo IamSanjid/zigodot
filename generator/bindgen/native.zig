@@ -23,8 +23,8 @@ pub fn generate(
 
     const sections = (try custom_code.read(arena, io, options.custom_root, "native.zig", options.custom_cache)) orelse custom_code.Sections{};
     try custom_code.writeRaw(writer, sections.imports);
-    try writer.writeAll("const builtins = @import(\"builtins/builtins.zig\");\n");
-    try writer.writeAll("const classes = @import(\"classes/classes.zig\");\n");
+    try imports_mod.writeRelativeImport(writer, "builtins", "", .builtins);
+    try imports_mod.writeRelativeImport(writer, "classes", "", .classes);
 }
 
 fn writeStructure(writer: *Io.Writer, structure: plan.NativeStructure) !void {
@@ -44,9 +44,9 @@ fn writeStructure(writer: *Io.Writer, structure: plan.NativeStructure) !void {
 
 test "planned native structures render without schema access" {
     const members = [_]plan.NativeMember{
-        .{ .name = "collider", .zig = "*classes.core.Object" },
-        .{ .name = "position", .zig = "builtins.Vector2" },
-        .{ .name = "data", .zig = "u8", .array_len = 4 },
+        .{ .name = "collider", .zig = "*classes.core.Object", .type = .{ .primitive = "*classes.core.Object" } },
+        .{ .name = "position", .zig = "builtins.Vector2", .type = .{ .primitive = "builtins.Vector2" } },
+        .{ .name = "data", .zig = "u8", .type = .{ .primitive = "u8" }, .array_len = 4 },
     };
     const structure: plan.NativeStructure = .{ .name = "Mixed", .members = &members };
 
@@ -67,8 +67,9 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
+const imports_mod = @import("../emit/imports.zig");
 const stream_mod = @import("../emit/stream.zig");
 const names = @import("../model/names.zig");
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");

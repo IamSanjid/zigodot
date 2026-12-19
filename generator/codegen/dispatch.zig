@@ -59,6 +59,6 @@ const artifacts = @import("artifacts.zig");
 const builtin_gen = @import("builtin.zig");
 const class_gen = @import("class.zig");
 const output = @import("output.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");
 const template_mod = @import("templates.zig");
 const utility_gen = @import("utility.zig");

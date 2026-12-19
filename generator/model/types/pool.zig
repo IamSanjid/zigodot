@@ -31,8 +31,8 @@ const Context = struct {
     pub fn hash(_: Context, resolved: ResolvedType) u64 {
         var hasher = std.hash.Wyhash.init(0);
         type_ref.hashInto(&hasher, resolved.ref);
-        hashString(&hasher, resolved.zig);
-        hashOptionalString(&hasher, resolved.import_class);
+        type_hash.hashString(&hasher, resolved.zig);
+        type_hash.hashOptionalString(&hasher, resolved.import_class);
         hasher.update(&.{@as(u8, @intFromBool(resolved.import_native))});
         hasher.update(&.{@as(u8, @intFromBool(resolved.import_enums))});
         hasher.update(&.{@as(u8, @intFromBool(resolved.import_interface))});
@@ -43,34 +43,13 @@ const Context = struct {
     pub fn eql(_: Context, a: ResolvedType, b: ResolvedType) bool {
         return type_ref.eql(a.ref, b.ref) and
             std.mem.eql(u8, a.zig, b.zig) and
-            eqlOptionalString(a.import_class, b.import_class) and
+            type_hash.eqlOptionalString(a.import_class, b.import_class) and
             a.import_native == b.import_native and
             a.import_enums == b.import_enums and
             a.import_interface == b.import_interface and
             a.use_classes == b.use_classes;
     }
 };
-
-fn hashString(hasher: *std.hash.Wyhash, text: []const u8) void {
-    const length: u64 = text.len;
-    hasher.update(std.mem.asBytes(&length));
-    hasher.update(text);
-}
-
-fn hashOptionalString(hasher: *std.hash.Wyhash, text: ?[]const u8) void {
-    if (text) |value| {
-        hasher.update(&.{1});
-        hashString(hasher, value);
-    } else {
-        hasher.update(&.{0});
-    }
-}
-
-fn eqlOptionalString(a: ?[]const u8, b: ?[]const u8) bool {
-    const left = a orelse return b == null;
-    const right = b orelse return false;
-    return std.mem.eql(u8, left, right);
-}
 
 test "interning deduplicates equivalent resolutions" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
@@ -195,6 +174,7 @@ test "ids are stable insertion-order indexes" {
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
+const type_hash = @import("hash.zig");
 const type_intern = @import("intern.zig");
 const Interner = type_intern.Interner;
 const resolved_type = @import("resolved.zig");

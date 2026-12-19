@@ -223,8 +223,9 @@ the hand-written modules, not re-exported by the facade.
 - Test files are hand-written and committed. Generated output is ignored and is
   never edited to make a test pass.
 - Generator tests mirror the concern-level layout under `generator/tests/`;
-  `generator/tests.zig` is a thin root over them, and
-  `zig build test-gen` builds and runs the suite. Generator import layers are
+  `generator/tests.zig` aggregates those concern files and the production
+  modules with inline tests, and `zig build test-gen` builds and runs the
+  suite. Generator import layers are
   not tested there: the import-graph check is a local maintainer tool under
   `.notes/layer-check/` (run manually from the repository root with
   `zig run .notes/layer-check/layer_check.zig`), not a build step, because

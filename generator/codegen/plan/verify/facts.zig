@@ -1,7 +1,3 @@
-pub const fail = shared_verify.fail;
-pub const importsEqual = shared_verify.importsEqual;
-pub const optionalStringsEqual = shared_verify.optionalStringsEqual;
-
 pub fn verifyArgumentDefault(builtin_name: []const u8, method_name: []const u8, argument: Argument) !void {
     const default = argument.default orelse return;
     try shared_verify.verifyDefaultFacts(
@@ -17,5 +13,5 @@ pub fn verifyArgumentDefault(builtin_name: []const u8, method_name: []const u8, 
 
 const shared_verify = @import("../../../model/verify/plan.zig");
 
-const plan_mod = @import("../../plan.zig");
-const Argument = plan_mod.Argument;
+const plan = @import("../../../model/plan.zig");
+const Argument = plan.Argument;

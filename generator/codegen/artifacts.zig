@@ -31,7 +31,8 @@ pub fn generateNative(
         try names.writeRawIdent(writer, structure.name);
         try writer.writeAll(";\n");
     }
-    try writer.print("\nconst bindings = @import(\"{s}\");\n", .{options.bindings_module});
+    try writer.writeByte('\n');
+    try imports_mod.writeBindingsImport(writer, options.bindings_module);
 }
 
 pub fn generateSingletons(
@@ -54,9 +55,9 @@ pub fn generateSingletons(
         try writeSingletonAccessor(writer, singleton);
     }
 
-    try writer.print("const bindings = @import(\"{s}\");\n", .{options.bindings_module});
-    try writer.writeAll("const dispatcher = @import(\"dispatcher.zig\");\n");
-    try writer.writeAll("const classes = @import(\"classes/classes.zig\");\n");
+    try imports_mod.writeBindingsImport(writer, options.bindings_module);
+    try imports_mod.writeRelativeImport(writer, "dispatcher", "", .dispatcher);
+    try imports_mod.writeRelativeImport(writer, "classes", "", .classes);
 }
 
 fn writeSingletonAccessor(
@@ -109,7 +110,8 @@ fn writeEnums(arena: Allocator, io: Io, enums: []const plan.GlobalEnum, options:
         try names.writeTypeName(writer, global_enum.name);
         try writer.writeAll(";\n");
     }
-    try writer.print("\nconst bindings = @import(\"{s}\");\n", .{options.bindings_module});
+    try writer.writeByte('\n');
+    try imports_mod.writeBindingsImport(writer, options.bindings_module);
 }
 
 fn createFile(io: Io, path: []const u8) !Io.File {
@@ -163,8 +165,9 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const docs = @import("../emit/docs.zig");
+const imports_mod = @import("../emit/imports.zig");
 const stream_mod = @import("../emit/stream.zig");
 const Api = @import("../model/Api.zig");
 const names = @import("../model/names.zig");
 const Options = @import("Options.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");

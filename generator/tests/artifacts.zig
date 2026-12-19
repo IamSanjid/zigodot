@@ -450,7 +450,7 @@ test "codegen whole-file artifacts render byte-identically twice and match the g
     );
     const templates = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     const planned = try codegen_plan_build.build(arena, io, api, options, &templates);
-    try codegen_plan_verify.verify(&planned, &api, io, options, &templates);
+    try codegen_plan_verify.verify(&planned);
     try std.testing.expect(planned.globals.constants.len > 0);
 
     var tmp = std.testing.tmpDir(.{});
@@ -516,9 +516,9 @@ test "class and builtin fixture renders are idempotent and match the golden arti
     );
     const bindgen_template_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
     const bindgen_planned = try bindgen_plan_build.build(arena, io, bindgen_api, bindgen_opts, &bindgen_template_set);
-    try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api, io, bindgen_opts, &bindgen_template_set);
+    try bindgen_plan_verify.verify(&bindgen_planned);
     const bindgen_fixture = try fixturePlan(
-        bindgen_plan.Plan,
+        plan.Plan,
         arena,
         &bindgen_planned,
         &.{
@@ -569,9 +569,9 @@ test "class and builtin fixture renders are idempotent and match the golden arti
     );
     const codegen_template_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_opts, &codegen_template_set);
-    try codegen_plan_verify.verify(&codegen_planned, &codegen_api, io, codegen_opts, &codegen_template_set);
+    try codegen_plan_verify.verify(&codegen_planned);
     const codegen_fixture = try fixturePlan(
-        codegen_plan.Plan,
+        plan.Plan,
         arena,
         &codegen_planned,
         &.{try findBuiltinIndex(&codegen_planned, "rid")},
@@ -628,7 +628,7 @@ test "planned artifact sets cover the generated trees exactly" {
     );
     const bindgen_template_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
     const bindgen_planned = try bindgen_plan_build.build(arena, io, bindgen_api, bindgen_opts, &bindgen_template_set);
-    try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api, io, bindgen_opts, &bindgen_template_set);
+    try bindgen_plan_verify.verify(&bindgen_planned);
     const bindgen_set = try bindgen_output.plannedArtifacts(arena, &bindgen_planned);
     try std.testing.expect(bindgen_set.count() > 0);
 
@@ -649,7 +649,7 @@ test "planned artifact sets cover the generated trees exactly" {
     );
     const codegen_template_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_opts, &codegen_template_set);
-    try codegen_plan_verify.verify(&codegen_planned, &codegen_api, io, codegen_opts, &codegen_template_set);
+    try codegen_plan_verify.verify(&codegen_planned);
     const codegen_set = try codegen_output.plannedArtifacts(arena, &codegen_planned);
     try std.testing.expect(codegen_set.count() > 0);
 
@@ -952,14 +952,14 @@ fn testCacheRoot(arena: std.mem.Allocator, tmp: *const std.testing.TmpDir) ![]co
 
 fn testManifest(
     arena: std.mem.Allocator,
-    plan: *const artifact_set.Set,
+    planned: *const artifact_set.Set,
     subtrees: []const []const u8,
 ) !manifest_mod.Manifest {
     return manifest_mod.build(arena, .{
         .generator = "codegen",
         .identity = &.{"strip-deprecation=false"},
         .subtrees = subtrees,
-        .files = plan.paths.items,
+        .files = planned.paths.items,
     });
 }
 
@@ -1089,7 +1089,7 @@ fn fixturePlan(
 
 fn dispatchExpectedSet(
     arena: std.mem.Allocator,
-    plan: *const model_plan.Plan,
+    planned: *const plan.Plan,
     full: *const artifact_set.Set,
     builtin_prefix: []const u8,
     rendered_builtins: []const []const u8,
@@ -1098,14 +1098,14 @@ fn dispatchExpectedSet(
 ) !artifact_set.Set {
     var excluded: std.ArrayList([]const u8) = .empty;
     if (exclude_wrapper) try excluded.append(arena, "interface.zig");
-    for (plan.builtins) |builtin| {
+    for (planned.builtins) |builtin| {
         const path = try std.fmt.allocPrint(arena, "{s}{s}.zig", .{
             builtin_prefix,
             builtin.file_name,
         });
         if (!containsArtifact(rendered_builtins, path)) try excluded.append(arena, path);
     }
-    for (plan.classes) |planned_class| {
+    for (planned.classes) |planned_class| {
         if (!std.mem.eql(u8, planned_class.path, rendered_class)) {
             try excluded.append(arena, planned_class.path);
         }
@@ -1121,7 +1121,7 @@ fn containsArtifact(haystack: []const []const u8, needle: []const u8) bool {
 }
 
 fn findBuiltinIndex(
-    planned: *const model_plan.Plan,
+    planned: *const plan.Plan,
     file_name: []const u8,
 ) !usize {
     for (planned.builtins, 0..) |builtin, index| {
@@ -1130,7 +1130,7 @@ fn findBuiltinIndex(
     return error.TestExpectedBuiltinMissing;
 }
 
-fn findClassIndex(planned: *const model_plan.Plan, path: []const u8) !usize {
+fn findClassIndex(planned: *const plan.Plan, path: []const u8) !usize {
     for (planned.classes, 0..) |planned_class, index| {
         if (std.mem.eql(u8, planned_class.path, path)) return index;
     }
@@ -1214,7 +1214,6 @@ const bindgen_catalog = @import("../bindgen/builtin_catalog.zig");
 const bindgen_dispatch = @import("../bindgen/dispatch.zig");
 const bindgen_emit = @import("../bindgen/emit.zig");
 const bindgen_output = @import("../bindgen/output.zig");
-const bindgen_plan = @import("../bindgen/plan.zig");
 const bindgen_plan_build = @import("../bindgen/plan/build.zig");
 const bindgen_plan_verify = @import("../bindgen/plan/verify.zig");
 const bindgen_templates = @import("../bindgen/templates.zig");
@@ -1223,7 +1222,6 @@ const codegen_options = @import("../codegen/Options.zig");
 const codegen_artifacts = @import("../codegen/artifacts.zig");
 const codegen_dispatch = @import("../codegen/dispatch.zig");
 const codegen_output = @import("../codegen/output.zig");
-const codegen_plan = @import("../codegen/plan.zig");
 const codegen_plan_build = @import("../codegen/plan/build.zig");
 const codegen_plan_verify = @import("../codegen/plan/verify.zig");
 const codegen_templates = @import("../codegen/templates.zig");
@@ -1232,5 +1230,5 @@ const manifest_mod = @import("../manifest.zig");
 const Api = @import("../model/Api.zig").Api;
 const model_catalog = @import("../model/builtin_catalog.zig");
 const interface_types = @import("../model/interface_types.zig");
-const model_plan = @import("../model/plan.zig");
+const plan = @import("../model/plan.zig");
 const staging_mod = @import("../staging.zig");

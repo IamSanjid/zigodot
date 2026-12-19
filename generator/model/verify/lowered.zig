@@ -1,10 +1,10 @@
 pub fn verify(lowered: *const Lowered, semantic: *const SemanticTypes) anyerror!void {
-    var diagnostics: plan_verify.Diagnostics = .{};
+    var diagnostics: common_verify.Diagnostics = .{};
 
-    plan_verify.beginBundle(&diagnostics);
-    defer plan_verify.endBundle();
+    common_verify.beginBundle(&diagnostics);
+    defer common_verify.endBundle();
     diagnostics.beginDeclaration(.unknown, "semantic table");
-    diagnostics.check("semantic table", "canonical table", plan_verify.verifySemanticTable(semantic));
+    diagnostics.check("semantic table", "canonical table", common_verify.verifySemanticTable(semantic));
     diagnostics.beginDeclaration(.builtin, null);
     diagnostics.check("builtins", "builtin structures", verifyBuiltins(lowered.builtins, semantic));
     diagnostics.beginDeclaration(.class, null);
@@ -20,19 +20,19 @@ pub fn verify(lowered: *const Lowered, semantic: *const SemanticTypes) anyerror!
     try diagnostics.finish();
 }
 
-fn verifyBuiltins(builtins: []const Builtin, semantic: *const SemanticTypes) plan_verify.Error!void {
+fn verifyBuiltins(builtins: []const Builtin, semantic: *const SemanticTypes) common_verify.Error!void {
     for (builtins) |builtin| {
-        try plan_verify.verifyNonEmpty("builtin name", builtin.name);
+        try common_verify.verifyNonEmpty("builtin name", builtin.name);
         for (builtin.members) |member| {
-            try plan_verify.verifyNonEmpty("builtin member name", member.name);
-            try plan_verify.verifyNonEmpty("builtin member meta", member.meta);
+            try common_verify.verifyNonEmpty("builtin member name", member.name);
+            try common_verify.verifyNonEmpty("builtin member meta", member.meta);
             switch (member.type) {
                 .builtin => try requireUse(member.semantic_id, semantic, "builtin member"),
                 else => try requireScalarMember(member.semantic_id, "builtin member"),
             }
         }
         for (builtin.methods) |method| {
-            try plan_verify.verifyNonEmpty("builtin method name", method.name);
+            try common_verify.verifyNonEmpty("builtin method name", method.name);
             try verifyArguments("builtin method", method.arguments, semantic);
             try verifyBuiltinUse(method.returns, semantic);
             try verifyBuiltinMethodDefaults("builtin method", builtin.name, method.name, method.is_vararg, method.arguments);
@@ -40,17 +40,17 @@ fn verifyBuiltins(builtins: []const Builtin, semantic: *const SemanticTypes) pla
         for (builtin.constructors, 0..) |constructor, index| {
             for (builtin.constructors[0..index]) |previous| {
                 if (previous.index == constructor.index) {
-                    plan_verify.report("builtin {s}: duplicate constructor index {d}", .{ builtin.name, constructor.index });
+                    common_verify.report("builtin {s}: duplicate constructor index {d}", .{ builtin.name, constructor.index });
                     return error.FactDisagreement;
                 }
             }
             try verifyArguments("builtin constructor", constructor.arguments, semantic);
         }
         for (builtin.operators) |operator| {
-            try plan_verify.verifyNonEmpty("builtin operator name", operator.name);
+            try common_verify.verifyNonEmpty("builtin operator name", operator.name);
             try verifyBuiltinUse(operator.returns, semantic);
             if ((operator.right_type != null) != (operator.right != null)) {
-                plan_verify.report("builtin {s} operator {s}: right operands disagree", .{ builtin.name, operator.name });
+                common_verify.report("builtin {s} operator {s}: right operands disagree", .{ builtin.name, operator.name });
                 return error.FactDisagreement;
             }
             if (operator.right) |right| try verifyBuiltinUse(right, semantic);
@@ -59,109 +59,109 @@ fn verifyBuiltins(builtins: []const Builtin, semantic: *const SemanticTypes) pla
     }
 }
 
-fn verifyArguments(owner: []const u8, arguments: []const BuiltinArgument, semantic: *const SemanticTypes) plan_verify.Error!void {
+fn verifyArguments(owner: []const u8, arguments: []const BuiltinArgument, semantic: *const SemanticTypes) common_verify.Error!void {
     for (arguments) |argument| {
-        try plan_verify.verifyNonEmpty("argument name", argument.name);
-        try plan_verify.verifyNonEmpty("argument type spelling", argument.type);
+        try common_verify.verifyNonEmpty("argument name", argument.name);
+        try common_verify.verifyNonEmpty("argument type spelling", argument.type);
         try verifyBuiltinUse(argument.type_use, semantic);
     }
-    try plan_verify.verifyDefaultOrderFor(BuiltinArgument, owner, arguments);
+    try common_verify.verifyDefaultOrderFor(BuiltinArgument, owner, arguments);
 }
 
-fn verifyBuiltinUse(use: BuiltinTypeUse, semantic: *const SemanticTypes) plan_verify.Error!void {
-    try plan_verify.verifyNonEmpty("type use spelling", use.raw);
-    try plan_verify.verifySemanticId(semantic, use.semantic_id);
+fn verifyBuiltinUse(use: BuiltinTypeUse, semantic: *const SemanticTypes) common_verify.Error!void {
+    try common_verify.verifyNonEmpty("type use spelling", use.raw);
+    try common_verify.verifySemanticId(semantic, use.semantic_id);
 }
 
 fn requireUse(
     id: ?SemanticTypeId,
     semantic: *const SemanticTypes,
     label: []const u8,
-) plan_verify.Error!void {
+) common_verify.Error!void {
     const value = id orelse {
-        plan_verify.report("closed lowered fact `{s}` is missing its semantic type id", .{label});
+        common_verify.report("closed lowered fact `{s}` is missing its semantic type id", .{label});
         return error.EmptyFact;
     };
-    return plan_verify.verifySemanticId(semantic, value);
+    return common_verify.verifySemanticId(semantic, value);
 }
 
-fn requireScalarMember(id: ?SemanticTypeId, label: []const u8) plan_verify.Error!void {
+fn requireScalarMember(id: ?SemanticTypeId, label: []const u8) common_verify.Error!void {
     if (id != null) {
-        plan_verify.report("closed lowered fact `{s}`: scalar member carries a semantic type id", .{label});
+        common_verify.report("closed lowered fact `{s}`: scalar member carries a semantic type id", .{label});
         return error.FactDisagreement;
     }
 }
 
-fn verifyEnums(owner: []const u8, enums: []const ClassEnum) plan_verify.Error!void {
+fn verifyEnums(owner: []const u8, enums: []const ClassEnum) common_verify.Error!void {
     for (enums) |enumeration| {
-        try plan_verify.verifyNonEmpty("enum name", enumeration.name);
-        try plan_verify.verifyNonEmpty("enum zig name", enumeration.zig_name);
+        try common_verify.verifyNonEmpty("enum name", enumeration.name);
+        try common_verify.verifyNonEmpty("enum zig name", enumeration.zig_name);
         for (enumeration.values) |value| {
-            try plan_verify.verifyNonEmpty("enum value name", value.name);
+            try common_verify.verifyNonEmpty("enum value name", value.name);
             if (enumeration.is_bitfield and value.value < 0) {
-                plan_verify.report("{s} bitfield {s}: variant {s} has a negative value", .{ owner, enumeration.name, value.name });
+                common_verify.report("{s} bitfield {s}: variant {s} has a negative value", .{ owner, enumeration.name, value.name });
                 return error.FactDisagreement;
             }
         }
     }
 }
 
-fn verifyClasses(classes: []const Class, semantic: *const SemanticTypes) plan_verify.Error!void {
+fn verifyClasses(classes: []const Class, semantic: *const SemanticTypes) common_verify.Error!void {
     for (classes, 0..) |class, index| {
         for (classes[0..index]) |previous| {
             if (std.mem.eql(u8, previous.name, class.name)) {
-                plan_verify.report("duplicate class shell `{s}`", .{class.name});
+                common_verify.report("duplicate class shell `{s}`", .{class.name});
                 return error.FactDisagreement;
             }
         }
-        try plan_verify.verifyNonEmpty("class name", class.name);
-        try plan_verify.verifyNonEmpty("class zig name", class.zig_class_name);
-        try plan_verify.verifyNonEmpty("class root prefix", class.root_prefix);
-        try plan_verify.verifyNonEmpty("class path", class.path);
-        try plan_verify.verifyOptionalNonEmpty("class API type", class.api_type);
+        try common_verify.verifyNonEmpty("class name", class.name);
+        try common_verify.verifyNonEmpty("class zig name", class.zig_class_name);
+        try common_verify.verifyNonEmpty("class root prefix", class.root_prefix);
+        try common_verify.verifyNonEmpty("class path", class.path);
+        try common_verify.verifyOptionalNonEmpty("class API type", class.api_type);
         try verifyAncestry(classes, class);
-        for (class.constants) |constant| try plan_verify.verifyNonEmpty("class constant name", constant.name);
+        for (class.constants) |constant| try common_verify.verifyNonEmpty("class constant name", constant.name);
         try verifyEnums("class", class.enums);
         for (class.properties) |property| {
-            try plan_verify.verifyNonEmpty("class property name", property.name);
-            try plan_verify.verifyNonEmpty("class property type", property.type);
+            try common_verify.verifyNonEmpty("class property name", property.name);
+            try common_verify.verifyNonEmpty("class property type", property.type);
             if (property.multi_type) {
                 if (property.semantic_id != null) {
-                    plan_verify.report("class {s} property {s}: multi-type property carries a semantic id", .{ class.name, property.name });
+                    common_verify.report("class {s} property {s}: multi-type property carries a semantic id", .{ class.name, property.name });
                     return error.FactDisagreement;
                 }
             } else try requireUse(property.semantic_id, semantic, "class property");
         }
         for (class.signals) |signal| {
-            try plan_verify.verifyNonEmpty("class signal name", signal.name);
-            try plan_verify.verifyNonEmpty("class signal zig name", signal.zig_name);
+            try common_verify.verifyNonEmpty("class signal name", signal.name);
+            try common_verify.verifyNonEmpty("class signal zig name", signal.zig_name);
             for (signal.arguments) |argument| {
-                try plan_verify.verifyNonEmpty("class signal argument name", argument.name);
-                try plan_verify.verifyNonEmpty("class signal argument type", argument.type);
-                try plan_verify.verifySemanticId(semantic, argument.semantic_id);
+                try common_verify.verifyNonEmpty("class signal argument name", argument.name);
+                try common_verify.verifyNonEmpty("class signal argument type", argument.type);
+                try common_verify.verifySemanticId(semantic, argument.semantic_id);
             }
         }
         for (class.virtuals) |virtual| {
-            try plan_verify.verifyNonEmpty("class virtual name", virtual.name);
-            try plan_verify.verifyNonEmpty("class virtual zig name", virtual.zig_name);
+            try common_verify.verifyNonEmpty("class virtual name", virtual.name);
+            try common_verify.verifyNonEmpty("class virtual zig name", virtual.zig_name);
             try verifyClassArguments("class virtual", virtual.arguments, semantic);
-            try plan_verify.verifyNonEmpty("class virtual return type", virtual.returns.type);
-            try plan_verify.verifySemanticId(semantic, virtual.returns.semantic_id);
+            try common_verify.verifyNonEmpty("class virtual return type", virtual.returns.type);
+            try common_verify.verifySemanticId(semantic, virtual.returns.semantic_id);
             try verifyClassMethodDefaults("class virtual", class.name, virtual.name, false, true, virtual.arguments);
         }
         for (class.methods) |method| {
-            try plan_verify.verifyNonEmpty("class method name", method.name);
-            try plan_verify.verifyNonEmpty("class method zig name", method.zig_name);
+            try common_verify.verifyNonEmpty("class method name", method.name);
+            try common_verify.verifyNonEmpty("class method zig name", method.zig_name);
             try verifyClassArguments("class method", method.arguments, semantic);
-            try plan_verify.verifyNonEmpty("class method return type", method.returns.type);
-            try plan_verify.verifySemanticId(semantic, method.returns.semantic_id);
+            try common_verify.verifyNonEmpty("class method return type", method.returns.type);
+            try common_verify.verifySemanticId(semantic, method.returns.semantic_id);
             try verifyClassMethodDefaults("class method", class.name, method.name, method.is_vararg, method.is_virtual, method.arguments);
         }
         try verifyInheritedExposures(classes, class);
     }
 }
 
-fn verifyInheritedExposures(classes: []const Class, class: Class) plan_verify.Error!void {
+fn verifyInheritedExposures(classes: []const Class, class: Class) common_verify.Error!void {
     try verifyInheritedSurface(classes, class, "constants");
     try verifyInheritedSurface(classes, class, "properties");
     try verifyInheritedSurface(classes, class, "signals");
@@ -173,12 +173,12 @@ fn verifyInheritedSurface(
     classes: []const Class,
     class: Class,
     comptime surface: []const u8,
-) plan_verify.Error!void {
+) common_verify.Error!void {
     const refs = @field(class.inherited, surface);
 
     for (refs, 0..) |ref, ref_index| {
         if (ref.ancestor_index >= class.ancestor_indices.len) {
-            plan_verify.report(
+            common_verify.report(
                 "class {s} {s}: exposure {d} ancestor index {d} is out of bounds ({d} ancestors)",
                 .{ class.name, surface, ref_index, ref.ancestor_index, class.ancestor_indices.len },
             );
@@ -186,7 +186,7 @@ fn verifyInheritedSurface(
         }
         const owner_index = class.ancestor_indices[ref.ancestor_index];
         if (owner_index >= classes.len) {
-            plan_verify.report(
+            common_verify.report(
                 "class {s} {s}: exposure {d} indexes class {d} of {d}",
                 .{ class.name, surface, ref_index, owner_index, classes.len },
             );
@@ -194,7 +194,7 @@ fn verifyInheritedSurface(
         }
         const owner = classes[owner_index];
         if (ref.member_index >= @field(owner, surface).len) {
-            plan_verify.report(
+            common_verify.report(
                 "class {s} {s}: exposure {d} member index {d} is out of bounds ({d} own members of `{s}`)",
                 .{ class.name, surface, ref_index, ref.member_index, @field(owner, surface).len, owner.name },
             );
@@ -209,7 +209,7 @@ fn verifyInheritedSurface(
             if (ownSurfaceHas(class, surface, member.name)) continue;
             if (earlierExposureHas(classes, class, surface, refs[0..expected_index], member.name)) continue;
             if (expected_index >= refs.len) {
-                plan_verify.report(
+                common_verify.report(
                     "class {s} {s}: missing exposure for `{s}.{s}`",
                     .{ class.name, surface, owner.name, member.name },
                 );
@@ -217,7 +217,7 @@ fn verifyInheritedSurface(
             }
             const ref = refs[expected_index];
             if (ref.ancestor_index != ancestor_index or ref.member_index != member_index) {
-                plan_verify.report(
+                common_verify.report(
                     "class {s} {s}: exposure {d} is ({d},{d}) but expected ({d},{d}) for `{s}.{s}`",
                     .{
                         class.name,
@@ -237,7 +237,7 @@ fn verifyInheritedSurface(
         }
     }
     if (expected_index != refs.len) {
-        plan_verify.report(
+        common_verify.report(
             "class {s} {s}: {d} stored exposures but the own slices expose {d}",
             .{ class.name, surface, refs.len, expected_index },
         );
@@ -266,9 +266,10 @@ fn earlierExposureHas(
     return false;
 }
 
-fn verifyAncestry(classes: []const Class, class: Class) plan_verify.Error!void {
+/// Index identity is lowered-only; name shape is shared with the plan stage.
+fn verifyAncestry(classes: []const Class, class: Class) common_verify.Error!void {
     if (class.ancestors.len != class.ancestor_indices.len) {
-        plan_verify.report(
+        common_verify.report(
             "class {s}: {d} ancestor names but {d} ancestor indexes",
             .{ class.name, class.ancestors.len, class.ancestor_indices.len },
         );
@@ -276,21 +277,21 @@ fn verifyAncestry(classes: []const Class, class: Class) plan_verify.Error!void {
     }
     for (class.ancestors, class.ancestor_indices) |ancestor, ancestor_index| {
         if (ancestor_index >= classes.len) {
-            plan_verify.report(
+            common_verify.report(
                 "class {s}: ancestor `{s}` indexes class {d} of {d}",
                 .{ class.name, ancestor, ancestor_index, classes.len },
             );
             return error.IndexOutOfBounds;
         }
         if (!std.mem.eql(u8, classes[ancestor_index].name, ancestor)) {
-            plan_verify.report(
+            common_verify.report(
                 "class {s}: ancestor `{s}` indexes `{s}`",
                 .{ class.name, ancestor, classes[ancestor_index].name },
             );
             return error.FactDisagreement;
         }
     }
-    try plan_verify.verifyAncestry(
+    try common_verify.verifyAncestryShape(
         class.name,
         class.ancestors,
         class.template_ancestry,
@@ -298,13 +299,13 @@ fn verifyAncestry(classes: []const Class, class: Class) plan_verify.Error!void {
     );
 }
 
-fn verifyClassArguments(owner: []const u8, arguments: []const ClassMethodArgument, semantic: *const SemanticTypes) plan_verify.Error!void {
+fn verifyClassArguments(owner: []const u8, arguments: []const ClassMethodArgument, semantic: *const SemanticTypes) common_verify.Error!void {
     for (arguments) |argument| {
-        try plan_verify.verifyNonEmpty("class argument name", argument.name);
-        try plan_verify.verifyNonEmpty("class argument type", argument.type);
-        try plan_verify.verifySemanticId(semantic, argument.semantic_id);
+        try common_verify.verifyNonEmpty("class argument name", argument.name);
+        try common_verify.verifyNonEmpty("class argument type", argument.type);
+        try common_verify.verifySemanticId(semantic, argument.semantic_id);
     }
-    try plan_verify.verifyDefaultOrderFor(ClassMethodArgument, owner, arguments);
+    try common_verify.verifyDefaultOrderFor(ClassMethodArgument, owner, arguments);
 }
 
 fn verifyBuiltinMethodDefaults(
@@ -313,7 +314,7 @@ fn verifyBuiltinMethodDefaults(
     name: []const u8,
     is_vararg: bool,
     arguments: []const BuiltinArgument,
-) plan_verify.Error!void {
+) common_verify.Error!void {
     return verifyMethodDefaultsFor(BuiltinArgument, kind, owner, name, is_vararg, false, arguments);
 }
 
@@ -324,7 +325,7 @@ fn verifyClassMethodDefaults(
     is_vararg: bool,
     is_virtual: bool,
     arguments: []const ClassMethodArgument,
-) plan_verify.Error!void {
+) common_verify.Error!void {
     return verifyMethodDefaultsFor(ClassMethodArgument, kind, owner, name, is_vararg, is_virtual, arguments);
 }
 
@@ -336,7 +337,7 @@ fn verifyMethodDefaultsFor(
     is_vararg: bool,
     is_virtual: bool,
     arguments: []const T,
-) plan_verify.Error!void {
+) common_verify.Error!void {
     comptime {
         if (!@hasField(T, "name")) {
             @compileError(std.fmt.comptimePrint("{s} must carry a `name` field for verifyMethodDefaultsFor", .{@typeName(T)}));
@@ -355,13 +356,13 @@ fn verifyMethodDefaultsFor(
     for (arguments) |argument| {
         const default_value = argument.default_value orelse continue;
         if (is_vararg) {
-            plan_verify.report(
+            common_verify.report(
                 "{s} {s}.{s}: argument `{s}` has default value `{s}`; a vararg wrapper writes every fixed argument as required and cannot forward it",
                 .{ kind, owner, name, argument.name, default_value },
             );
             return error.UnsupportedVarargDefault;
         }
-        plan_verify.report(
+        common_verify.report(
             "{s} {s}.{s}: argument `{s}` has default value `{s}`; a virtual hook has no options struct to render it",
             .{ kind, owner, name, argument.name, default_value },
         );
@@ -369,32 +370,32 @@ fn verifyMethodDefaultsFor(
     }
 }
 
-fn verifyGlobals(globals: Globals) plan_verify.Error!void {
-    for (globals.constants) |constant| try plan_verify.verifyNonEmpty("global constant name", constant.name);
+fn verifyGlobals(globals: Globals) common_verify.Error!void {
+    for (globals.constants) |constant| try common_verify.verifyNonEmpty("global constant name", constant.name);
     for (globals.enums) |enumeration| {
-        try plan_verify.verifyNonEmpty("global enum name", enumeration.name);
+        try common_verify.verifyNonEmpty("global enum name", enumeration.name);
         for (enumeration.values) |value| {
-            try plan_verify.verifyNonEmpty("global enum value name", value.name);
+            try common_verify.verifyNonEmpty("global enum value name", value.name);
             if (enumeration.is_bitfield and value.value < 0) {
-                plan_verify.report("global bitfield {s}: variant {s} is negative", .{ enumeration.name, value.name });
+                common_verify.report("global bitfield {s}: variant {s} is negative", .{ enumeration.name, value.name });
                 return error.FactDisagreement;
             }
         }
     }
 }
 
-fn verifyNativeStructures(structures: []const NativeStructure, semantic: *const SemanticTypes) plan_verify.Error!void {
+fn verifyNativeStructures(structures: []const NativeStructure, semantic: *const SemanticTypes) common_verify.Error!void {
     for (structures) |structure| {
-        try plan_verify.verifyNonEmpty("native structure name", structure.name);
+        try common_verify.verifyNonEmpty("native structure name", structure.name);
         for (structure.members) |member| {
-            try plan_verify.verifyNonEmpty("native member name", member.name);
+            try common_verify.verifyNonEmpty("native member name", member.name);
             const id = member.semantic_id orelse {
-                plan_verify.report("native structure {s} member {s}: missing semantic type id", .{ structure.name, member.name });
+                common_verify.report("native structure {s} member {s}: missing semantic type id", .{ structure.name, member.name });
                 return error.EmptyFact;
             };
-            try plan_verify.verifySemanticId(semantic, id);
+            try common_verify.verifySemanticId(semantic, id);
             if (!nativeTypeMatches(member.type, semantic.ref(id))) {
-                plan_verify.report(
+                common_verify.report(
                     "native structure {s} member {s}: classified type disagrees with semantic type {d}",
                     .{ structure.name, member.name, @backingInt(id) },
                 );
@@ -402,7 +403,7 @@ fn verifyNativeStructures(structures: []const NativeStructure, semantic: *const 
             }
             if (member.array_len) |length| {
                 if (length == 0) {
-                    plan_verify.report("native structure {s} member {s}: zero-length array", .{ structure.name, member.name });
+                    common_verify.report("native structure {s} member {s}: zero-length array", .{ structure.name, member.name });
                     return error.FactDisagreement;
                 }
             }
@@ -447,28 +448,28 @@ fn nativeTypeMatches(member_type: NativeMemberType, ref: TypeRef) bool {
     };
 }
 
-fn verifySingletons(singletons: []const Singleton) plan_verify.Error!void {
+fn verifySingletons(singletons: []const Singleton) common_verify.Error!void {
     for (singletons) |singleton| {
-        try plan_verify.verifyNonEmpty("singleton name", singleton.name);
-        try plan_verify.verifyNonEmpty("singleton class name", singleton.class.name);
+        try common_verify.verifyNonEmpty("singleton name", singleton.name);
+        try common_verify.verifyNonEmpty("singleton class name", singleton.class.name);
     }
 }
 
-fn verifyUtilityFunctions(functions: []const UtilityFunction, semantic: *const SemanticTypes) plan_verify.Error!void {
+fn verifyUtilityFunctions(functions: []const UtilityFunction, semantic: *const SemanticTypes) common_verify.Error!void {
     for (functions) |function| {
-        try plan_verify.verifyNonEmpty("utility function name", function.name);
-        try plan_verify.verifyNonEmpty("utility function category", function.category);
+        try common_verify.verifyNonEmpty("utility function name", function.name);
+        try common_verify.verifyNonEmpty("utility function category", function.category);
         for (function.arguments) |argument| {
-            try plan_verify.verifyNonEmpty("utility argument name", argument.name);
+            try common_verify.verifyNonEmpty("utility argument name", argument.name);
             try verifyUtilityUse(argument.type_use, semantic);
         }
         try verifyUtilityUse(function.returns, semantic);
     }
 }
 
-fn verifyUtilityUse(use: TypeUse, semantic: *const SemanticTypes) plan_verify.Error!void {
-    try plan_verify.verifyNonEmpty("utility type use spelling", use.raw);
-    try plan_verify.verifySemanticScalar(semantic, use.semantic_id, use.scalar);
+fn verifyUtilityUse(use: TypeUse, semantic: *const SemanticTypes) common_verify.Error!void {
+    try common_verify.verifyNonEmpty("utility type use spelling", use.raw);
+    try common_verify.verifySemanticScalar(semantic, use.semantic_id, use.scalar);
 }
 
 test "verifies an empty graded lowered form and its canonical semantic table" {
@@ -550,4 +551,4 @@ const SemanticTypeId = semantic_types.SemanticTypeId;
 const SemanticTypes = semantic_types.SemanticTypes;
 const type_ref = @import("../types/ref.zig");
 const TypeRef = type_ref.TypeRef;
-const plan_verify = @import("plan.zig");
+const common_verify = @import("common.zig");

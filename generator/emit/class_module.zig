@@ -52,7 +52,7 @@ pub fn finish(
     var seen_api_types: std.ArrayList([]const u8) = .empty;
     for (classes) |planned_class| {
         const api_type = planned_class.api_type orelse continue;
-        if (imports_mod.contains(seen_api_types.items, api_type)) continue;
+        if (names.containsName(seen_api_types.items, api_type)) continue;
         try seen_api_types.append(arena, api_type);
         try writeApiAggregator(arena, io, output_dir, classes, api_type, spec);
     }
@@ -100,7 +100,7 @@ fn writeRootAggregator(
 
     for (classes) |planned_class| {
         if (planned_class.api_type) |api_type| {
-            if (imports_mod.contains(api_types.items, api_type)) continue;
+            if (names.containsName(api_types.items, api_type)) continue;
             try api_types.append(arena, api_type);
         } else {
             try aggregator.addEntry(arena, &outside, planned_class.name);
@@ -147,7 +147,7 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const class_path = @import("../model/class_path.zig");
+const names = @import("../model/names.zig");
 const aggregator = @import("aggregator.zig");
-const imports_mod = @import("imports.zig");
 const stream_mod = @import("stream.zig");
 const text_mod = @import("text.zig");

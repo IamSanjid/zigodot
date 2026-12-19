@@ -60,4 +60,4 @@ const artifact_set = @import("../artifact_set.zig");
 const emit_output = @import("../emit/output.zig");
 const manifest_mod = @import("../manifest.zig");
 const Options = @import("Options.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");

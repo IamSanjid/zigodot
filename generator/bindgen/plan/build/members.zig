@@ -7,7 +7,7 @@ pub fn projectClassSignals(
     shared_classes: []const lowered.Class,
     class_index: usize,
     cache: *ProjectionCache,
-) ![]const ClassSignal {
+) ![]const plan.ClassSignal {
     const signals = try plan_build.projectClassSignals(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
     for (signals) |*signal| {
         signal.class_name = info.class.name;
@@ -20,8 +20,8 @@ pub fn buildSignalExposures(
     arena: Allocator,
     shared_classes: []const lowered.Class,
     class_index: usize,
-    classes: []const Class,
-) ![]const ClassSignalExposure {
+    classes: []const plan.Class,
+) ![]const plan.ClassSignalExposure {
     const exposures = try plan_build.buildSignalExposures(arena, shared_classes, class_index, classes);
     const class = shared_classes[class_index];
     for (exposures) |*exposure| {
@@ -40,7 +40,7 @@ pub fn projectClassVirtuals(
     shared_classes: []const lowered.Class,
     class_index: usize,
     cache: *ProjectionCache,
-) ![]const ClassVirtual {
+) ![]const plan.ClassVirtual {
     _ = info;
     const planned = try plan_build.projectClassVirtuals(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
     for (planned, shared_classes[class_index].virtuals) |*virtual, entry| {
@@ -55,8 +55,8 @@ pub fn buildVirtualExposures(
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
     class_index: usize,
-    classes: []const Class,
-) ![]const ClassVirtualExposure {
+    classes: []const plan.Class,
+) ![]const plan.ClassVirtualExposure {
     return plan_build.buildVirtualExposures(arena, resolver, info, shared_classes, class_index, classes, hooks);
 }
 
@@ -68,13 +68,12 @@ pub fn projectClassMethods(
     shared_classes: []const lowered.Class,
     class_index: usize,
     cache: *ProjectionCache,
-) ![]const ClassMethod {
+) ![]const plan.ClassMethod {
     const planned = try plan_build.projectClassMethods(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
     for (planned, shared_classes[class_index].methods) |*method, shared_method| {
         method.hash_compatibility = shared_method.hash_compatibility;
         const has_options = !shared_method.is_virtual and !shared_method.is_vararg and
             lowered.classMethodArgumentsHaveDefault(shared_method.arguments);
-        method.has_options = has_options;
         method.options_name = if (has_options) try names.methodOptionsName(arena, shared_method.name) else null;
         if (shared_method.is_vararg) {
             try verifyVarargMethod(pool, real_name, shared_method, method.arguments, shared_method.returns.type, method.returns.type_use);
@@ -89,15 +88,15 @@ pub fn buildMethodExposures(
     info: *const type_resolver.Info,
     shared_classes: []const lowered.Class,
     class_index: usize,
-    classes: []const Class,
-) ![]const ClassMethodExposure {
+    classes: []const plan.Class,
+) ![]const plan.ClassMethodExposure {
     return plan_build.buildMethodExposures(arena, resolver, info, shared_classes, class_index, classes, hooks);
 }
 
 fn fillSignalArgument(
     arena: Allocator,
     pool: *TypePool,
-    argument: *ClassSignalArgument,
+    argument: *plan.ClassSignalArgument,
     shared: lowered.ClassSignalArgument,
 ) !void {
     _ = pool;
@@ -107,7 +106,7 @@ fn fillSignalArgument(
 fn fillClassReturn(
     pool: *TypePool,
     resolver: *TypeResolver,
-    returns: *ClassReturn,
+    returns: *plan.ClassReturn,
     method: *const lowered.ClassMethod,
 ) void {
     _ = pool;
@@ -119,9 +118,9 @@ fn verifyVarargMethod(
     pool: *const TypePool,
     class_name: []const u8,
     method: lowered.ClassMethod,
-    arguments: []const ClassArgument,
+    arguments: []const plan.ClassArgument,
     raw_return: []const u8,
-    returns: TypeUse,
+    returns: plan.TypeUse,
 ) !void {
     for (arguments) |argument| {
         const resolved = pool.resolved(argument.type_use.type_id);
@@ -174,7 +173,7 @@ fn inheritedVirtualName(
 ) ![]const u8 {
     const ancestor_name = class.ancestors[ref.ancestor_index];
     const base = resolver.classInfo(ancestor_name) orelse {
-        shared_verify.report(
+        common_verify.report(
             "Class {s}: virtual forwarder ancestor `{s}` is not a resolver class",
             .{ class.name, ancestor_name },
         );
@@ -190,7 +189,7 @@ pub fn buildMethod(
     real_name: []const u8,
     class_name: []const u8,
     shared: lowered.BuiltinMethod,
-) !Method {
+) !plan.Method {
     const arguments = try buildArguments(arena, pool, resolver, real_name, shared.arguments);
     const returns = try projectResultTypeUse(pool, resolver, real_name, shared.returns);
     const has_options = !shared.is_vararg and lowered.argumentsHaveDefault(shared.arguments);
@@ -252,8 +251,8 @@ pub fn buildArguments(
     resolver: *TypeResolver,
     real_name: []const u8,
     shared: []const lowered.BuiltinArgument,
-) ![]const Argument {
-    const arguments = try arena.alloc(Argument, shared.len);
+) ![]const plan.Argument {
+    const arguments = try arena.alloc(plan.Argument, shared.len);
     for (shared, 0..) |argument, index| {
         const type_use = try projectSignatureTypeUse(
             pool,
@@ -286,7 +285,7 @@ pub fn buildArguments(
     return arguments;
 }
 
-pub fn varargReturn(pool: *const TypePool, returns: TypeUse) ?VarargReturn {
+pub fn varargReturn(pool: *const TypePool, returns: plan.TypeUse) ?plan.VarargReturn {
     const resolved = pool.resolved(returns.type_id);
     if (resolved.ref.isVoid()) return .void;
     if (resolved.ref.isVariant()) return .variant;
@@ -303,30 +302,17 @@ const diag = @import("../../../diagnostics.zig");
 const lowered = @import("../../../model/lowered.zig");
 const names = @import("../../../model/names.zig");
 const plan_build = @import("../../../model/plan_build.zig");
-const shared_verify = @import("../../../model/verify/plan.zig");
+const common_verify = @import("../../../model/verify/common.zig");
 const type_pool = @import("../../../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
 const type_resolver = @import("../../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const variant_support = @import("../../variant_support.zig");
 
-const plan_mod = @import("../../plan.zig");
-const Argument = plan_mod.Argument;
-const Method = plan_mod.Method;
-const TypeUse = plan_mod.TypeUse;
-const VarargReturn = plan_mod.VarargReturn;
-const Class = plan_mod.Class;
-const ClassMethodExposure = plan_mod.ClassMethodExposure;
-const ClassSignalExposure = plan_mod.ClassSignalExposure;
-const ClassVirtualExposure = plan_mod.ClassVirtualExposure;
-const ClassSignal = plan_mod.ClassSignal;
-const ClassSignalArgument = plan_mod.ClassSignalArgument;
-const ClassVirtual = plan_mod.ClassVirtual;
-const ClassMethod = plan_mod.ClassMethod;
-const ClassArgument = plan_mod.ClassArgument;
-const ClassReturn = plan_mod.ClassReturn;
+const plan = @import("../../../model/plan.zig");
 const ProjectionCache = plan_build.ProjectionCache;
-const classifyResultInit = plan_mod.classifyResultInit;
+const result_init = @import("../result_init.zig");
+const classifyResultInit = result_init.classifyResultInit;
 
 const plan_defaults = @import("defaults.zig");
 const classArgumentDefault = plan_defaults.classArgumentDefault;

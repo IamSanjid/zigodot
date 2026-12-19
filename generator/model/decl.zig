@@ -28,8 +28,14 @@ pub fn DeclarationUnion(
     };
 }
 
-pub fn buildList(arena: Allocator, comptime Declaration: type, sources: anytype) ![]const Declaration {
+pub fn buildList(
+    arena: Allocator,
+    comptime Declaration: type,
+    comptime Sources: type,
+    sources: Sources,
+) ![]const Declaration {
     assertDeclarationUnion(Declaration);
+    assertSources(Declaration, Sources);
 
     const tag_names = @typeInfo(Kind).@"enum".field_names;
     var total: usize = 0;
@@ -48,10 +54,12 @@ pub fn buildList(arena: Allocator, comptime Declaration: type, sources: anytype)
 
 pub fn verifyList(
     comptime Declaration: type,
+    comptime Sources: type,
     declarations: []const Declaration,
-    sources: anytype,
+    sources: Sources,
 ) plan_verify.Error!void {
     assertDeclarationUnion(Declaration);
+    assertSources(Declaration, Sources);
 
     const tag_names = @typeInfo(Kind).@"enum".field_names;
     var counts: [tag_names.len]usize = @splat(0);
@@ -60,7 +68,7 @@ pub fn verifyList(
         const kind: Kind = std.meta.activeTag(declaration);
         if (previous) |previous_kind| {
             if (@backingInt(kind) < @backingInt(previous_kind)) {
-                plan_verify.report(
+                common_verify.report(
                     "plan declarations leave emission order: `{s}` follows `{s}`",
                     .{ @tagName(kind), @tagName(previous_kind) },
                 );
@@ -74,14 +82,14 @@ pub fn verifyList(
                 const source = @field(sources, @tagName(tag));
                 const index = counts[@backingInt(tag)];
                 if (index >= source.len) {
-                    plan_verify.report(
+                    common_verify.report(
                         "plan declarations: `{s}` entry {d} has no planned element",
                         .{ @tagName(tag), index },
                     );
                     return error.DeclarationMismatch;
                 }
                 if (pointer != &source[index]) {
-                    plan_verify.report(
+                    common_verify.report(
                         "plan declarations: `{s}` entry {d} does not point at the planned element",
                         .{ @tagName(tag), index },
                     );
@@ -98,7 +106,7 @@ pub fn verifyList(
         const source = @field(sources, tag_name);
         expected_total += source.len;
         if (counts[@backingInt(kind)] != source.len) {
-            plan_verify.report(
+            common_verify.report(
                 "plan declarations: {d} `{s}` entries, planned array has {d}",
                 .{ counts[@backingInt(kind)], tag_name, source.len },
             );
@@ -106,7 +114,7 @@ pub fn verifyList(
         }
     }
     if (declarations.len != expected_total) {
-        plan_verify.report(
+        common_verify.report(
             "plan declarations: {d} entries, planned arrays have {d}",
             .{ declarations.len, expected_total },
         );
@@ -125,6 +133,50 @@ fn assertDeclarationUnion(comptime Declaration: type) void {
                 }
             },
             else => @compileError("declaration lists must be tagged unions over model.decl.Kind"),
+        }
+    }
+}
+
+fn assertSources(comptime Declaration: type, comptime Sources: type) void {
+    comptime {
+        const tag_names = @typeInfo(Kind).@"enum".field_names;
+        const source_struct = switch (@typeInfo(Sources)) {
+            .@"struct" => |info| info,
+            else => @compileError("plan sources must be a struct with one slice field per model.decl.Kind"),
+        };
+        const declaration_union = switch (@typeInfo(Declaration)) {
+            .@"union" => |info| info,
+            else => @compileError("declaration lists must be tagged unions over model.decl.Kind"),
+        };
+        if (source_struct.field_names.len != tag_names.len or
+            declaration_union.field_names.len != tag_names.len)
+        {
+            @compileError("plan sources and declaration lists must cover every model.decl.Kind tag");
+        }
+        for (tag_names, 0..) |tag_name, index| {
+            if (!std.mem.eql(u8, source_struct.field_names[index], tag_name) or
+                !std.mem.eql(u8, declaration_union.field_names[index], tag_name))
+            {
+                @compileError("plan sources and declaration lists must match model.decl.Kind tags in order");
+            }
+            const source_pointer = switch (@typeInfo(source_struct.field_types[index])) {
+                .pointer => |info| info,
+                else => @compileError("plan sources fields must be const slices of declaration payloads"),
+            };
+            const declaration_pointer = switch (@typeInfo(declaration_union.field_types[index])) {
+                .pointer => |info| info,
+                else => @compileError("declaration lists must hold pointers to planned records"),
+            };
+            if (source_pointer.size != .slice or
+                !source_pointer.attrs.@"const" or
+                source_pointer.sentinel_ptr != null or
+                declaration_pointer.size != .one or
+                !declaration_pointer.attrs.@"const" or
+                declaration_pointer.sentinel_ptr != null or
+                source_pointer.child != declaration_pointer.child)
+            {
+                @compileError("plan sources fields must be const slices of the declaration payload types");
+            }
         }
     }
 }
@@ -160,6 +212,16 @@ const TestDeclaration = union(Kind) {
     utility_function: *const TestPayload,
 };
 
+const TestSources = struct {
+    builtin: []const TestPayload,
+    class: []const TestPayload,
+    global_constant: []const TestPayload,
+    global_enum: []const TestPayload,
+    native_structure: []const TestPayload,
+    singleton: []const TestPayload,
+    utility_function: []const TestPayload,
+};
+
 test "declaration lists cover planned arrays in emission order" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
@@ -173,7 +235,7 @@ test "declaration lists cover planned arrays in emission order" {
     const singletons: []const TestPayload = try arena.dupe(TestPayload, &.{.{ .name = "singleton" }});
     const utilities: []const TestPayload = try arena.dupe(TestPayload, &.{.{ .name = "utility" }});
 
-    const sources = .{
+    const sources: TestSources = .{
         .builtin = builtins,
         .class = classes,
         .global_constant = constants,
@@ -183,9 +245,9 @@ test "declaration lists cover planned arrays in emission order" {
         .utility_function = utilities,
     };
 
-    const declarations = try buildList(arena, TestDeclaration, sources);
+    const declarations = try buildList(arena, TestDeclaration, TestSources, sources);
     try std.testing.expectEqual(@as(usize, 7), declarations.len);
-    try verifyList(TestDeclaration, declarations, sources);
+    try verifyList(TestDeclaration, TestSources, declarations, sources);
 
     var counts: [@typeInfo(Kind).@"enum".field_names.len]usize = @splat(0);
     for (declarations) |declaration| {
@@ -211,20 +273,21 @@ test "declaration lists cover planned arrays in emission order" {
     const missing = try arena.dupe(TestDeclaration, declarations);
     try std.testing.expectError(
         error.PlanCoverageMismatch,
-        verifyList(TestDeclaration, missing[0 .. missing.len - 1], sources),
+        verifyList(TestDeclaration, TestSources, missing[0 .. missing.len - 1], sources),
     );
 
     const repeated = try arena.dupe(TestDeclaration, declarations);
     repeated[1] = repeated[0];
-    try std.testing.expectError(error.DeclarationMismatch, verifyList(TestDeclaration, repeated, sources));
+    try std.testing.expectError(error.DeclarationMismatch, verifyList(TestDeclaration, TestSources, repeated, sources));
 
     const reordered = try arena.dupe(TestDeclaration, declarations);
     reordered[0] = reordered[2];
     reordered[2] = declarations[0];
-    try std.testing.expectError(error.DeclarationMismatch, verifyList(TestDeclaration, reordered, sources));
+    try std.testing.expectError(error.DeclarationMismatch, verifyList(TestDeclaration, TestSources, reordered, sources));
 }
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
+const common_verify = @import("verify/common.zig");
 const plan_verify = @import("verify/plan.zig");

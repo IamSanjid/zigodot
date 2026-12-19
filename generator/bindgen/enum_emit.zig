@@ -80,7 +80,7 @@ pub fn writeWithExtra(
         try common.writeDeprecated(writer, view.deprecated, 0, 3);
         try common.writeDesc(writer, view.header_description, 0, 3);
     }
-    const prefix_len = enum_utils.commonPrefixLen(view.values);
+    const prefix_len = commonPrefixLen(view.values);
     if (view.is_bitfield) {
         try writeBitfield(writer, arena, view, prefix_len, indent, extra_code);
     } else {
@@ -292,6 +292,27 @@ fn isDuplicate(values: []const EnumValue, index: usize) bool {
         if (previous.value == values[index].value) return true;
     }
     return false;
+}
+
+fn commonPrefixLen(values: []const EnumValue) usize {
+    if (values.len == 0) return 0;
+
+    var len = values[0].name.len;
+    for (values[1..]) |value| {
+        len = std.mem.indexOfDiff(u8, values[0].name[0..len], value.name) orelse len;
+    }
+    while (len > 0 and values[0].name[len - 1] != '_') len -= 1;
+    return len;
+}
+
+test "common prefix stripping" {
+    const values = [_]EnumValue{
+        .{ .name = "JOY_BUTTON_A", .value = 0 },
+        .{ .name = "JOY_BUTTON_B", .value = 1 },
+        .{ .name = "JOY_BUTTON_INVALID", .value = 2 },
+    };
+    try std.testing.expectEqual(@as(usize, "JOY_BUTTON_".len), commonPrefixLen(&values));
+    try std.testing.expectEqualStrings("A", enum_utils.variantName("JOY_BUTTON_A", "JOY_BUTTON_".len));
 }
 
 test "plain enums keep aliases for duplicate values" {

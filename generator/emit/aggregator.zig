@@ -140,5 +140,5 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const names = @import("../model/names.zig");
-const model_plan = @import("../model/plan.zig");
-const UtilityCategory = model_plan.UtilityCategory;
+const plan = @import("../model/plan.zig");
+const UtilityCategory = plan.UtilityCategory;

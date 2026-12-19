@@ -86,4 +86,4 @@ const Io = std.Io;
 const diagnostics = @import("../diagnostics.zig");
 const text = @import("../emit/text.zig");
 const shared = @import("../overlay/custom.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");

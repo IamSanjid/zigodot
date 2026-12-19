@@ -27,8 +27,9 @@ pub fn generate(
 }
 
 fn writeImports(writer: *Io.Writer) !void {
-    try writer.writeAll("\nconst lazy = @import(\"lazy.zig\");\n");
-    try writer.writeAll("const classes = @import(\"classes/classes.zig\");\n");
+    try writer.writeByte('\n');
+    try imports_mod.writeRelativeImport(writer, "lazy", "", .lazy);
+    try imports_mod.writeRelativeImport(writer, "classes", "", .classes);
 }
 
 fn writeAlias(writer: *Io.Writer, singleton: plan.Singleton) !void {
@@ -78,8 +79,9 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
+const imports_mod = @import("../emit/imports.zig");
 const stream_mod = @import("../emit/stream.zig");
 const names = @import("../model/names.zig");
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");
-const plan = @import("plan.zig");
+const plan = @import("../model/plan.zig");

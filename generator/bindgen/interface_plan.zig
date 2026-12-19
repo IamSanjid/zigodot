@@ -355,7 +355,7 @@ const VerifyFailure = error{
 };
 
 fn fail(err: VerifyFailure, comptime fmt: []const u8, args: anytype) VerifyFailure {
-    plan_verify.report(fmt, args);
+    common_verify.report(fmt, args);
     return err;
 }
 
@@ -1188,6 +1188,7 @@ const Io = std.Io;
 const diagnostics = @import("../diagnostics.zig");
 const InterfaceJson = @import("../input/InterfaceJson.zig");
 const interface_types = @import("../model/interface_types.zig");
+const common_verify = @import("../model/verify/common.zig");
 const plan_verify = @import("../model/verify/plan.zig");
 const overlay = @import("../overlay/custom.zig");
 const Options = @import("Options.zig");

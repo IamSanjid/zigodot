@@ -98,8 +98,8 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const names = @import("../model/names.zig");
-const model_plan = @import("../model/plan.zig");
-const ClassVirtual = model_plan.ClassVirtual;
+const plan = @import("../model/plan.zig");
+const ClassVirtual = plan.ClassVirtual;
 const type_pool = @import("../model/types/pool.zig");
 const TypePool = type_pool.TypePool;
 const docs = @import("docs.zig");

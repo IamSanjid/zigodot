@@ -109,9 +109,9 @@ test "inherited reference lines follow the docs-hover policy" {
     };
 
     const bindgen_planned = try bindgen_plan_build.build(arena, io, bindgen_api, bindgen_opts, &bindgen_templates_set);
-    try bindgen_plan_verify.verify(&bindgen_planned, &bindgen_api, io, bindgen_opts, &bindgen_templates_set);
+    try bindgen_plan_verify.verify(&bindgen_planned);
     const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_opts, &codegen_templates_set);
-    try codegen_plan_verify.verify(&codegen_planned, &codegen_api, io, codegen_opts, &codegen_templates_set);
+    try codegen_plan_verify.verify(&codegen_planned);
     const bindgen_dir = try bindgen_class_gen.prepare(arena, io, bindgen_opts);
     for (bindgen_planned.classes) |*planned_class| {
         try bindgen_class_gen.render(arena, io, bindgen_opts, planned_class, bindgen_planned.classes, &bindgen_planned.types, &bindgen_templates_set, bindgen_dir);
@@ -200,7 +200,7 @@ test "inherited reference lines follow the docs-hover policy" {
     try std.testing.expectEqual(@as(usize, 0), countOccurrences(codegen_timer_src, "Instance name."));
 }
 
-fn expectedReferenceCount(planned_class: anytype) usize {
+fn expectedReferenceCount(planned_class: plan.Class) usize {
     var count: usize = 0;
     for (planned_class.method_exposures) |exposure| {
         if (exposure.owner_has_docs) count += 1;
@@ -220,7 +220,7 @@ fn expectedReferenceCount(planned_class: anytype) usize {
     return count;
 }
 
-fn findClass(classes: anytype, name: []const u8) @TypeOf(classes[0]) {
+fn findClass(classes: []const plan.Class, name: []const u8) plan.Class {
     for (classes) |planned_class| {
         if (std.mem.eql(u8, planned_class.name, name)) return planned_class;
     }
@@ -289,13 +289,11 @@ const Io = std.Io;
 
 const bindgen_options = @import("../bindgen/Options.zig");
 const bindgen_class_gen = @import("../bindgen/class.zig");
-const bindgen_plan = @import("../bindgen/plan.zig");
 const bindgen_plan_build = @import("../bindgen/plan/build.zig");
 const bindgen_plan_verify = @import("../bindgen/plan/verify.zig");
 const bindgen_templates = @import("../bindgen/templates.zig");
 const codegen_options = @import("../codegen/Options.zig");
 const codegen_class_gen = @import("../codegen/class.zig");
-const codegen_plan = @import("../codegen/plan.zig");
 const codegen_plan_build = @import("../codegen/plan/build.zig");
 const codegen_plan_verify = @import("../codegen/plan/verify.zig");
 const codegen_templates = @import("../codegen/templates.zig");
@@ -304,3 +302,4 @@ const Api = api_mod.Api;
 const Schema = api_mod.Schema;
 const BuildConfiguration = @import("../model/build_configuration.zig").BuildConfiguration;
 const builtin_catalog = @import("../model/builtin_catalog.zig");
+const plan = @import("../model/plan.zig");

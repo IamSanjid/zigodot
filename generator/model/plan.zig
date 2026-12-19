@@ -1,3 +1,6 @@
+//! Backend-facing record vocabulary projected from lowered records.
+//! Type uses are pool-addressed; records unchanged from lowering are aliased.
+
 pub const Singleton = struct {
     name: []const u8,
 
@@ -32,28 +35,11 @@ pub const UtilityCategory = struct {
     file_name: []const u8,
 };
 
-pub const Globals = struct {
-    constants: []const GlobalConstant,
-    enums: []const GlobalEnum,
-};
+pub const Globals = lowered.Globals;
 
-pub const GlobalConstant = struct {
-    name: []const u8,
+pub const GlobalConstant = lowered.GlobalConstant;
 
-    value: i128,
-
-    description: ?[]const u8 = null,
-};
-
-pub const GlobalEnum = struct {
-    name: []const u8,
-
-    zig_name: []const u8 = "",
-
-    is_bitfield: bool = false,
-
-    values: []const lowered.GlobalEnumValue = &.{},
-};
+pub const GlobalEnum = lowered.GlobalEnum;
 
 pub const NativeStructure = struct {
     name: []const u8,
@@ -64,9 +50,9 @@ pub const NativeStructure = struct {
 pub const NativeMember = struct {
     name: []const u8,
 
-    zig: []const u8 = "",
+    zig: []const u8,
 
-    type: ?lowered.NativeMemberType = null,
+    type: lowered.NativeMemberType,
 
     semantic_id: ?SemanticTypeId = null,
 
@@ -76,12 +62,13 @@ pub const NativeMember = struct {
 pub const ClassEnum = struct {
     name: []const u8,
 
-    zig_name: []const u8 = "",
+    zig_name: []const u8,
 
     is_bitfield: bool = false,
 
     values: []const lowered.GlobalEnumValue = &.{},
 
+    /// Codegen-only `bindings.` path of the declaring class; bindgen plans leave it empty.
     binding_path: []const u8 = "",
 };
 
@@ -196,6 +183,36 @@ pub const Constructor = struct {
 
     description: ?[]const u8 = null,
     arguments: []const Argument,
+
+    /// Builtin constructor name.
+    pub fn zigName(self: Constructor, arena: Allocator) ![]const u8 {
+        var buf: [160]u8 = undefined;
+        var fixed: Io.Writer = .fixed(&buf);
+
+        for (self.arguments, 0..) |argument, index| {
+            if (std.mem.eql(u8, argument.name, "from")) {
+                try fixed.writeAll("from");
+                naming.writeConvert(&fixed, .zig, .type, argument.type) catch return error.IdentifierTooLong;
+                for (self.arguments, 0..) |other, other_index| {
+                    if (other_index == index) continue;
+                    const source = if (other.name.len != 0) other.name else other.type;
+                    naming.writeConvert(&fixed, .zig, .type, source) catch return error.IdentifierTooLong;
+                }
+                return arena.dupe(u8, fixed.buffered());
+            }
+        }
+
+        if (self.index == 0) {
+            try fixed.writeAll("init");
+        } else {
+            try fixed.writeAll("init");
+            for (self.arguments) |argument| {
+                const source = if (argument.name.len != 0) argument.name else argument.type;
+                naming.writeConvert(&fixed, .zig, .type, source) catch return error.IdentifierTooLong;
+            }
+        }
+        return arena.dupe(u8, fixed.buffered());
+    }
 };
 
 pub const Operator = struct {
@@ -206,6 +223,19 @@ pub const Operator = struct {
     right_type: ?[]const u8 = null,
     returns: TypeUse,
     right: ?TypeUse = null,
+
+    /// Builtin operator name.
+    pub fn zigName(self: Operator, arena: Allocator) ![]const u8 {
+        var buf: [160]u8 = undefined;
+        var fixed: Io.Writer = .fixed(&buf);
+        const row = names.operator_rows.get(self.name) orelse names.OperatorRow{};
+        const base = if (self.right_type == null) row.unary else row.binary;
+        try fixed.writeAll("op");
+        try fixed.writeByte(std.ascii.toUpper(base[0]));
+        try fixed.writeAll(base[1..]);
+        if (self.right_type) |right_type| try fixed.writeAll(right_type);
+        return arena.dupe(u8, fixed.buffered());
+    }
 };
 
 pub const VarargReturn = enum {
@@ -247,14 +277,17 @@ pub const Builtin = struct {
 
     has_destructor: bool = false,
 
+    /// Null only when hand-built; builders copy lowered size; codegen zero-size, bindgen unwraps.
     size: ?usize = null,
 
-    alignment: usize = 0,
+    alignment: usize,
 
     layout: ?[]const Member = null,
 
+    /// Codegen-only handwritten-table placement; bindgen plans leave it unset.
     top_level: bool = false,
 
+    /// Codegen-only self spelling (`builtins.<name>` at top level); bindgen plans leave it empty.
     self_type: []const u8 = "",
     methods: []const Method = &.{},
     constructors: []const Constructor = &.{},
@@ -367,74 +400,6 @@ pub const ClassImports = struct {
 
     variant_args: bool = false,
 };
-
-pub const ClassImportBuilder = struct {
-    arena: Allocator,
-    pool: *const TypePool,
-    names: std.ArrayList([]const u8) = .empty,
-    /// Insertion order is the emitted order; the set only answers membership.
-    seen: std.hash_map.String(void) = .empty,
-    native: bool = false,
-    interface: bool = false,
-    enums: bool = false,
-    lazy: bool = false,
-    signal: bool = false,
-    construct: bool = false,
-    ownership: bool = false,
-    variant_args: bool = false,
-
-    pub fn accountTypeUse(self: *ClassImportBuilder, type_use: TypeUse) !void {
-        const resolved = self.pool.resolved(type_use.type_id);
-        self.native = self.native or resolved.import_native;
-        self.interface = self.interface or resolved.import_interface;
-        self.enums = self.enums or resolved.import_enums;
-        if (resolved.import_class) |name| try self.accountName(name);
-    }
-
-    pub fn accountName(self: *ClassImportBuilder, name: []const u8) !void {
-        const entry = try self.seen.getOrPut(self.arena, name);
-        if (entry.found_existing) return;
-        try self.names.append(self.arena, name);
-    }
-
-    pub fn finish(
-        self: *ClassImportBuilder,
-        resolver: *const TypeResolver,
-        api_type: ?[]const u8,
-        owner: []const u8,
-    ) !ClassImports {
-        const entries = try self.arena.alloc(ClassImport, self.names.items.len);
-        for (self.names.items, 0..) |name, index| {
-            const path = try resolver.classImportPath(self.arena, api_type, name) orelse {
-                diagnostics.note("class {s}: import `{s}` is not a declared class", .{ owner, name });
-                return error.MissingImportClass;
-            };
-            entries[index] = .{
-                .name = name,
-                .zig_name = resolver.zigClassName(name),
-                .path = path,
-            };
-        }
-        return .{
-            .entries = entries,
-            .native = self.native,
-            .interface = self.interface,
-            .enums = self.enums,
-            .lazy = self.lazy,
-            .signal = self.signal,
-            .construct = self.construct,
-            .ownership = self.ownership,
-            .variant_args = self.variant_args,
-        };
-    }
-};
-
-pub fn containsName(names_list: []const []const u8, name: []const u8) bool {
-    for (names_list) |existing| {
-        if (std.mem.eql(u8, existing, name)) return true;
-    }
-    return false;
-}
 
 pub const ClassArgument = struct {
     name: []const u8,
@@ -551,8 +516,6 @@ pub const ClassMethod = struct {
 
     returns: *const ClassReturn,
 
-    has_options: bool = false,
-
     options: ?ClassOptions = null,
 
     options_name: ?[]const u8 = null,
@@ -579,6 +542,7 @@ pub const Class = struct {
 
     custom_path: []const u8,
 
+    /// Codegen-only `bindings.` path of this class; bindgen plans leave it empty.
     binding_path: []const u8 = "",
 
     ancestor_custom_paths: []const []const u8 = &.{},
@@ -700,138 +664,17 @@ pub const ClassVirtualExposure = struct {
     owner_has_docs: bool,
 };
 
-pub fn exposedMethod(classes: []const Class, exposure: ClassMethodExposure) ClassMethod {
-    const owner = classes[exposure.owner_class_index].methods[exposure.member_index];
-    return .{
-        .name = owner.name,
-        .zig_name = exposure.zig_name,
-        .description = null,
-        .owner_has_docs = exposure.owner_has_docs,
-        .is_const = owner.is_const,
-        .is_vararg = owner.is_vararg,
-        .is_static = owner.is_static,
-        .is_virtual = owner.is_virtual,
-        .hash = 0,
-        .hash_compatibility = &.{},
-        .arguments = owner.arguments,
-        .returns = owner.returns,
-        .has_options = owner.has_options,
-        .options = owner.options,
-        .options_name = owner.options_name,
-        .origin = exposure.origin,
-    };
-}
-
-pub fn exposedConstant(classes: []const Class, exposure: ClassConstantExposure) ClassConstant {
-    const owner = classes[exposure.owner_class_index];
-    const constant = owner.constants[exposure.member_index];
-    return .{
-        .name = constant.name,
-        .value = constant.value,
-        .description = null,
-        .owner_has_docs = exposure.owner_has_docs,
-        .origin = .{ .inherited = .{
-            .ancestor_index = exposure.ancestor_index,
-            .owner = owner.zig_class_name,
-        } },
-    };
-}
-
-pub fn exposedProperty(classes: []const Class, exposure: ClassPropertyExposure) ClassProperty {
-    const owner = classes[exposure.owner_class_index];
-    const property = owner.properties[exposure.member_index];
-    return .{
-        .name = property.name,
-        .type = property.type,
-        .description = null,
-        .owner_has_docs = exposure.owner_has_docs,
-        .setter = property.setter,
-        .getter = property.getter,
-        .index = property.index,
-        .multi_type = property.multi_type,
-        .type_use = property.type_use,
-        .origin = .{ .inherited = .{
-            .ancestor_index = exposure.ancestor_index,
-            .owner = owner.zig_class_name,
-        } },
-    };
-}
-
-pub fn exposedSignal(classes: []const Class, exposure: ClassSignalExposure) ClassSignal {
-    const owner = classes[exposure.owner_class_index];
-    const signal = owner.signals[exposure.member_index];
-    return .{
-        .name = signal.name,
-        .zig_name = signal.zig_name,
-        .description = null,
-        .owner_has_docs = exposure.owner_has_docs,
-        .class_name = exposure.class_name,
-        .is_object = exposure.is_object,
-        .arguments = signal.arguments,
-        .origin = .{ .inherited = .{
-            .ancestor_index = exposure.ancestor_index,
-            .owner = owner.zig_class_name,
-        } },
-    };
-}
-
-pub fn exposedVirtual(classes: []const Class, exposure: ClassVirtualExposure) ClassVirtual {
-    const owner = classes[exposure.owner_class_index];
-    const virtual = owner.virtuals[exposure.member_index];
-    return .{
-        .name = virtual.name,
-        .zig_name = exposure.zig_name,
-        .description = null,
-        .owner_has_docs = exposure.owner_has_docs,
-        .required = virtual.required,
-        .hash = 0,
-        .is_static = virtual.is_static,
-        .is_const = virtual.is_const,
-        .return_raw = virtual.return_raw,
-        .arguments = virtual.arguments,
-        .returns = virtual.returns,
-        .origin = .{ .inherited = .{
-            .ancestor_index = exposure.ancestor_index,
-            .owner = owner.zig_class_name,
-        } },
-        .owner_zig_name = if (exposure.owner_zig_name.len == 0) null else exposure.owner_zig_name,
-        .declaring_zig_name = exposure.declaring_zig_name,
-    };
-}
-
-pub const ExposeVirtualFn = *const fn ([]const Class, ClassVirtualExposure) ClassVirtual;
-
-/// Own virtuals followed by exposed inherited virtuals, resolved in planned order.
-pub fn mergedVirtuals(
-    arena: Allocator,
-    classes: []const Class,
-    own: []const ClassVirtual,
-    exposures: []const ClassVirtualExposure,
-    expose_virtual: ExposeVirtualFn,
-) ![]const ClassVirtual {
-    var virtuals: std.ArrayList(ClassVirtual) = .empty;
-    try virtuals.appendSlice(arena, own);
-    for (exposures) |exposure| try virtuals.append(arena, expose_virtual(classes, exposure));
-    return virtuals.items;
-}
-
-pub const ExposePropertyFn = *const fn ([]const Class, ClassPropertyExposure) ClassProperty;
-
-/// Own properties followed by exposed inherited properties, resolved in planned order.
-pub fn mergedProperties(
-    arena: Allocator,
-    classes: []const Class,
-    own: []const ClassProperty,
-    exposures: []const ClassPropertyExposure,
-    expose_property: ExposePropertyFn,
-) ![]const ClassProperty {
-    var properties: std.ArrayList(ClassProperty) = .empty;
-    try properties.appendSlice(arena, own);
-    for (exposures) |exposure| try properties.append(arena, expose_property(classes, exposure));
-    return properties.items;
-}
-
 pub const Declaration = declaration.DeclarationUnion(Builtin, Class, GlobalConstant, GlobalEnum, NativeStructure, Singleton, UtilityFunction);
+
+pub const Sources = struct {
+    builtin: []const Builtin,
+    class: []const Class,
+    global_constant: []const GlobalConstant,
+    global_enum: []const GlobalEnum,
+    native_structure: []const NativeStructure,
+    singleton: []const Singleton,
+    utility_function: []const UtilityFunction,
+};
 
 pub const Plan = struct {
     types: TypePool,
@@ -852,17 +695,17 @@ pub const Plan = struct {
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+const Io = std.Io;
 
-const diagnostics = @import("../diagnostics.zig");
 const abi = @import("abi.zig");
 const declaration = @import("decl.zig");
 const defaults = @import("defaults.zig");
 const lowered = @import("lowered.zig");
+const names = @import("names.zig");
+const naming = @import("naming");
 const primitive = @import("primitive.zig");
 const semantic_types = @import("types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("types/pool.zig");
 const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;
-const type_resolver = @import("types/resolver.zig");
-const TypeResolver = type_resolver.TypeResolver;

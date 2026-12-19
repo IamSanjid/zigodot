@@ -12,6 +12,22 @@ pub fn writeBitfieldArgSlot(
     }
 }
 
+pub fn writeEnumArgSlot(
+    writer: *Io.Writer,
+    bits: u8,
+    is_bitfield: bool,
+    index: usize,
+    indent: []const u8,
+    source: []const u8,
+) !void {
+    if (is_bitfield) {
+        try writeBitfieldArgSlot(writer, bits, index, indent, source);
+    } else {
+        try writer.print("{s}const arg{d}_slot: i64 = @backingInt({s});\n", .{ indent, index, source });
+    }
+    try writer.print("{s}args[{d}] = @ptrCast(&arg{d}_slot);\n", .{ indent, index, index });
+}
+
 pub fn writeBitfieldResultSlot(writer: *Io.Writer, _: u8, indent: []const u8) !void {
     try writer.print("{s}var result: i64 = undefined;\n", .{indent});
 }

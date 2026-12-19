@@ -2,11 +2,11 @@ pub fn run(arena: Allocator, io: Io, api: Api, options: Options) !void {
     const cache_root = try cache_mod.resolveRoot(arena, io, options.cache_root);
 
     const templates = try template_mod.load(arena, io, options.custom_root);
-    try templates.validate(api.schema);
+    try templates.validate(&api);
 
     const planned = try plan_build.build(arena, io, api, options, &templates);
     benchmark.mark("plan verify");
-    try codegen_plan_verify.verify(&planned, &api, io, options, &templates);
+    try codegen_plan_verify.verify(&planned);
 
     try validate.validate(arena, io, &planned, &templates, options.custom_root, options.custom_cache);
 

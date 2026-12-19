@@ -1,4 +1,4 @@
-pub fn buildDefault(argument_type: []const u8, default_value: ?[]const u8) ?Default {
+pub fn buildDefault(argument_type: []const u8, default_value: ?[]const u8) ?plan.Default {
     const value = default_value orelse return null;
     const parsed = defaults.parseDefault(argument_type, value);
     return .{
@@ -15,8 +15,8 @@ pub fn classArgumentDefault(
     pool: *const TypePool,
     real_name: []const u8,
     argument: lowered.ClassMethodArgument,
-    type_use: TypeUse,
-) !?Default {
+    type_use: plan.TypeUse,
+) !?plan.Default {
     var default = buildDefault(argument.type, argument.default_value);
     if (default) |*planned| {
         if (planned.inline_default) {
@@ -41,8 +41,8 @@ pub fn renderInlineDefault(
     comptime context: DefaultFileKind,
     pool: *const TypePool,
     raw_type: []const u8,
-    default: Default,
-    type_use: TypeUse,
+    default: plan.Default,
+    type_use: plan.TypeUse,
     owner: diag.Provenance,
 ) ![]const u8 {
     var buffer: std.Io.Writer.Allocating = .init(arena);
@@ -73,7 +73,7 @@ pub fn projectSignatureTypeUse(
     real_name: []const u8,
     use: lowered.BuiltinTypeUse,
     meta: ?[]const u8,
-) !TypeUse {
+) !plan.TypeUse {
     const projected = try project.projectBuiltinTypeUse(pool, resolver, .builtin_file, use);
     return plan_build.typeUseFromProjected(projected, abi.scalar(use.raw, meta, real_name));
 }
@@ -83,13 +83,13 @@ pub fn projectResultTypeUse(
     resolver: *TypeResolver,
     real_name: []const u8,
     use: lowered.BuiltinTypeUse,
-) !TypeUse {
+) !plan.TypeUse {
     var type_use = try projectSignatureTypeUse(pool, resolver, real_name, use, null);
     type_use.result_init = classifyResultInit(pool.resolved(type_use.type_id));
     return type_use;
 }
 
-pub fn buildBuiltinDefault(argument: lowered.BuiltinArgument) ?Default {
+pub fn buildBuiltinDefault(argument: lowered.BuiltinArgument) ?plan.Default {
     const value = argument.default_value orelse return null;
     const parsed = defaults.parseDefault(argument.type, value);
     return .{
@@ -116,8 +116,7 @@ const type_resolver = @import("../../../model/types/resolver.zig");
 const TypeResolver = type_resolver.TypeResolver;
 const default_emit = @import("../../default_emit.zig");
 
-const classifyResultInit = plan_mod.classifyResultInit;
+const result_init = @import("../result_init.zig");
+const classifyResultInit = result_init.classifyResultInit;
 
-const plan_mod = @import("../../plan.zig");
-const Default = plan_mod.Default;
-const TypeUse = plan_mod.TypeUse;
+const plan = @import("../../../model/plan.zig");
