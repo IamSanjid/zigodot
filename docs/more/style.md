@@ -17,8 +17,10 @@ code in a copied project may follow or replace them. Generated files are exempt.
   low-level handle helpers are grandfathered.
 - Zero-field structs used as namespaces: `snake_case`.
 - Files: `TitleCase` for files whose implicit struct has top-level fields
-  (for example `Registry.zig`); `snake_case` otherwise. Directories are
-  `snake_case`.
+  (for example `Registry.zig`); `snake_case` otherwise. A file is a struct, so
+  keep the type's fields at top level rather than nesting a same-named struct
+  (see the Zig style guide's [Names](https://ziglang.org/documentation/master/#Names)
+  section). Directories are `snake_case`.
 - Do not add type names using catch-all words such as `Value`, `Data`,
   `Context`, `Manager`, `State`, `utils`, `misc`, or initials.
 - Do not use underscore prefixes to fake privacy or metadata. Name fields by

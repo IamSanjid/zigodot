@@ -626,7 +626,7 @@ test "both plans project the same lowered declaration facts" {
         @as(usize, 1),
         codegen_node.constant_exposures.len,
     );
-    const bindgen_notification = plan_build.exposedConstant(
+    const bindgen_notification = model_plan_build.exposedConstant(
         bindgen_planned.classes,
         bindgen_node.constant_exposures[0],
     );
@@ -644,7 +644,7 @@ test "both plans project the same lowered declaration facts" {
     try std.testing.expectEqual(@as(usize, 1), bindgen_node.property_exposures.len);
     try std.testing.expectEqualStrings("node_index", bindgen_node.properties[0].name);
     try std.testing.expectEqualStrings("name", bindgen_node.properties[1].name);
-    const bindgen_multi_property = plan_build.exposedProperty(
+    const bindgen_multi_property = model_plan_build.exposedProperty(
         bindgen_planned.classes,
         bindgen_node.property_exposures[0],
     );
@@ -654,7 +654,7 @@ test "both plans project the same lowered declaration facts" {
     try std.testing.expectEqual(@as(usize, 1), codegen_node.property_exposures.len);
     try std.testing.expectEqualStrings("node_index", codegen_node.properties[0].name);
     try std.testing.expectEqualStrings("name", codegen_node.properties[1].name);
-    const codegen_multi_property = plan_build.exposedProperty(
+    const codegen_multi_property = model_plan_build.exposedProperty(
         codegen_planned.classes,
         codegen_node.property_exposures[0],
     );
@@ -680,11 +680,11 @@ test "both plans project the same lowered declaration facts" {
     try std.testing.expectEqual(@as(usize, 2), codegen_node.signals.len);
     try std.testing.expectEqual(@as(usize, 1), bindgen_node.signal_exposures.len);
     try std.testing.expectEqual(@as(usize, 1), codegen_node.signal_exposures.len);
-    const bindgen_signal_view = plan_build.exposedSignal(
+    const bindgen_signal_view = model_plan_build.exposedSignal(
         bindgen_planned.classes,
         bindgen_node.signal_exposures[0],
     );
-    const codegen_signal_view = plan_build.exposedSignal(
+    const codegen_signal_view = model_plan_build.exposedSignal(
         codegen_planned.classes,
         codegen_node.signal_exposures[0],
     );
@@ -707,11 +707,11 @@ test "both plans project the same lowered declaration facts" {
     try std.testing.expectEqualStrings("_process", bindgen_node.virtuals[1].name);
     try std.testing.expectEqual(@as(usize, 1), bindgen_node.virtual_exposures.len);
     try std.testing.expectEqual(@as(usize, 1), codegen_node.virtual_exposures.len);
-    const bindgen_virtual_view = plan_build.exposedVirtual(
+    const bindgen_virtual_view = model_plan_build.exposedVirtual(
         bindgen_planned.classes,
         bindgen_node.virtual_exposures[0],
     );
-    const codegen_virtual_view = plan_build.exposedVirtual(
+    const codegen_virtual_view = model_plan_build.exposedVirtual(
         codegen_planned.classes,
         codegen_node.virtual_exposures[0],
     );
@@ -738,8 +738,8 @@ test "both plans project the same lowered declaration facts" {
     try std.testing.expectEqualStrings("callIt", bindgen_node.methods[2].zig_name);
     try std.testing.expectEqualStrings("callIt", codegen_node.methods[2].zig_name);
     try std.testing.expect(bindgen_node.methods[2].origin == .own);
-    const bindgen_init = plan_build.exposedMethod(bindgen_planned.classes, bindgen_node.method_exposures[0]);
-    const codegen_init = plan_build.exposedMethod(codegen_planned.classes, codegen_node.method_exposures[0]);
+    const bindgen_init = model_plan_build.exposedMethod(bindgen_planned.classes, bindgen_node.method_exposures[0]);
+    const codegen_init = model_plan_build.exposedMethod(codegen_planned.classes, codegen_node.method_exposures[0]);
     switch (bindgen_node.method_exposures[0].origin) {
         .own => return error.ExpectedInheritedMethod,
         .inherited => |inherited| {
@@ -758,7 +758,7 @@ test "both plans project the same lowered declaration facts" {
             try std.testing.expectEqualStrings("Object", inherited.owner_zig);
         },
     }
-    const bindgen_get_instance_id = plan_build.exposedMethod(bindgen_planned.classes, bindgen_node.method_exposures[1]);
+    const bindgen_get_instance_id = model_plan_build.exposedMethod(bindgen_planned.classes, bindgen_node.method_exposures[1]);
     switch (bindgen_node.method_exposures[1].origin) {
         .own => return error.ExpectedInheritedMethod,
         .inherited => |inherited| {
@@ -811,7 +811,7 @@ test "both plans project the same lowered declaration facts" {
     );
 
     try std.testing.expect(bindgen_get_instance_id.options_name != null);
-    const codegen_get_instance_id = plan_build.exposedMethod(codegen_planned.classes, codegen_node.method_exposures[1]);
+    const codegen_get_instance_id = model_plan_build.exposedMethod(codegen_planned.classes, codegen_node.method_exposures[1]);
     try std.testing.expect(codegen_get_instance_id.options != null);
     try std.testing.expectEqual(
         @intFromPtr(codegen_get_instance_id.options.?.fields.ptr),
@@ -831,7 +831,7 @@ test "both plans project the same lowered declaration facts" {
     try std.testing.expect(bindgen_engine.is_singleton);
     try std.testing.expectEqual(@as(usize, 0), bindgen_engine.constants.len);
     try std.testing.expectEqual(@as(usize, 1), bindgen_engine.constant_exposures.len);
-    const bindgen_engine_notification = plan_build.exposedConstant(
+    const bindgen_engine_notification = model_plan_build.exposedConstant(
         bindgen_planned.classes,
         bindgen_engine.constant_exposures[0],
     );
@@ -948,20 +948,22 @@ test "both plan builders reject a virtual method with a defaulted argument" {
 
 const std = @import("std");
 
-const bindgen_options = @import("../bindgen/Options.zig");
-const bindgen_plan_build = @import("../bindgen/plan/build.zig");
-const bindgen_templates = @import("../bindgen/templates.zig");
-const codegen_options = @import("../codegen/Options.zig");
-const codegen_templates = @import("../codegen/templates.zig");
-const codegen_plan_build = @import("../codegen/plan/build.zig");
-const api_mod = @import("../model/Api.zig");
-const Api = api_mod.Api;
-const Schema = api_mod.Schema;
-const BuildConfiguration = @import("../model/build_configuration.zig").BuildConfiguration;
-const builtin_catalog = @import("../model/builtin_catalog.zig");
+const bindgen = @import("../bindgen.zig");
+const bindgen_options = bindgen.Options;
+const bindgen_plan_build = bindgen.plan.build;
+const bindgen_templates = bindgen.templates;
+const codegen = @import("../codegen.zig");
+const codegen_options = codegen.Options;
+const codegen_templates = codegen.templates;
+const codegen_plan_build = codegen.plan.build;
+const model = @import("../model.zig");
+const Api = model.Api;
+const BuildConfiguration = model.build_configuration.BuildConfiguration;
+const builtin_catalog = model.builtin_catalog;
+const lowered = model.lowered;
+const names = model.names;
+const plan = model.plan;
+const model_plan_build = model.plan_build;
+const type_ref = model.types.ref;
+const Schema = model.Api.Schema;
 const diagnostics = @import("../diagnostics.zig");
-const lowered = @import("../model/lowered.zig");
-const names = @import("../model/names.zig");
-const plan = @import("../model/plan.zig");
-const plan_build = @import("../model/plan_build.zig");
-const type_ref = @import("../model/types/ref.zig");

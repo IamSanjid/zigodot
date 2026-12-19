@@ -1,3 +1,5 @@
+pub const facts = @import("verify/facts.zig");
+
 pub fn verify(planned: *const Plan) !void {
     var bundle: common_verify.Diagnostics = .{};
     common_verify.beginBundle(&bundle);
@@ -37,14 +39,14 @@ fn verifyStructure(planned: *const Plan, diagnostics: *common_verify.Diagnostics
             diagnostics.check(
                 method.name,
                 "result initializer",
-                helpers.verifyResultInit(&planned.types, builtin.name, method.name, method.returns),
+                facts.verifyResultInit(&planned.types, builtin.name, method.name, method.returns),
             );
             diagnostics.check(method.name, "options policy", verifyBuiltinOptionsPolicy(method));
             for (method.arguments) |argument| {
                 diagnostics.check(
                     method.name,
                     "argument default facts",
-                    helpers.verifyBuiltinArgumentDefault(builtin.name, method.name, argument),
+                    facts.verifyBuiltinArgumentDefault(builtin.name, method.name, argument),
                 );
                 if (argument.default) |default| {
                     diagnostics.check(
@@ -65,7 +67,7 @@ fn verifyStructure(planned: *const Plan, diagnostics: *common_verify.Diagnostics
                 diagnostics.check(
                     builtin.name,
                     "argument default facts",
-                    helpers.verifyBuiltinArgumentDefault(builtin.name, "constructor", argument),
+                    facts.verifyBuiltinArgumentDefault(builtin.name, "constructor", argument),
                 );
             }
         }
@@ -78,7 +80,7 @@ fn verifyStructure(planned: *const Plan, diagnostics: *common_verify.Diagnostics
             diagnostics.check(
                 operator.name,
                 "result initializer",
-                helpers.verifyResultInit(&planned.types, builtin.name, operator.name, operator.returns),
+                facts.verifyResultInit(&planned.types, builtin.name, operator.name, operator.returns),
             );
             if (operator.right) |right| {
                 diagnostics.check(
@@ -134,7 +136,7 @@ fn verifyStructure(planned: *const Plan, diagnostics: *common_verify.Diagnostics
         diagnostics.check(
             function.name,
             "result initializer",
-            helpers.verifyResultInit(&planned.types, "utility", function.name, function.returns),
+            facts.verifyResultInit(&planned.types, "utility", function.name, function.returns),
         );
     }
     for (planned.classes) |class| {
@@ -160,7 +162,7 @@ fn verifyStructure(planned: *const Plan, diagnostics: *common_verify.Diagnostics
                 diagnostics.check(
                     method.name,
                     "argument default facts",
-                    helpers.verifyArgumentDefault(class.name, method.name, argument),
+                    facts.verifyArgumentDefault(class.name, method.name, argument),
                 );
                 if (argument.default) |default| {
                     diagnostics.check(
@@ -178,7 +180,7 @@ fn verifyStructure(planned: *const Plan, diagnostics: *common_verify.Diagnostics
             diagnostics.check(
                 method.name,
                 "result initializer",
-                helpers.verifyResultInit(&planned.types, class.name, method.name, method.returns.type_use),
+                facts.verifyResultInit(&planned.types, class.name, method.name, method.returns.type_use),
             );
             diagnostics.check(method.name, "options policy", verifyClassOptionsPolicy(class.name, method));
         }
@@ -188,7 +190,7 @@ fn verifyStructure(planned: *const Plan, diagnostics: *common_verify.Diagnostics
                 diagnostics.check(
                     virtual.name,
                     "argument default facts",
-                    helpers.verifyArgumentDefault(class.name, virtual.name, argument),
+                    facts.verifyArgumentDefault(class.name, virtual.name, argument),
                 );
             }
         }
@@ -382,7 +384,6 @@ const Declaration = plan.Declaration;
 const Method = plan.Method;
 const UtilityArgument = plan.UtilityArgument;
 
-const helpers = @import("verify/facts.zig");
 const shared_class = @import("../../model/verify/class.zig");
 const verifyClassStructure = shared_class.verifyClassStructure;
 const verifyClassTypeUses = shared_class.verifyClassTypeUses;

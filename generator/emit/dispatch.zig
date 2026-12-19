@@ -138,5 +138,7 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const faults = @import("../faults.zig");
-const plan = @import("../model/plan.zig");
-const overlay = @import("../overlay/templates.zig");
+const model = @import("../model.zig");
+const plan = model.plan;
+const overlay_mod = @import("../overlay.zig");
+const overlay = overlay_mod.templates;

@@ -25,4 +25,5 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const shared = @import("../overlay/templates.zig");
+const overlay = @import("../overlay.zig");
+const shared = overlay.templates;

@@ -485,7 +485,7 @@ test "templates_for validates builtins against the planned catalog" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const parsed = try model.Schema.parse(arena,
+    const parsed = try Schema.parse(arena,
         \\{
         \\  "header": { "version_major": 4, "version_minor": 8, "precision": "single" },
         \\  "builtin_class_sizes": [
@@ -522,8 +522,9 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
-const model = @import("../model/Api.zig");
+const model = @import("../model.zig");
 const Api = model.Api;
-const builtin_catalog = @import("../model/builtin_catalog.zig");
-const type_rules = @import("../model/types/rules.zig");
+const builtin_catalog = model.builtin_catalog;
+const type_rules = model.types.rules;
+const Schema = model.Api.Schema;
 const custom = @import("custom.zig");

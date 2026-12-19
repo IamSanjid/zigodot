@@ -99,7 +99,7 @@ pub fn builtinAlignment(config: BuildConfiguration, name: []const u8) usize {
 }
 
 pub fn primitivePointerType(name: []const u8) ?[]const u8 {
-    return primitive.ptrcallPublicType(name);
+    return primitive_table.ptrcallPublicType(name);
 }
 
 pub fn primitivePointerName(spelling: Spelling) ?[]const u8 {
@@ -396,5 +396,5 @@ test "primitivePointerName keeps the C primitive spelling" {
 const std = @import("std");
 
 const c_type = @import("../c_type.zig");
-const primitive = @import("../primitive.zig");
+const primitive_table = @import("../primitive.zig");
 const BuildConfiguration = @import("../build_configuration.zig").BuildConfiguration;

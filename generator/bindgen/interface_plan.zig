@@ -1187,10 +1187,12 @@ const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
 const InterfaceJson = @import("../input/InterfaceJson.zig");
-const interface_types = @import("../model/interface_types.zig");
-const common_verify = @import("../model/verify/common.zig");
-const plan_verify = @import("../model/verify/plan.zig");
-const overlay = @import("../overlay/custom.zig");
+const model = @import("../model.zig");
+const interface_types = model.interface_types;
+const common_verify = model.verify.common;
+const plan_verify = model.verify.plan;
+const overlay_mod = @import("../overlay.zig");
+const overlay = overlay_mod.custom;
 const Options = @import("Options.zig");
 const common = @import("common.zig");
 const custom_code = @import("custom.zig");

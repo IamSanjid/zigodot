@@ -205,20 +205,21 @@ test "virtual vararg void methods import interface" {
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-const type_pool = @import("../../model/types/pool.zig");
+const model = @import("../../model.zig");
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
+const plan = model.plan;
+const model_plan_build = model.plan_build;
+const ClassImportBuilder = model_plan_build.ClassImportBuilder;
 const custom_code = @import("../custom.zig");
 const template_mod = @import("../templates.zig");
 
-const plan = @import("../../model/plan.zig");
-const plan_build = @import("../../model/plan_build.zig");
-const ClassImportBuilder = plan_build.ClassImportBuilder;
 const Imports = plan.Imports;
 const Method = plan.Method;
 const TypeUse = plan.TypeUse;
 const Class = plan.Class;
-const exposedMethod = plan_build.exposedMethod;
-const exposedSignal = plan_build.exposedSignal;
-const exposedVirtual = plan_build.exposedVirtual;
+const exposedMethod = model_plan_build.exposedMethod;
+const exposedSignal = model_plan_build.exposedSignal;
+const exposedVirtual = model_plan_build.exposedVirtual;
 const ClassMethod = plan.ClassMethod;
 const ClassReturn = plan.ClassReturn;

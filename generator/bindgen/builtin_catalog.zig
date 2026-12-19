@@ -1,9 +1,9 @@
-pub const Entry = shared.Entry;
+pub const Entry = builtin_catalog.Entry;
 
 pub const BuiltinCatalog = struct {
     entries: []const Entry,
 
-    pub fn init(arena: Allocator, io: Io, api: Api.Schema, options: Options) !BuiltinCatalog {
+    pub fn init(arena: Allocator, io: Io, api: Schema, options: Options) !BuiltinCatalog {
         const config = options.api.builtin_build_conf;
         const sizes = api.sizesFor(@tagName(config)) orelse {
             diagnostics.reportWith(
@@ -17,7 +17,7 @@ pub const BuiltinCatalog = struct {
         };
 
         var entries: std.ArrayList(Entry) = .empty;
-        try entries.appendSlice(arena, try shared.collect(arena, api, config));
+        try entries.appendSlice(arena, try builtin_catalog.collect(arena, api, config));
         for (sizes) |size_entry| {
             if (type_rules.isBuiltinPrimitiveName(size_entry.name) or api.hasBuiltin(size_entry.name)) continue;
             if (size_entry.size == 0) continue;
@@ -46,10 +46,11 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
-const Api = @import("../model/Api.zig");
-const shared = @import("../model/builtin_catalog.zig");
-const class_path = @import("../model/class_path.zig");
-const names = @import("../model/names.zig");
-const type_rules = @import("../model/types/rules.zig");
+const model = @import("../model.zig");
+const builtin_catalog = model.builtin_catalog;
+const class_path = model.class_path;
+const names = model.names;
+const type_rules = model.types.rules;
+const Schema = model.Api.Schema;
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");

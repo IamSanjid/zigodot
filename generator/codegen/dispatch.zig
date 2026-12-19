@@ -53,12 +53,14 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const emit_dispatch = @import("../emit/dispatch.zig");
+const emit = @import("../emit.zig");
+const emit_dispatch = emit.dispatch;
 const Options = @import("Options.zig");
 const artifacts = @import("artifacts.zig");
 const builtin_gen = @import("builtin.zig");
 const class_gen = @import("class.zig");
 const output = @import("output.zig");
-const plan = @import("../model/plan.zig");
+const model = @import("../model.zig");
+const plan = model.plan;
 const template_mod = @import("templates.zig");
 const utility_gen = @import("utility.zig");

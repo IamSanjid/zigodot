@@ -8,7 +8,7 @@ pub fn projectClassSignals(
     class_index: usize,
     cache: *ProjectionCache,
 ) ![]const plan.ClassSignal {
-    const signals = try plan_build.projectClassSignals(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
+    const signals = try model_plan_build.projectClassSignals(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
     for (signals) |*signal| {
         signal.class_name = info.class.name;
         signal.is_object = std.mem.eql(u8, info.class.name, "Object");
@@ -22,7 +22,7 @@ pub fn buildSignalExposures(
     class_index: usize,
     classes: []const plan.Class,
 ) ![]const plan.ClassSignalExposure {
-    const exposures = try plan_build.buildSignalExposures(arena, shared_classes, class_index, classes);
+    const exposures = try model_plan_build.buildSignalExposures(arena, shared_classes, class_index, classes);
     const class = shared_classes[class_index];
     for (exposures) |*exposure| {
         exposure.class_name = class.name;
@@ -42,7 +42,7 @@ pub fn projectClassVirtuals(
     cache: *ProjectionCache,
 ) ![]const plan.ClassVirtual {
     _ = info;
-    const planned = try plan_build.projectClassVirtuals(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
+    const planned = try model_plan_build.projectClassVirtuals(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
     for (planned, shared_classes[class_index].virtuals) |*virtual, entry| {
         virtual.return_raw = entry.returns.type;
     }
@@ -57,7 +57,7 @@ pub fn buildVirtualExposures(
     class_index: usize,
     classes: []const plan.Class,
 ) ![]const plan.ClassVirtualExposure {
-    return plan_build.buildVirtualExposures(arena, resolver, info, shared_classes, class_index, classes, hooks);
+    return model_plan_build.buildVirtualExposures(arena, resolver, info, shared_classes, class_index, classes, hooks);
 }
 
 pub fn projectClassMethods(
@@ -69,7 +69,7 @@ pub fn projectClassMethods(
     class_index: usize,
     cache: *ProjectionCache,
 ) ![]const plan.ClassMethod {
-    const planned = try plan_build.projectClassMethods(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
+    const planned = try model_plan_build.projectClassMethods(arena, pool, resolver, real_name, shared_classes, class_index, cache, hooks);
     for (planned, shared_classes[class_index].methods) |*method, shared_method| {
         method.hash_compatibility = shared_method.hash_compatibility;
         const has_options = !shared_method.is_virtual and !shared_method.is_vararg and
@@ -90,7 +90,7 @@ pub fn buildMethodExposures(
     class_index: usize,
     classes: []const plan.Class,
 ) ![]const plan.ClassMethodExposure {
-    return plan_build.buildMethodExposures(arena, resolver, info, shared_classes, class_index, classes, hooks);
+    return model_plan_build.buildMethodExposures(arena, resolver, info, shared_classes, class_index, classes, hooks);
 }
 
 fn fillSignalArgument(
@@ -299,18 +299,19 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 const diag = @import("../../../diagnostics.zig");
-const lowered = @import("../../../model/lowered.zig");
-const names = @import("../../../model/names.zig");
-const plan_build = @import("../../../model/plan_build.zig");
-const common_verify = @import("../../../model/verify/common.zig");
-const type_pool = @import("../../../model/types/pool.zig");
+const model = @import("../../../model.zig");
+const lowered = model.lowered;
+const names = model.names;
+const model_plan_build = model.plan_build;
+const common_verify = model.verify.common;
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
-const type_resolver = @import("../../../model/types/resolver.zig");
+const type_resolver = model.types.resolver;
 const TypeResolver = type_resolver.TypeResolver;
+const plan = model.plan;
 const variant_support = @import("../../variant_support.zig");
 
-const plan = @import("../../../model/plan.zig");
-const ProjectionCache = plan_build.ProjectionCache;
+const ProjectionCache = model_plan_build.ProjectionCache;
 const result_init = @import("../result_init.zig");
 const classifyResultInit = result_init.classifyResultInit;
 
@@ -321,7 +322,7 @@ const buildBuiltinDefault = plan_defaults.buildBuiltinDefault;
 const projectSignatureTypeUse = plan_defaults.projectSignatureTypeUse;
 const projectResultTypeUse = plan_defaults.projectResultTypeUse;
 
-const hooks: plan_build.Hooks = .{
+const hooks: model_plan_build.Hooks = .{
     .inherited_virtual_name = inheritedVirtualName,
     .build_argument_default = classArgumentDefault,
     .classify_result_init = classifyResultInit,

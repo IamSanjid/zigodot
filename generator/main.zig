@@ -73,5 +73,5 @@ fn writeUsage() !void {
 const std = @import("std");
 
 const benchmark = @import("benchmark.zig");
-const bindgen = @import("bindgen/run.zig");
-const codegen = @import("codegen/run.zig");
+const bindgen = @import("bindgen.zig");
+const codegen = @import("codegen.zig");

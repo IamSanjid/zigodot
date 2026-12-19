@@ -1,0 +1,13 @@
+pub const aggregator = @import("emit/aggregator.zig");
+pub const class_module = @import("emit/class_module.zig");
+pub const defaults = @import("emit/defaults.zig");
+pub const dispatch = @import("emit/dispatch.zig");
+pub const docs = @import("emit/docs.zig");
+pub const imports = @import("emit/imports.zig");
+pub const output = @import("emit/output.zig");
+pub const property = @import("emit/property.zig");
+pub const stream = @import("emit/stream.zig");
+pub const text = @import("emit/text.zig");
+pub const utility = @import("emit/utility.zig");
+pub const vararg = @import("emit/vararg.zig");
+pub const virtual = @import("emit/virtual.zig");

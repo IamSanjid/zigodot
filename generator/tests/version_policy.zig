@@ -23,7 +23,7 @@ test "build configuration alias and shared-template type shim stay removed" {
     }
 
     const templates = @embedFile("../overlay/templates.zig");
-    try std.testing.expect(std.mem.indexOf(u8, templates, "@import(\"../model/types/rules.zig\")") != null);
+    try std.testing.expect(std.mem.indexOf(u8, templates, "@import(\"../model.zig\")") != null);
 }
 
 const std = @import("std");

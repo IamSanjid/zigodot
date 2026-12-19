@@ -1,13 +1,5 @@
 test "interface renderers read planned facts, never raw interface declarations" {
-    const renderers = [_][]const u8{
-        @embedFile("../bindgen/alias.zig"),
-        @embedFile("../bindgen/function.zig"),
-        @embedFile("../bindgen/handle.zig"),
-        @embedFile("../bindgen/structure.zig"),
-        @embedFile("../bindgen/interface.zig"),
-        @embedFile("../bindgen/enum_emit.zig"),
-        @embedFile("../bindgen/common.zig"),
-    };
+    const renderers = comptime embeddedSources(&interface_renderer_paths);
     const forbidden = [_][]const u8{ "InterfaceJson", "input/", "interface_types" };
     for (renderers) |source| {
         for (forbidden) |needle| {
@@ -21,26 +13,12 @@ test "interface renderers read planned facts, never raw interface declarations" 
 }
 
 test "extension renderers are pure over verified plans" {
-    const renderers = [_][]const u8{
-        @embedFile("../bindgen/class.zig"),
-        @embedFile("../bindgen/builtin.zig"),
-        @embedFile("../bindgen/global.zig"),
-        @embedFile("../bindgen/native.zig"),
-        @embedFile("../bindgen/singleton.zig"),
-        @embedFile("../bindgen/utility.zig"),
-        @embedFile("../bindgen/enum_emit.zig"),
-        @embedFile("../bindgen/abi_emit.zig"),
-        @embedFile("../bindgen/traits.zig"),
-        @embedFile("../codegen/class.zig"),
-        @embedFile("../codegen/builtin.zig"),
-        @embedFile("../codegen/artifacts.zig"),
-        @embedFile("../codegen/utility.zig"),
-    };
+    const renderers = comptime embeddedSources(&extension_renderer_paths);
     const forbidden = [_][]const u8{
         "ExtensionApiJson",
         "InterfaceJson",
         "TypeResolver",
-        "type_resolver.zig",
+        "model/types/resolver.zig",
         "model/decl.zig",
     };
     for (renderers) |source| {
@@ -56,15 +34,7 @@ test "extension renderers are pure over verified plans" {
 }
 
 test "renderers cannot fail on content after output starts" {
-    const renderers = [_][]const u8{
-        @embedFile("../bindgen/alias.zig"),
-        @embedFile("../bindgen/function.zig"),
-        @embedFile("../bindgen/handle.zig"),
-        @embedFile("../bindgen/structure.zig"),
-        @embedFile("../bindgen/interface.zig"),
-        @embedFile("../bindgen/enum_emit.zig"),
-        @embedFile("../bindgen/common.zig"),
-    };
+    const renderers = comptime embeddedSources(&interface_renderer_paths);
     const moved_errors = [_][]const u8{
         "EmptyTypeName",
         "InvalidTypeName",
@@ -82,22 +52,7 @@ test "renderers cannot fail on content after output starts" {
 }
 
 test "renderer production code returns no content errors" {
-    const renderers = [_][]const u8{
-        @embedFile("../bindgen/class.zig"),
-        @embedFile("../bindgen/builtin.zig"),
-        @embedFile("../bindgen/global.zig"),
-        @embedFile("../bindgen/native.zig"),
-        @embedFile("../bindgen/singleton.zig"),
-        @embedFile("../bindgen/utility.zig"),
-        @embedFile("../bindgen/enum_emit.zig"),
-        @embedFile("../bindgen/abi_emit.zig"),
-        @embedFile("../bindgen/traits.zig"),
-        @embedFile("../codegen/class.zig"),
-        @embedFile("../codegen/builtin.zig"),
-        @embedFile("../codegen/artifacts.zig"),
-        @embedFile("../codegen/utility.zig"),
-        @embedFile("../codegen/overrides.zig"),
-    };
+    const renderers = comptime embeddedSources(&extension_renderer_paths);
 
     const allowed = [_][]const u8{ "OutOfMemory", "NameTooLong", "NoSpaceLeft", "IdentifierTooLong" };
     for (renderers) |source| {
@@ -125,38 +80,7 @@ test "renderer production code returns no content errors" {
 }
 
 test "production planners and renderers carry no unchecked capacity arrays" {
-    const sources = [_][]const u8{
-        @embedFile("../bindgen/builtin.zig"),
-        @embedFile("../bindgen/class.zig"),
-        @embedFile("../bindgen/emit.zig"),
-        @embedFile("../bindgen/global.zig"),
-        @embedFile("../bindgen/native.zig"),
-        @embedFile("../bindgen/output.zig"),
-        @embedFile("../bindgen/singleton.zig"),
-        @embedFile("../bindgen/traits.zig"),
-        @embedFile("../bindgen/utility.zig"),
-        @embedFile("../bindgen/plan/result_init.zig"),
-        @embedFile("../bindgen/plan/imports.zig"),
-        @embedFile("../bindgen/plan/build.zig"),
-        @embedFile("../bindgen/plan/build/class.zig"),
-        @embedFile("../bindgen/plan/build/members.zig"),
-        @embedFile("../bindgen/plan/build/defaults.zig"),
-        @embedFile("../bindgen/plan/verify.zig"),
-        @embedFile("../bindgen/plan/verify/facts.zig"),
-        @embedFile("../codegen/artifacts.zig"),
-        @embedFile("../codegen/builtin.zig"),
-        @embedFile("../codegen/class.zig"),
-        @embedFile("../codegen/output.zig"),
-        @embedFile("../codegen/utility.zig"),
-        @embedFile("../codegen/plan/imports.zig"),
-        @embedFile("../codegen/plan/build.zig"),
-        @embedFile("../codegen/plan/build/class.zig"),
-        @embedFile("../codegen/plan/build/members.zig"),
-        @embedFile("../codegen/plan/build/defaults.zig"),
-        @embedFile("../codegen/plan/verify.zig"),
-        @embedFile("../codegen/plan/verify/facts.zig"),
-        @embedFile("../model/types/resolver.zig"),
-    };
+    const sources = comptime embeddedSources(&capacity_source_paths);
     const banned = [_][]const u8{
         "[4096]AggregatorEntry",
         "[256]AggregatorEntry",
@@ -184,10 +108,7 @@ test "production planners and renderers carry no unchecked capacity arrays" {
 }
 
 test "class aggregators and optional-string writing are shared, not duplicated" {
-    const class_renderers = [_][]const u8{
-        @embedFile("../bindgen/class.zig"),
-        @embedFile("../codegen/class.zig"),
-    };
+    const class_renderers = comptime embeddedSources(&class_renderer_paths);
     const forbidden = [_][]const u8{
         "AggregatorEntry",
         "fn writeOptionalString",
@@ -203,6 +124,155 @@ test "class aggregators and optional-string writing are shared, not duplicated" 
             }
         }
     }
+}
+
+test "layer source scans cover every backend production module" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const io = std.testing.io;
+
+    for ([_][]const u8{ "bindgen", "codegen" }) |sub_dir| {
+        const dir_path = try std.fmt.allocPrint(arena, "generator/{s}", .{sub_dir});
+        var dir = try Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true });
+        defer dir.close(io);
+        var walker = try dir.walk(arena);
+        defer walker.deinit(io);
+        while (try walker.next(io)) |entry| {
+            if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".zig")) continue;
+            const relative = try arena.dupe(u8, entry.path);
+            for (relative) |*byte| {
+                if (byte.* == std.fs.path.sep) byte.* = '/';
+            }
+            if (std.mem.startsWith(u8, relative, "custom/") or
+                std.mem.indexOf(u8, relative, "/custom/") != null) continue;
+            const path = try std.fmt.allocPrint(arena, "{s}/{s}", .{ sub_dir, relative });
+            if (isScannedSource(path)) continue;
+            std.debug.print("layer source scans omit generator/{s}\n", .{path});
+            return error.UncoveredBackendSource;
+        }
+    }
+}
+
+const interface_renderer_paths = [_][]const u8{
+    "../bindgen/alias.zig",
+    "../bindgen/function.zig",
+    "../bindgen/handle.zig",
+    "../bindgen/structure.zig",
+    "../bindgen/interface.zig",
+    "../bindgen/enum_emit.zig",
+    "../bindgen/common.zig",
+};
+
+const extension_renderer_paths = [_][]const u8{
+    "../bindgen/class.zig",
+    "../bindgen/builtin.zig",
+    "../bindgen/global.zig",
+    "../bindgen/native.zig",
+    "../bindgen/singleton.zig",
+    "../bindgen/utility.zig",
+    "../bindgen/enum_emit.zig",
+    "../bindgen/abi_emit.zig",
+    "../bindgen/traits.zig",
+    "../codegen/class.zig",
+    "../codegen/builtin.zig",
+    "../codegen/artifacts.zig",
+    "../codegen/utility.zig",
+    "../codegen/overrides.zig",
+};
+
+const class_renderer_paths = [_][]const u8{
+    "../bindgen/class.zig",
+    "../codegen/class.zig",
+};
+
+const capacity_source_paths = [_][]const u8{
+    "../bindgen/Options.zig",
+    "../bindgen/abi_emit.zig",
+    "../bindgen/alias.zig",
+    "../bindgen/builtin.zig",
+    "../bindgen/builtin_catalog.zig",
+    "../bindgen/class.zig",
+    "../bindgen/class_templates.zig",
+    "../bindgen/common.zig",
+    "../bindgen/custom.zig",
+    "../bindgen/default_emit.zig",
+    "../bindgen/dispatch.zig",
+    "../bindgen/emit.zig",
+    "../bindgen/enum_emit.zig",
+    "../bindgen/enum_utils.zig",
+    "../bindgen/function.zig",
+    "../bindgen/global.zig",
+    "../bindgen/handle.zig",
+    "../bindgen/interface.zig",
+    "../bindgen/interface_plan.zig",
+    "../bindgen/native.zig",
+    "../bindgen/output.zig",
+    "../bindgen/plan.zig",
+    "../bindgen/plan/build.zig",
+    "../bindgen/plan/build/class.zig",
+    "../bindgen/plan/build/defaults.zig",
+    "../bindgen/plan/build/members.zig",
+    "../bindgen/plan/imports.zig",
+    "../bindgen/plan/result_init.zig",
+    "../bindgen/plan/verify.zig",
+    "../bindgen/plan/verify/facts.zig",
+    "../bindgen/result_init_emit.zig",
+    "../bindgen/run.zig",
+    "../bindgen/singleton.zig",
+    "../bindgen/structure.zig",
+    "../bindgen/templates.zig",
+    "../bindgen/traits.zig",
+    "../bindgen/type_spelling.zig",
+    "../bindgen/utility.zig",
+    "../bindgen/validate.zig",
+    "../bindgen/variant_support.zig",
+    "../codegen/Options.zig",
+    "../codegen/artifacts.zig",
+    "../codegen/builtin.zig",
+    "../codegen/class.zig",
+    "../codegen/custom.zig",
+    "../codegen/dispatch.zig",
+    "../codegen/emit.zig",
+    "../codegen/function_metadata.zig",
+    "../codegen/output.zig",
+    "../codegen/overrides.zig",
+    "../codegen/plan.zig",
+    "../codegen/plan/build.zig",
+    "../codegen/plan/build/class.zig",
+    "../codegen/plan/build/defaults.zig",
+    "../codegen/plan/build/members.zig",
+    "../codegen/plan/imports.zig",
+    "../codegen/plan/verify.zig",
+    "../codegen/plan/verify/facts.zig",
+    "../codegen/run.zig",
+    "../codegen/templates.zig",
+    "../codegen/type_mapping.zig",
+    "../codegen/utility.zig",
+    "../codegen/validate.zig",
+    "../model/types/resolver.zig",
+};
+
+fn embeddedSources(comptime paths: []const []const u8) [paths.len][]const u8 {
+    var sources: [paths.len][]const u8 = undefined;
+    inline for (paths, 0..) |path, index| {
+        sources[index] = @embedFile(path);
+    }
+    return sources;
+}
+
+fn isScannedSource(path: []const u8) bool {
+    inline for (.{
+        &interface_renderer_paths,
+        &extension_renderer_paths,
+        &class_renderer_paths,
+        &capacity_source_paths,
+    }) |paths| {
+        for (paths) |listed| {
+            if (std.mem.eql(u8, listed[embed_prefix.len..], path)) return true;
+        }
+    }
+    return false;
 }
 
 fn beforeFirstTest(source: []const u8) []const u8 {
@@ -232,4 +302,7 @@ fn isIdentChar(char: u8) bool {
     };
 }
 
+const embed_prefix = "../";
+
 const std = @import("std");
+const Io = std.Io;

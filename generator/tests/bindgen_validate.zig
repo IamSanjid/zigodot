@@ -12,7 +12,7 @@ test "validate rejects a custom method colliding with an inherited virtual" {
     var planned = fixture.planned;
     planned.builtins = &.{.{ .name = "Variant", .file_name = "variant", .alignment = 8 }};
 
-    try validate.validate(arena, io, &planned, &fixture.templates, fixture.options, &fixture.api.resolver);
+    try validate(arena, io, &planned, &fixture.templates, fixture.options, &fixture.api.resolver);
 
     const node = findClass(planned.classes, "Node");
     try writeCustomFile(arena, io, custom_root, node.custom_path,
@@ -24,7 +24,7 @@ test "validate rejects a custom method colliding with an inherited virtual" {
 
     try std.testing.expectError(
         error.DuplicateCustomMethod,
-        validate.validate(arena, io, &planned, &fixture.templates, fixture.options, &fixture.api.resolver),
+        validate(arena, io, &planned, &fixture.templates, fixture.options, &fixture.api.resolver),
     );
 }
 
@@ -62,7 +62,7 @@ test "validate rejects an unknown custom builtin replacement" {
         \\// @section_end replace getValue
         \\
     );
-    try validate.validate(arena, io, &planned, &fixture.templates, fixture.options, &fixture.api.resolver);
+    try validate(arena, io, &planned, &fixture.templates, fixture.options, &fixture.api.resolver);
 
     try writeCustomFile(arena, io, custom_root, relative_path,
         \\// @section replace missingValue
@@ -75,7 +75,7 @@ test "validate rejects an unknown custom builtin replacement" {
     );
     try std.testing.expectError(
         error.UnknownCustomReplace,
-        validate.validate(arena, io, &planned, &fixture.templates, fixture.options, &fixture.api.resolver),
+        validate(arena, io, &planned, &fixture.templates, fixture.options, &fixture.api.resolver),
     );
 }
 
@@ -87,7 +87,7 @@ const ValidateTest = struct {
 };
 
 fn buildValidateTest(arena: Allocator, io: Io, custom_root: []const u8) !ValidateTest {
-    const parsed = try model.Schema.parse(arena, validateTestSource());
+    const parsed = try Schema.parse(arena, validateTestSource());
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
     const options: Options = .{
@@ -160,12 +160,14 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const builtin_catalog = @import("../model/builtin_catalog.zig");
-const class_path = @import("../model/class_path.zig");
-const model = @import("../model/Api.zig");
+const bindgen = @import("../bindgen.zig");
+const Options = bindgen.Options;
+const plan_build = bindgen.plan.build;
+const template_mod = bindgen.templates;
+const validate = bindgen.validate;
+const model = @import("../model.zig");
+const builtin_catalog = model.builtin_catalog;
+const class_path = model.class_path;
 const Api = model.Api;
-const Options = @import("../bindgen/Options.zig");
-const plan_build = @import("../bindgen/plan/build.zig");
-const plan = @import("../model/plan.zig");
-const template_mod = @import("../bindgen/templates.zig");
-const validate = @import("../bindgen/validate.zig");
+const plan = model.plan;
+const Schema = model.Api.Schema;

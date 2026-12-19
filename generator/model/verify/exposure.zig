@@ -71,7 +71,7 @@ pub fn verifySharedClassArguments(planned: *const plan.Plan) !void {
                 );
             }
             const owned = planned.classes[exposure.owner_class_index].methods[exposure.member_index];
-            const view = plan_build.exposedMethod(planned.classes, exposure);
+            const view = model_plan_build.exposedMethod(planned.classes, exposure);
             try expectSharedArguments(
                 "method",
                 class.name,
@@ -94,7 +94,7 @@ pub fn verifySharedClassArguments(planned: *const plan.Plan) !void {
                 return fail("class {s} virtual exposure: owner entry is out of bounds", .{class.name});
             }
             const owned = planned.classes[exposure.owner_class_index].virtuals[exposure.member_index];
-            const view = plan_build.exposedVirtual(planned.classes, exposure);
+            const view = model_plan_build.exposedVirtual(planned.classes, exposure);
             try expectSharedArguments(
                 "virtual",
                 class.name,
@@ -117,7 +117,7 @@ pub fn verifySharedClassArguments(planned: *const plan.Plan) !void {
                 return fail("class {s} signal exposure: owner entry is out of bounds", .{class.name});
             }
             const owned = planned.classes[exposure.owner_class_index].signals[exposure.member_index];
-            const view = plan_build.exposedSignal(planned.classes, exposure);
+            const view = model_plan_build.exposedSignal(planned.classes, exposure);
             try expectSharedArguments(
                 "signal",
                 class.name,
@@ -283,7 +283,7 @@ pub fn verifyExposures(
 const std = @import("std");
 
 const plan = @import("../plan.zig");
-const plan_build = @import("../plan_build.zig");
+const model_plan_build = @import("../plan_build.zig");
 const common_verify = @import("common.zig");
 
 const fail = common_verify.fail;

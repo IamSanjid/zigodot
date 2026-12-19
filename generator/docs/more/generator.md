@@ -26,6 +26,13 @@ generator/
   diagnostics.zig        # structured diagnostics and bounded collector
   faults.zig             # deterministic fault injection for lifecycle tests
   manifest.zig           # persisted ownership manifest and stale deletion
+  bindgen.zig            # bindgen namespace aggregator
+  cli.zig                # CLI namespace aggregator
+  codegen.zig            # codegen namespace aggregator
+  emit.zig               # shared emitter namespace aggregator
+  input.zig              # input namespace aggregator
+  model.zig              # model namespace aggregator
+  overlay.zig            # overlay namespace aggregator
   staging.zig            # run lock, staging tree, transactional commit
   README.md
   input/                 # JSON schemas and the only file-reading loaders
@@ -49,8 +56,10 @@ generator/
     plan.zig             # backend-facing plan record types
     plan_build.zig       # shared plan projection
     primitive.zig        # canonical C primitive rows, builtin member types
+    types.zig            # type-model namespace aggregator
     types/               # the Godot type model (see generator-types.md)
       coverage.zig
+      hash.zig           # shared interner key hashing and string equality
       intern.zig
       pool.zig
       project.zig        # projected type uses (ProjectedTypeUse, project*TypeUse)
@@ -59,6 +68,7 @@ generator/
       resolver.zig
       rules.zig
       semantic.zig
+    verify.zig           # verification namespace aggregator
     verify/              # structural verification and shared plan checks
       class.zig          # class structure and method-exposure checks
       common.zig         # stage-neutral error and reporting vocabulary
@@ -80,6 +90,7 @@ generator/
     stream.zig           # generated-file streaming writer and flush handling
     text.zig
     utility.zig          # utility generation and aggregator
+    vararg.zig           # vararg wrapper binding bridge
     virtual.zig          # Virtual struct rendering
   cli/                   # option parsing and the input boundary
     api_options.zig
@@ -89,14 +100,15 @@ generator/
     run.zig              # setup: options, interface/API inputs, catalog, Api
     emit.zig             # output lifecycle: plans, staging, interface wrapper
     dispatch.zig         # tag-driven renderer dispatch
+    plan.zig             # plan namespace aggregator
     plan/                # projection and verification, split by purpose
       result_init.zig    # result-init classification for projected type uses
       imports.zig        # import accounting and generated-path helpers
-      build.zig          # build entry and non-class projection
+      build.zig          # build entry, non-class projection, and build/ namespace aggregator
       build/class.zig    # class-shell projection
       build/members.zig  # members, signatures, exposures
       build/defaults.zig # type-use and default projection
-      verify.zig         # verify entry and structural pass
+      verify.zig         # verify entry, structural pass, and verify/ namespace aggregator
       verify/facts.zig   # default and result-init fact checks
     interface_plan.zig   # interface.zig plan
     ...                  # category renderers (class, builtin, enum, ...)
@@ -107,6 +119,7 @@ generator/
     run.zig              # setup: options, interface/API inputs, catalog, Api
     emit.zig             # output lifecycle: plans, validation, staging, artifacts
     dispatch.zig         # tag-driven renderer dispatch
+    plan.zig             # plan namespace aggregator
     plan/                # same purpose split as bindgen
     ...                  # category renderers (class, builtin, artifacts, ...)
     custom.zig

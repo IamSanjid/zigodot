@@ -119,8 +119,10 @@ test "bindgen options parse an injected custom root" {
 const std = @import("std");
 const Io = std.Io;
 
-const api_options = @import("../cli/api_options.zig");
 const cache = @import("../cache.zig");
-const cli = @import("../cli/cli.zig");
+const cli_mod = @import("../cli.zig");
+const api_options = cli_mod.api_options;
+const cli = cli_mod.cli;
+const model = @import("../model.zig");
 const custom_code = @import("custom.zig");
-const BuildConfiguration = @import("../model/build_configuration.zig").BuildConfiguration;
+const BuildConfiguration = model.build_configuration.BuildConfiguration;

@@ -52,7 +52,7 @@ test "output ownership manifests match the generated trees" {
     var codegen_run_opts = codegen_opts;
     codegen_run_opts.custom_cache = &codegen_custom_cache;
     const codegen_templates_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
-    const codegen_builtins = try model_catalog.collect(arena, schema, builtin_build_conf);
+    const codegen_builtins = try builtin_catalog.collect(arena, schema, builtin_build_conf);
     const codegen_api = try Api.initWithInterface(
         arena,
         schema,
@@ -218,23 +218,27 @@ const generated = @import("generated_tree_options");
 const cache_mod = @import("cache.zig");
 const manifest_mod = @import("manifest.zig");
 
-const load = @import("cli/load.zig");
-const Api = @import("model/Api.zig").Api;
-const model_catalog = @import("model/builtin_catalog.zig");
-const BuildConfiguration = @import("model/build_configuration.zig").BuildConfiguration;
-const interface_types = @import("model/interface_types.zig");
+const cli = @import("cli.zig");
+const load = cli.load;
+const MemberInitialization = cli.api_options.MemberInitialization;
+const model = @import("model.zig");
+const Api = model.Api;
+const builtin_catalog = model.builtin_catalog;
+const BuildConfiguration = model.build_configuration.BuildConfiguration;
+const interface_types = model.interface_types;
 
-const MemberInitialization = @import("cli/api_options.zig").MemberInitialization;
-const bindgen_options = @import("bindgen/Options.zig");
-const bindgen_custom = @import("bindgen/custom.zig");
-const bindgen_templates = @import("bindgen/templates.zig");
-const bindgen_catalog = @import("bindgen/builtin_catalog.zig");
-const bindgen_output = @import("bindgen/output.zig");
-const bindgen_plan_build = @import("bindgen/plan/build.zig");
-const bindgen_plan_verify = @import("bindgen/plan/verify.zig");
-const codegen_options = @import("codegen/Options.zig");
-const codegen_custom = @import("codegen/custom.zig");
-const codegen_templates = @import("codegen/templates.zig");
-const codegen_output = @import("codegen/output.zig");
-const codegen_plan_build = @import("codegen/plan/build.zig");
-const codegen_plan_verify = @import("codegen/plan/verify.zig");
+const bindgen_mod = @import("bindgen.zig");
+const bindgen_options = bindgen_mod.Options;
+const bindgen_custom = bindgen_mod.custom;
+const bindgen_templates = bindgen_mod.templates;
+const bindgen_catalog = bindgen_mod.builtin_catalog;
+const bindgen_output = bindgen_mod.output;
+const bindgen_plan_build = bindgen_mod.plan.build;
+const bindgen_plan_verify = bindgen_mod.plan.verify;
+const codegen_mod = @import("codegen.zig");
+const codegen_options = codegen_mod.Options;
+const codegen_custom = codegen_mod.custom;
+const codegen_templates = codegen_mod.templates;
+const codegen_output = codegen_mod.output;
+const codegen_plan_build = codegen_mod.plan.build;
+const codegen_plan_verify = codegen_mod.plan.verify;

@@ -130,28 +130,29 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const class_path = @import("../../../model/class_path.zig");
-const lowered = @import("../../../model/lowered.zig");
-const names = @import("../../../model/names.zig");
-const plan_build = @import("../../../model/plan_build.zig");
-const common_verify = @import("../../../model/verify/common.zig");
-const type_pool = @import("../../../model/types/pool.zig");
+const model = @import("../../../model.zig");
+const class_path = model.class_path;
+const lowered = model.lowered;
+const names = model.names;
+const model_plan_build = model.plan_build;
+const common_verify = model.verify.common;
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
-const type_resolver = @import("../../../model/types/resolver.zig");
+const type_resolver = model.types.resolver;
 const TypeResolver = type_resolver.TypeResolver;
+const plan = model.plan;
 const Options = @import("../../Options.zig");
 const custom_code = @import("../../custom.zig");
 const template_mod = @import("../../templates.zig");
 
-const plan = @import("../../../model/plan.zig");
-const ProjectionCache = plan_build.ProjectionCache;
-const projectClassConstants = plan_build.projectClassConstants;
-const projectClassProperties = plan_build.projectClassProperties;
-const buildConstantExposures = plan_build.buildConstantExposures;
-const buildPropertyExposures = plan_build.buildPropertyExposures;
+const ProjectionCache = model_plan_build.ProjectionCache;
+const projectClassConstants = model_plan_build.projectClassConstants;
+const projectClassProperties = model_plan_build.projectClassProperties;
+const buildConstantExposures = model_plan_build.buildConstantExposures;
+const buildPropertyExposures = model_plan_build.buildPropertyExposures;
 
 const shared_build = @import("../imports.zig");
-const ClassImportBuilder = plan_build.ClassImportBuilder;
+const ClassImportBuilder = model_plan_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 
 const plan_members = @import("members.zig");

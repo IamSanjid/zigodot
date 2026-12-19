@@ -1,3 +1,5 @@
+pub const facts = @import("verify/facts.zig");
+
 pub fn verify(planned: *const Plan) !void {
     var bundle: common_verify.Diagnostics = .{};
     common_verify.beginBundle(&bundle);
@@ -34,7 +36,7 @@ fn verifyStructure(planned: *const Plan, diagnostics: *common_verify.Diagnostics
                 diagnostics.check(
                     method.name,
                     "argument default facts",
-                    helpers.verifyArgumentDefault(builtin.name, method.name, argument),
+                    facts.verifyArgumentDefault(builtin.name, method.name, argument),
                 );
                 if (argument.default) |default| {
                     diagnostics.check(
@@ -62,7 +64,7 @@ fn verifyStructure(planned: *const Plan, diagnostics: *common_verify.Diagnostics
                 diagnostics.check(
                     builtin.name,
                     "argument default facts",
-                    helpers.verifyArgumentDefault(builtin.name, "constructor", argument),
+                    facts.verifyArgumentDefault(builtin.name, "constructor", argument),
                 );
                 if (argument.default) |default| {
                     diagnostics.check(
@@ -447,7 +449,6 @@ const Method = plan.Method;
 const Operator = plan.Operator;
 const UtilityArgument = plan.UtilityArgument;
 
-const helpers = @import("verify/facts.zig");
 const shared_class = @import("../../model/verify/class.zig");
 const verifyClassStructure = shared_class.verifyClassStructure;
 const verifyClassTypeUses = shared_class.verifyClassTypeUses;

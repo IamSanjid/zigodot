@@ -19,6 +19,7 @@ test "model Api facade re-exports the schema and the nested emitter types" {
     try std.testing.expect(Api.MemberOffset == Schema.MemberOffset);
     try std.testing.expect(Api.Size == Schema.Size);
     try std.testing.expect(Api.ClassOffsets == Schema.ClassOffsets);
+    try std.testing.expect(model.Api == Api);
 
     const class: Api.Class = .{ .name = "Node" };
     try std.testing.expectEqualStrings("Node", class.name);
@@ -26,5 +27,7 @@ test "model Api facade re-exports the schema and the nested emitter types" {
 
 const std = @import("std");
 
-const Schema = @import("../input/ExtensionApiJson.zig");
+const input = @import("../input.zig");
+const Schema = input.ExtensionApiJson;
 const Api = @import("../model/Api.zig");
+const model = @import("../model.zig");

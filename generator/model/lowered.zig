@@ -110,7 +110,7 @@ pub const BuiltinMember = struct {
 
     meta: []const u8,
 
-    type: primitive.BuiltinMemberType,
+    type: primitive_table.BuiltinMemberType,
 
     semantic_id: ?SemanticTypeId = null,
 
@@ -429,7 +429,7 @@ const diagnostics = @import("../diagnostics.zig");
 const Provenance = diagnostics.Provenance;
 const model = @import("Api.zig");
 const abi = @import("abi.zig");
-const primitive = @import("primitive.zig");
+const primitive_table = @import("primitive.zig");
 const semantic_types = @import("types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_resolver = @import("types/resolver.zig");

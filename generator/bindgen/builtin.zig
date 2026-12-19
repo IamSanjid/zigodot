@@ -418,7 +418,7 @@ fn writeMethod(
             try writer.writeAll("    var result: ");
             try writer.writeAll(method.returns.publicZig(types));
             try writer.writeAll(" = ");
-            try result_init.writeResultInitializer(writer, method.returns.result_init, resolved_return.zig, "dispatcher");
+            try result_init_emit.writeResultInitializer(writer, method.returns.result_init, resolved_return.zig, "dispatcher");
             try writer.writeAll(";\n");
         }
     }
@@ -595,7 +595,7 @@ fn writeOperator(
         try writer.writeAll("    var result: ");
         try writer.writeAll(operator.returns.publicZig(types));
         try writer.writeAll(" = ");
-        try result_init.writeResultInitializer(
+        try result_init_emit.writeResultInitializer(
             writer,
             operator.returns.result_init,
             types.resolved(operator.returns.type_id).zig,
@@ -873,22 +873,24 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
-const aggregator = @import("../emit/aggregator.zig");
-const docs = @import("../emit/docs.zig");
-const imports_mod = @import("../emit/imports.zig");
-const stream_mod = @import("../emit/stream.zig");
-const text = @import("../emit/text.zig");
-const class_path = @import("../model/class_path.zig");
-const names = @import("../model/names.zig");
-const type_pool = @import("../model/types/pool.zig");
+const emit = @import("../emit.zig");
+const aggregator = emit.aggregator;
+const docs = emit.docs;
+const imports_mod = emit.imports;
+const stream_mod = emit.stream;
+const text = emit.text;
+const model = @import("../model.zig");
+const class_path = model.class_path;
+const names = model.names;
+const type_pool = model.types.pool;
+const plan = model.plan;
 const Options = @import("Options.zig");
 const abi_emit = @import("abi_emit.zig");
 const common = @import("common.zig");
 const custom_code = @import("custom.zig");
 const default_emit = @import("default_emit.zig");
 const enum_emit = @import("enum_emit.zig");
-const plan = @import("../model/plan.zig");
 const plan_imports = @import("plan/imports.zig");
-const result_init = @import("result_init.zig");
+const result_init_emit = @import("result_init_emit.zig");
 const template_mod = @import("templates.zig");
 const builtin_traits = @import("traits.zig");

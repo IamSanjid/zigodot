@@ -197,7 +197,7 @@ fn buildBuiltinMembers(
 ) ![]const BuiltinMember {
     const members = try arena.alloc(BuiltinMember, decls.len);
     for (decls, 0..) |decl, index| {
-        const member_type = primitive.builtinMemberType(decl.meta);
+        const member_type = primitive_table.builtinMemberType(decl.meta);
         members[index] = .{
             .name = decl.member,
             .offset = decl.offset,
@@ -861,7 +861,7 @@ test "builtins lower in catalog order with layout facts" {
     try std.testing.expectEqual(@as(usize, 4), vector2.alignment);
     try std.testing.expect(!vector2.is_opaque);
     try std.testing.expectEqual(@as(usize, 2), vector2.members.len);
-    try std.testing.expectEqual(std.meta.Tag(primitive.BuiltinMemberType).f32, std.meta.activeTag(vector2.members[0].type));
+    try std.testing.expectEqual(std.meta.Tag(primitive_table.BuiltinMemberType).f32, std.meta.activeTag(vector2.members[0].type));
     try std.testing.expectEqual(@as(usize, 4), vector2.members[1].offset);
 
     const aabb = shared.builtins[2];
@@ -1482,7 +1482,7 @@ const TypeUse = lowered.TypeUse;
 const UtilityArgument = lowered.UtilityArgument;
 const UtilityFunction = lowered.UtilityFunction;
 const names = @import("names.zig");
-const primitive = @import("primitive.zig");
+const primitive_table = @import("primitive.zig");
 const type_pool = @import("types/pool.zig");
 const TypePool = type_pool.TypePool;
 const project = @import("types/project.zig");

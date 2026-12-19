@@ -183,18 +183,19 @@ test "virtual vararg methods do not import variant_args" {
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-const names = @import("../../model/names.zig");
-const plan = @import("../../model/plan.zig");
-const plan_build = @import("../../model/plan_build.zig");
-const type_resolver = @import("../../model/types/resolver.zig");
-const TypePool = @import("../../model/types/pool.zig").TypePool;
+const model = @import("../../model.zig");
+const names = model.names;
+const plan = model.plan;
+const model_plan_build = model.plan_build;
+const type_resolver = model.types.resolver;
+const TypePool = model.types.pool.TypePool;
 const custom_code = @import("../custom.zig");
 const template_mod = @import("../templates.zig");
 const Builtin = plan.Builtin;
-const ClassImportBuilder = plan_build.ClassImportBuilder;
+const ClassImportBuilder = model_plan_build.ClassImportBuilder;
 const Class = plan.Class;
 const ClassMethod = plan.ClassMethod;
 const Imports = plan.Imports;
 const TypeUse = plan.TypeUse;
-const exposedMethod = plan_build.exposedMethod;
-const exposedVirtual = plan_build.exposedVirtual;
+const exposedMethod = model_plan_build.exposedMethod;
+const exposedVirtual = model_plan_build.exposedVirtual;

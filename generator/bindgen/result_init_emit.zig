@@ -14,4 +14,5 @@ pub fn writeResultInitializer(
 const std = @import("std");
 const Io = std.Io;
 
-const plan = @import("../model/plan.zig");
+const model = @import("../model.zig");
+const plan = model.plan;

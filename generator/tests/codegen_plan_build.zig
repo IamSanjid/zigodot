@@ -87,9 +87,9 @@ test "builtin without an offsets entry plans as opaque from its catalog size" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const sizes = [_]model.Size{.{ .name = "Vector2", .size = 8 }};
+    const sizes = [_]Size{.{ .name = "Vector2", .size = 8 }};
     const size_configs = [_]Schema.BuildConfigurationSizes{.{ .build_configuration = "float_32", .sizes = &sizes }};
-    const builtin_classes = [_]model.BuiltinClass{.{ .name = "Vector2" }};
+    const builtin_classes = [_]BuiltinClass{.{ .name = "Vector2" }};
     const schema: Schema = .{
         .builtin_class_sizes = &size_configs,
         .builtin_classes = &builtin_classes,
@@ -114,7 +114,7 @@ test "build plans own and inherited class signals with Variant transport types" 
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const classes = [_]model.Class{
+    const classes = [_]Class{
         .{
             .name = "Base",
             .signals = &.{
@@ -140,7 +140,7 @@ test "build plans own and inherited class signals with Variant transport types" 
         },
         .{ .name = "Node" },
     };
-    const global_enums = [_]model.GlobalEnum{.{ .name = "Error" }};
+    const global_enums = [_]GlobalEnum{.{ .name = "Error" }};
     const schema: Schema = .{ .classes = &classes, .global_enums = &global_enums };
     const resolver = try TypeResolver.init(arena, schema, "f32", &.{});
     const options: Options = .{
@@ -202,7 +202,7 @@ test "build plans own and inherited class constants, properties and enums" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const classes = [_]model.Class{
+    const classes = [_]Class{
         .{
             .name = "Base",
             .api_type = "core",
@@ -848,32 +848,37 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const benchmark = @import("../benchmark.zig");
-const defaults_emit = @import("../emit/defaults.zig");
-const model = @import("../model/Api.zig");
+const codegen = @import("../codegen.zig");
+const Options = codegen.Options;
+const type_mapping = codegen.type_mapping;
+const plan_build = codegen.plan.build;
+const plan_defaults = plan_build.defaults;
+const template_mod = codegen.templates;
+const emit = @import("../emit.zig");
+const defaults_emit = emit.defaults;
+const docs = emit.docs;
+const model = @import("../model.zig");
 const Api = model.Api;
-const Schema = model.Schema;
-const abi = @import("../model/abi.zig");
-const builtin_catalog = @import("../model/builtin_catalog.zig");
-const declaration = @import("../model/decl.zig");
-const defaults = @import("../model/defaults.zig");
-const docs = @import("../emit/docs.zig");
-const lowered = @import("../model/lowered.zig");
-const lowered_verify = @import("../model/verify/lowered.zig");
-const names = @import("../model/names.zig");
-const model_plan_build = @import("../model/plan_build.zig");
-const semantic_types = @import("../model/types/semantic.zig");
+const abi = model.abi;
+const builtin_catalog = model.builtin_catalog;
+const declaration = model.decl;
+const defaults = model.defaults;
+const lowered = model.lowered;
+const lowered_verify = model.verify.lowered;
+const names = model.names;
+const model_plan_build = model.plan_build;
+const semantic_types = model.types.semantic;
 const SemanticTypeId = semantic_types.SemanticTypeId;
-const type_pool = @import("../model/types/pool.zig");
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
-const type_resolver = @import("../model/types/resolver.zig");
+const type_resolver = model.types.resolver;
 const TypeResolver = type_resolver.TypeResolver;
-const Options = @import("../codegen/Options.zig");
-const type_mapping = @import("../codegen/type_mapping.zig");
-
-const plan = @import("../model/plan.zig");
-
-const plan_build = @import("../codegen/plan/build.zig");
-const template_mod = @import("../codegen/templates.zig");
+const plan = model.plan;
+const BuiltinClass = model.Api.BuiltinClass;
+const Class = model.Api.Class;
+const GlobalEnum = model.Api.GlobalEnum;
+const Size = model.Api.Size;
+const Schema = model.Api.Schema;
 
 fn build(arena: Allocator, api: Api, options: Options) !plan.Plan {
     const templates = try template_mod.load(arena, std.testing.io, Options.default_custom_root);
@@ -881,6 +886,4 @@ fn build(arena: Allocator, api: Api, options: Options) !plan.Plan {
 }
 
 const projectBuiltinMembers = plan_build.projectBuiltinMembers;
-
-const plan_defaults = @import("../codegen/plan/build/defaults.zig");
 const planDefault = plan_defaults.planDefault;

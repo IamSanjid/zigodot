@@ -1,67 +1,67 @@
-pub const Api = struct {
+schema: Schema,
+
+config: BuildConfiguration,
+
+catalog: []const builtin_catalog.Entry,
+
+resolver: TypeResolver,
+
+header_report: api_version.HeaderReport,
+
+const Api = @This();
+
+pub fn init(
+    arena: Allocator,
     schema: Schema,
-
     config: BuildConfiguration,
+    catalog: []const builtin_catalog.Entry,
+) !Api {
+    return initWithInterface(arena, schema, config, catalog, .{});
+}
 
-    catalog: []const BuiltinCatalog.Entry,
-
-    resolver: TypeResolver,
-
-    header_report: api_version.HeaderReport,
-
-    pub fn init(
-        arena: Allocator,
-        schema: Schema,
-        config: BuildConfiguration,
-        catalog: []const BuiltinCatalog.Entry,
-    ) !Api {
-        return initWithInterface(arena, schema, config, catalog, .{});
-    }
-
-    /// `resolver_config` supplies the backend's import namespace and the C
-    /// declarations of `gdextension_interface.json`.
-    pub fn initWithInterface(
-        arena: Allocator,
-        schema: Schema,
-        config: BuildConfiguration,
-        catalog: []const BuiltinCatalog.Entry,
-        resolver_config: TypeResolver.Config,
-    ) !Api {
-        const header_report = api_version.validate(schema.header, config, true) catch |err| {
-            diagnostics.emit(.{
-                .code = .header_rejected,
-                .detail = std.fmt.allocPrint(
-                    arena,
-                    "extension_api.json header rejected: {s}",
-                    .{@errorName(err)},
-                ) catch "extension_api.json header rejected",
-                .provenance = .{
-                    .input = .extension_api_json,
-                    .schema_path = "header",
-                    .declaration = .{ .kind = .header },
-                },
-                .err_name = @errorName(err),
-            });
-            return err;
-        };
-        api_version.warnIfUntested(schema.header, header_report);
-        try type_coverage.logReport(arena, schema, resolver_config.interface);
-
-        return .{
-            .schema = schema,
-            .config = config,
-            .catalog = catalog,
-            .resolver = try TypeResolver.initFor(
+/// `resolver_config` supplies the backend's import namespace and the C
+/// declarations of `gdextension_interface.json`.
+pub fn initWithInterface(
+    arena: Allocator,
+    schema: Schema,
+    config: BuildConfiguration,
+    catalog: []const builtin_catalog.Entry,
+    resolver_config: TypeResolver.Config,
+) !Api {
+    const header_report = api_version.validate(schema.header, config, true) catch |err| {
+        diagnostics.emit(.{
+            .code = .header_rejected,
+            .detail = std.fmt.allocPrint(
                 arena,
-                schema,
-                config.realTypeName(),
-                try BuiltinCatalog.names(arena, catalog),
-                resolver_config,
-            ),
-            .header_report = header_report,
-        };
-    }
-};
+                "extension_api.json header rejected: {s}",
+                .{@errorName(err)},
+            ) catch "extension_api.json header rejected",
+            .provenance = .{
+                .input = .extension_api_json,
+                .schema_path = "header",
+                .declaration = .{ .kind = .header },
+            },
+            .err_name = @errorName(err),
+        });
+        return err;
+    };
+    api_version.warnIfUntested(schema.header, header_report);
+    try type_coverage.logReport(arena, schema, resolver_config.interface);
+
+    return .{
+        .schema = schema,
+        .config = config,
+        .catalog = catalog,
+        .resolver = try TypeResolver.initFor(
+            arena,
+            schema,
+            config.realTypeName(),
+            try builtin_catalog.names(arena, catalog),
+            resolver_config,
+        ),
+        .header_report = header_report,
+    };
+}
 
 test "init assembles schema, config, catalog, and resolver" {
     const src =
@@ -89,9 +89,9 @@ test "init assembles schema, config, catalog, and resolver" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const parsed = try Schema.parse(arena, src);
-    const catalog = try BuiltinCatalog.collect(arena, parsed.value, .float_64);
+    const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
 
-    const api = try Api.init(arena, parsed.value, .float_64, catalog);
+    const api = try init(arena, parsed.value, .float_64, catalog);
 
     try std.testing.expectEqual(BuildConfiguration.float_64, api.config);
     try std.testing.expectEqual(@as(usize, 2), api.catalog.len);
@@ -119,7 +119,7 @@ test "init accepts an untested newer minor and records the header report" {
     const arena = arena_state.allocator();
     const parsed = try Schema.parse(arena, src);
 
-    const api = try Api.init(arena, parsed.value, .float_64, &.{});
+    const api = try init(arena, parsed.value, .float_64, &.{});
 
     try std.testing.expect(api.header_report.version_outside_tested);
     try std.testing.expectEqual(@as(usize, 0), api.catalog.len);
@@ -132,7 +132,7 @@ const Allocator = std.mem.Allocator;
 const diagnostics = @import("../diagnostics.zig");
 const api_version = @import("api_version.zig");
 const BuildConfiguration = @import("build_configuration.zig").BuildConfiguration;
-const BuiltinCatalog = @import("builtin_catalog.zig");
+const builtin_catalog = @import("builtin_catalog.zig");
 const type_coverage = @import("types/coverage.zig");
 const TypeResolver = @import("types/resolver.zig").TypeResolver;
 

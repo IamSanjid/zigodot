@@ -55,15 +55,31 @@ pub fn plannedManifest(
 }
 
 test "owned units stay inside the generated subtrees and top-level files" {
-    try std.testing.expectEqual(@as(usize, 3), owned_subtrees.len);
-    try std.testing.expectEqual(@as(usize, 5), owned_files.len);
+    const expected_subtrees = [_][]const u8{ "builtins", "classes", "utility" };
+    try std.testing.expectEqual(expected_subtrees.len, owned_subtrees.len);
+    for (expected_subtrees, owned_subtrees) |expected, actual| {
+        try std.testing.expectEqualStrings(expected, actual);
+    }
+    const expected_files = [_][]const u8{
+        "interface.zig",
+        "constants.zig",
+        "enums.zig",
+        "native.zig",
+        "singletons.zig",
+    };
+    try std.testing.expectEqual(expected_files.len, owned_files.len);
+    for (expected_files, owned_files) |expected, actual| {
+        try std.testing.expectEqualStrings(expected, actual);
+    }
 }
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 const artifact_set = @import("../artifact_set.zig");
-const emit_output = @import("../emit/output.zig");
+const emit = @import("../emit.zig");
+const emit_output = emit.output;
 const manifest_mod = @import("../manifest.zig");
 const Options = @import("Options.zig");
-const plan = @import("../model/plan.zig");
+const model = @import("../model.zig");
+const plan = model.plan;

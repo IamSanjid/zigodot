@@ -28,6 +28,8 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
-const text = @import("../emit/text.zig");
-const shared = @import("../overlay/custom.zig");
+const emit = @import("../emit.zig");
+const text = emit.text;
+const overlay_mod = @import("../overlay.zig");
+const shared = overlay_mod.custom;
 const output = @import("output.zig");

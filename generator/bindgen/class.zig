@@ -129,7 +129,7 @@ fn emitClass(
         try writeClassMethod(writer, arena, types, class_name, method, sections);
     }
     for (planned.method_exposures) |exposure| {
-        const method = plan_build.exposedMethod(classes, exposure);
+        const method = model_plan_build.exposedMethod(classes, exposure);
         try writeClassMethod(writer, arena, types, class_name, &method, sections);
     }
 
@@ -201,12 +201,12 @@ fn writeVirtualStruct(
     planned: *const plan.Class,
     sections: custom_code.Sections,
 ) !void {
-    const virtuals = try plan_build.mergedVirtuals(
+    const virtuals = try model_plan_build.mergedVirtuals(
         arena,
         classes,
         planned.virtuals,
         planned.virtual_exposures,
-        &plan_build.exposedVirtual,
+        &model_plan_build.exposedVirtual,
     );
     return virtual_mod.writeStruct(
         writer,
@@ -262,7 +262,7 @@ fn writeClassConstants(
         }
     }
     for (planned.constant_exposures) |exposure| {
-        const constant = plan_build.exposedConstant(classes, exposure);
+        const constant = model_plan_build.exposedConstant(classes, exposure);
         try docs.writeInheritedReference(
             writer,
             constant.owner_has_docs,
@@ -290,7 +290,7 @@ fn writeClassSignals(
         try writeClassSignal(writer, arena, types, signal, sections);
     }
     for (planned.signal_exposures) |exposure| {
-        const signal = plan_build.exposedSignal(classes, exposure);
+        const signal = model_plan_build.exposedSignal(classes, exposure);
         try writeClassSignal(writer, arena, types, &signal, sections);
     }
 }
@@ -420,12 +420,12 @@ fn writeClassProperties(
     planned: *const plan.Class,
     sections: custom_code.Sections,
 ) !void {
-    const properties = try plan_build.mergedProperties(
+    const properties = try model_plan_build.mergedProperties(
         arena,
         classes,
         planned.properties,
         planned.property_exposures,
-        &plan_build.exposedProperty,
+        &model_plan_build.exposedProperty,
     );
     const renders = try arena.alloc(property_mod.PropertyRender, properties.len);
     for (properties, renders) |*property, *slot| {
@@ -566,7 +566,7 @@ fn writeOwnMethod(
         if (resolved_return.ref.isClassPtr() and method.returns.is_refcounted_class) {
             try writer.writeAll("null");
         } else {
-            try result_init.writeResultInitializer(writer, method.returns.type_use.result_init, return_zig, "dispatcher");
+            try result_init_emit.writeResultInitializer(writer, method.returns.type_use.result_init, return_zig, "dispatcher");
         }
         try writer.writeAll(";\n");
     }
@@ -907,18 +907,21 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
-const class_module = @import("../emit/class_module.zig");
-const docs = @import("../emit/docs.zig");
-const imports_mod = @import("../emit/imports.zig");
-const property_mod = @import("../emit/property.zig");
-const stream_mod = @import("../emit/stream.zig");
-const virtual_mod = @import("../emit/virtual.zig");
-const class_path = @import("../model/class_path.zig");
-const names = @import("../model/names.zig");
-const plan_build = @import("../model/plan_build.zig");
-const type_pool = @import("../model/types/pool.zig");
+const emit = @import("../emit.zig");
+const class_module = emit.class_module;
+const docs = emit.docs;
+const imports_mod = emit.imports;
+const property_mod = emit.property;
+const stream_mod = emit.stream;
+const virtual_mod = emit.virtual;
+const model = @import("../model.zig");
+const class_path = model.class_path;
+const names = model.names;
+const model_plan_build = model.plan_build;
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
-const type_ref = @import("../model/types/ref.zig");
+const type_ref = model.types.ref;
+const plan = model.plan;
 const Options = @import("Options.zig");
 const abi_emit = @import("abi_emit.zig");
 const class_templates = @import("class_templates.zig");
@@ -926,7 +929,6 @@ const common = @import("common.zig");
 const custom_code = @import("custom.zig");
 const default_emit = @import("default_emit.zig");
 const enum_emit = @import("enum_emit.zig");
-const plan = @import("../model/plan.zig");
-const result_init = @import("result_init.zig");
+const result_init_emit = @import("result_init_emit.zig");
 const template_mod = @import("templates.zig");
 const variant_support = @import("variant_support.zig");

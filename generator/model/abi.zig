@@ -1,4 +1,4 @@
-pub const SlotKind = primitive.SlotKind;
+pub const SlotKind = primitive_table.SlotKind;
 
 pub const Scalar = struct {
     slot: SlotKind,
@@ -16,17 +16,17 @@ pub fn scalar(raw: []const u8, meta: ?[]const u8, real_name: []const u8) ?Scalar
     return switch (spelling.base) {
         .int => .{
             .slot = if (type_ref.IntMeta.fromString(meta) == .uint64)
-                primitive.ptrcallSlot("uint64_t").?
+                primitive_table.ptrcallSlot("uint64_t").?
             else
-                primitive.ptrcallSlot("int").?,
+                primitive_table.ptrcallSlot("int").?,
             .public_type = intPublicTypeName(meta),
         },
         .boolean => .{
-            .slot = primitive.ptrcallSlot("bool").?,
-            .public_type = primitive.ptrcallPublicType("bool").?,
+            .slot = primitive_table.ptrcallSlot("bool").?,
+            .public_type = primitive_table.ptrcallPublicType("bool").?,
         },
         .float => .{
-            .slot = primitive.ptrcallSlot("float").?,
+            .slot = primitive_table.ptrcallSlot("float").?,
             .public_type = floatPublicTypeName(meta, real_name),
         },
         else => null,
@@ -67,14 +67,14 @@ pub fn isFloatSpelling(zig: []const u8) bool {
 
 pub fn intPublicTypeName(meta: ?[]const u8) []const u8 {
     const value = type_ref.IntMeta.fromString(meta);
-    if (value == .default) return primitive.ptrcallPublicType("int").?;
-    return primitive.ptrcallPublicTypeForMeta(@tagName(value)).?;
+    if (value == .default) return primitive_table.ptrcallPublicType("int").?;
+    return primitive_table.ptrcallPublicTypeForMeta(@tagName(value)).?;
 }
 
 pub fn floatPublicTypeName(meta: ?[]const u8, real_name: []const u8) []const u8 {
     return switch (type_ref.FloatMeta.fromString(meta)) {
         .real => real_name,
-        .double => primitive.ptrcallPublicTypeForMeta("double").?,
+        .double => primitive_table.ptrcallPublicTypeForMeta("double").?,
     };
 }
 
@@ -226,6 +226,6 @@ test "slot conversions" {
 
 const std = @import("std");
 
-const primitive = @import("primitive.zig");
+const primitive_table = @import("primitive.zig");
 const type_ref = @import("types/ref.zig");
 const type_rules = @import("types/rules.zig");

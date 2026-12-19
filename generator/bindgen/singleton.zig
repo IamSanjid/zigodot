@@ -79,9 +79,11 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const imports_mod = @import("../emit/imports.zig");
-const stream_mod = @import("../emit/stream.zig");
-const names = @import("../model/names.zig");
+const emit = @import("../emit.zig");
+const imports_mod = emit.imports;
+const stream_mod = emit.stream;
+const model = @import("../model.zig");
+const names = model.names;
+const plan = model.plan;
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");
-const plan = @import("../model/plan.zig");

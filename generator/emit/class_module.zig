@@ -146,8 +146,9 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const class_path = @import("../model/class_path.zig");
-const names = @import("../model/names.zig");
+const model = @import("../model.zig");
+const class_path = model.class_path;
+const names = model.names;
 const aggregator = @import("aggregator.zig");
 const stream_mod = @import("stream.zig");
 const text_mod = @import("text.zig");

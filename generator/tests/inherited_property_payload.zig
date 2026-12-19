@@ -75,7 +75,7 @@ test "custom extend on an inherited property renders the owner descriptor from t
     try std.testing.expectEqual(@as(usize, 3), child.property_exposures.len);
     try std.testing.expect(@sizeOf(plan.ClassPropertyExposure) < @sizeOf(plan.ClassProperty));
 
-    const inherited = plan_build.exposedProperty(planned.classes, child.property_exposures[0]);
+    const inherited = model_plan_build.exposedProperty(planned.classes, child.property_exposures[0]);
     const owner = base.properties[0];
     try std.testing.expectEqualStrings(owner.name, inherited.name);
     try std.testing.expectEqualStrings(owner.type, inherited.type);
@@ -230,15 +230,16 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const bindgen_options = @import("../bindgen/Options.zig");
-const bindgen_class_gen = @import("../bindgen/class.zig");
-const bindgen_plan_build = @import("../bindgen/plan/build.zig");
-const bindgen_plan_verify = @import("../bindgen/plan/verify.zig");
-const bindgen_templates = @import("../bindgen/templates.zig");
-const api_mod = @import("../model/Api.zig");
-const Api = api_mod.Api;
-const Schema = api_mod.Schema;
-const BuildConfiguration = @import("../model/build_configuration.zig").BuildConfiguration;
-const builtin_catalog = @import("../model/builtin_catalog.zig");
-const plan = @import("../model/plan.zig");
-const plan_build = @import("../model/plan_build.zig");
+const bindgen = @import("../bindgen.zig");
+const bindgen_options = bindgen.Options;
+const bindgen_class_gen = bindgen.class;
+const bindgen_plan_build = bindgen.plan.build;
+const bindgen_plan_verify = bindgen.plan.verify;
+const bindgen_templates = bindgen.templates;
+const model = @import("../model.zig");
+const Api = model.Api;
+const BuildConfiguration = model.build_configuration.BuildConfiguration;
+const builtin_catalog = model.builtin_catalog;
+const plan = model.plan;
+const model_plan_build = model.plan_build;
+const Schema = model.Api.Schema;

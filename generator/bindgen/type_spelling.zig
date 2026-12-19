@@ -62,7 +62,7 @@ fn writePointer(writer: *Io.Writer, resolved: Resolved, is_const: bool) !void {
 }
 
 fn cAlias(name: []const u8) ?[]const u8 {
-    return primitive.interfaceAlias(name) orelse interface_aliases.get(name);
+    return primitive_table.interfaceAlias(name) orelse interface_aliases.get(name);
 }
 
 const interface_aliases = std.StaticStringMap([]const u8).initComptime(.{
@@ -134,6 +134,7 @@ const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
 const InterfaceJson = @import("../input/InterfaceJson.zig");
-const c_type = @import("../model/c_type.zig");
-const primitive = @import("../model/primitive.zig");
-const interface_types = @import("../model/interface_types.zig");
+const model = @import("../model.zig");
+const c_type = model.c_type;
+const primitive_table = model.primitive;
+const interface_types = model.interface_types;

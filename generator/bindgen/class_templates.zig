@@ -76,4 +76,5 @@ test "construct and constructLegacy output" {
 const std = @import("std");
 const Io = std.Io;
 
-const names = @import("../model/names.zig");
+const model = @import("../model.zig");
+const names = model.names;

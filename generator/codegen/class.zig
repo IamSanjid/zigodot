@@ -1102,7 +1102,7 @@ test "class constants, enums and properties render from the plan" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const classes = [_]Api.Class{
+    const classes = [_]Class{
         .{
             .name = "Base",
             .api_type = "core",
@@ -1198,10 +1198,10 @@ const SignalPlan = struct {
     planned: plan.Plan,
 };
 
-fn initSignalTestPlan(arena: Allocator, classes: []const Api.Class) !SignalPlan {
-    const schema: Api.Schema = .{ .classes = classes };
+fn initSignalTestPlan(arena: Allocator, classes: []const Class) !SignalPlan {
+    const schema: Schema = .{ .classes = classes };
     const resolver = try TypeResolver.init(arena, schema, "f32", &.{});
-    const api: Api.Api = .{
+    const api: model.Api = .{
         .schema = schema,
         .config = .float_32,
         .catalog = &.{},
@@ -1226,7 +1226,7 @@ test "engine signal descriptor for a zero-argument signal imports the signal cor
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const classes = [_]Api.Class{
+    const classes = [_]Class{
         .{ .name = "Example", .signals = &.{.{ .name = "ready" }} },
     };
     const fixture = try initSignalTestPlan(arena, &classes);
@@ -1266,7 +1266,7 @@ test "inherited-only signal class gets one alias and one signal core import" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const classes = [_]Api.Class{
+    const classes = [_]Class{
         .{ .name = "Base", .api_type = "core", .signals = &.{.{
             .name = "ready",
             .description = "Base ready.",
@@ -1309,7 +1309,7 @@ test "class without signals gets no signal alias and no signal core import" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const classes = [_]Api.Class{
+    const classes = [_]Class{
         .{ .name = "Plain", .api_type = "core" },
     };
     const fixture = try initSignalTestPlan(arena, &classes);
@@ -1340,7 +1340,7 @@ test "typed construct import resolves from the generated class root" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const classes = [_]Api.Class{
+    const classes = [_]Class{
         .{ .name = "Example", .api_type = "core" },
     };
     const fixture = try initSignalTestPlan(arena, &classes);
@@ -1364,7 +1364,7 @@ test "engine signal descriptor resolves argument types and imports" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const classes = [_]Api.Class{
+    const classes = [_]Class{
         .{ .name = "Example", .signals = &.{.{
             .name = "child_entered_tree",
             .arguments = &.{.{ .name = "node", .type = "Node" }},
@@ -1419,7 +1419,7 @@ test "engine signal float arguments use Variant f64 regardless of real_t" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const classes = [_]Api.Class{
+    const classes = [_]Class{
         .{ .name = "Example", .signals = &.{.{
             .name = "value_changed",
             .arguments = &.{
@@ -1464,7 +1464,7 @@ test "engine signal descriptors carry no generated connect policy" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const classes = [_]Api.Class{
+    const classes = [_]Class{
         .{ .name = "Example", .signals = &.{
             .{ .name = "ready" },
             .{ .name = "changed", .arguments = &.{.{ .name = "value", .type = "int" }} },
@@ -1495,25 +1495,28 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
-const class_module = @import("../emit/class_module.zig");
-const docs = @import("../emit/docs.zig");
-const imports_mod = @import("../emit/imports.zig");
-const property_mod = @import("../emit/property.zig");
-const stream_mod = @import("../emit/stream.zig");
-const vararg_emit = @import("../emit/vararg.zig");
-const virtual_mod = @import("../emit/virtual.zig");
-const Api = @import("../model/Api.zig");
-const names = @import("../model/names.zig");
-const model_plan_build = @import("../model/plan_build.zig");
-const type_pool = @import("../model/types/pool.zig");
+const emit = @import("../emit.zig");
+const class_module = emit.class_module;
+const docs = emit.docs;
+const imports_mod = emit.imports;
+const property_mod = emit.property;
+const stream_mod = emit.stream;
+const vararg_emit = emit.vararg;
+const virtual_mod = emit.virtual;
+const model = @import("../model.zig");
+const names = model.names;
+const model_plan_build = model.plan_build;
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
-const resolver_mod = @import("../model/types/resolver.zig");
-const TypeResolver = resolver_mod.TypeResolver;
+const type_resolver = model.types.resolver;
+const TypeResolver = type_resolver.TypeResolver;
+const plan = model.plan;
+const Class = model.Api.Class;
+const Schema = model.Api.Schema;
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");
 const function_metadata = @import("function_metadata.zig");
 const overrides = @import("overrides.zig");
-const plan = @import("../model/plan.zig");
 const plan_build = @import("plan/build.zig");
 const template_mod = @import("templates.zig");
 const type_mapping = @import("type_mapping.zig");

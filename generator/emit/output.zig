@@ -117,7 +117,8 @@ const Allocator = std.mem.Allocator;
 
 const artifact_set = @import("../artifact_set.zig");
 const manifest_mod = @import("../manifest.zig");
-const class_path = @import("../model/class_path.zig");
-const names = @import("../model/names.zig");
-const plan = @import("../model/plan.zig");
+const model = @import("../model.zig");
+const class_path = model.class_path;
+const names = model.names;
+const plan = model.plan;
 const UtilityCategory = plan.UtilityCategory;

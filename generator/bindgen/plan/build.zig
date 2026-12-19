@@ -1,3 +1,7 @@
+pub const class = @import("build/class.zig");
+pub const defaults = @import("build/defaults.zig");
+pub const members = @import("build/members.zig");
+
 pub fn build(arena: Allocator, io: Io, api: Api, options: Options, templates: *const template_mod.Set) !plan.Plan {
     const config = options.api.builtin_build_conf;
     const real_name = config.realTypeName();
@@ -12,9 +16,9 @@ pub fn build(arena: Allocator, io: Io, api: Api, options: Options, templates: *c
     benchmark.mark("plan projection");
     const planned = try projectBuiltins(arena, &pool, &resolver, real_name, shared.builtins);
     const native_structures = try projectNativeStructures(arena, real_name, shared.native_structures);
-    const singletons = try plan_build.projectSingletons(arena, shared.singletons);
-    const utility_functions = try plan_build.projectUtilityFunctions(arena, &pool, &resolver, shared.utility_functions, classifyResultInit);
-    const classes = try buildClasses(arena, io, &pool, &api, &resolver, real_name, shared.classes, options, templates);
+    const singletons = try model_plan_build.projectSingletons(arena, shared.singletons);
+    const utility_functions = try model_plan_build.projectUtilityFunctions(arena, &pool, &resolver, shared.utility_functions, classifyResultInit);
+    const classes = try class.buildClasses(arena, io, &pool, &api, &resolver, real_name, shared.classes, options, templates);
     const globals = shared.globals;
     const declarations = try declaration.buildList(arena, plan.Declaration, plan.Sources, .{
         .builtin = planned,
@@ -67,14 +71,14 @@ fn projectBuiltin(
 
     const methods = try arena.alloc(plan.Method, shared.methods.len);
     for (shared.methods, 0..) |decl, index| {
-        methods[index] = try buildMethod(arena, pool, resolver, real_name, shared.name, decl);
+        methods[index] = try members.buildMethod(arena, pool, resolver, real_name, shared.name, decl);
         accountImports(&imports, pool, methods[index].returns);
         for (methods[index].arguments) |argument| accountImports(&imports, pool, argument.type_use);
     }
 
     const constructors = try arena.alloc(plan.Constructor, shared.constructors.len);
     for (shared.constructors, 0..) |decl, index| {
-        const arguments = try buildArguments(arena, pool, resolver, real_name, decl.arguments);
+        const arguments = try members.buildArguments(arena, pool, resolver, real_name, decl.arguments);
         for (arguments) |argument| accountImports(&imports, pool, argument.type_use);
         constructors[index] = .{
             .index = decl.index,
@@ -85,10 +89,10 @@ fn projectBuiltin(
 
     const operators = try arena.alloc(plan.Operator, shared.operators.len);
     for (shared.operators, 0..) |decl, index| {
-        const returns = try projectResultTypeUse(pool, resolver, real_name, decl.returns);
+        const returns = try defaults.projectResultTypeUse(pool, resolver, real_name, decl.returns);
         accountImports(&imports, pool, returns);
         const right: ?plan.TypeUse = if (decl.right) |right_use|
-            try projectSignatureTypeUse(pool, resolver, real_name, right_use, null)
+            try defaults.projectSignatureTypeUse(pool, resolver, real_name, right_use, null)
         else
             null;
         if (right) |type_use| accountImports(&imports, pool, type_use);
@@ -136,7 +140,7 @@ pub fn projectBuiltinMembers(
     resolver: *TypeResolver,
     shared: []const lowered.BuiltinMember,
 ) ![]const plan.Member {
-    return plan_build.projectBuiltinMembers(arena, pool, resolver, .builtin_file, shared);
+    return model_plan_build.projectBuiltinMembers(arena, pool, resolver, .builtin_file, shared);
 }
 
 fn projectNativeStructures(
@@ -159,17 +163,17 @@ fn projectNativeMembers(
     real_name: []const u8,
     shared: []const lowered.NativeMember,
 ) ![]const plan.NativeMember {
-    const members = try arena.alloc(plan.NativeMember, shared.len);
+    const native_members = try arena.alloc(plan.NativeMember, shared.len);
     for (shared, 0..) |member, index| {
-        members[index] = .{
+        native_members[index] = .{
             .name = member.name,
-            .zig = try plan_build.nativeMemberZig(arena, real_name, member.type),
+            .zig = try model_plan_build.nativeMemberZig(arena, real_name, member.type),
             .type = member.type,
             .semantic_id = member.semantic_id,
             .array_len = member.array_len,
         };
     }
-    return members;
+    return native_members;
 }
 
 const std = @import("std");
@@ -177,18 +181,19 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const benchmark = @import("../../benchmark.zig");
-const model = @import("../../model/Api.zig");
+const model = @import("../../model.zig");
 const Api = model.Api;
-const declaration = @import("../../model/decl.zig");
-const lowered = @import("../../model/lowered.zig");
-const lowering = @import("../../model/lowering.zig");
-const plan_build = @import("../../model/plan_build.zig");
-const lowered_verify = @import("../../model/verify/lowered.zig");
-const names = @import("../../model/names.zig");
-const type_pool = @import("../../model/types/pool.zig");
+const declaration = model.decl;
+const lowered = model.lowered;
+const lowering = model.lowering;
+const model_plan_build = model.plan_build;
+const lowered_verify = model.verify.lowered;
+const names = model.names;
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
-const type_resolver = @import("../../model/types/resolver.zig");
+const type_resolver = model.types.resolver;
 const TypeResolver = type_resolver.TypeResolver;
+const plan = model.plan;
 const Options = @import("../Options.zig");
 
 const shared_build = @import("imports.zig");
@@ -197,15 +202,4 @@ const accountImports = shared_build.accountImports;
 const result_init = @import("result_init.zig");
 const classifyResultInit = result_init.classifyResultInit;
 
-const plan = @import("../../model/plan.zig");
-
 const template_mod = @import("../templates.zig");
-
-const build_class = @import("build/class.zig");
-const buildClasses = build_class.buildClasses;
-const plan_members = @import("build/members.zig");
-const buildMethod = plan_members.buildMethod;
-const buildArguments = plan_members.buildArguments;
-const plan_defaults = @import("build/defaults.zig");
-const projectSignatureTypeUse = plan_defaults.projectSignatureTypeUse;
-const projectResultTypeUse = plan_defaults.projectResultTypeUse;

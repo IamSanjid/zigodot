@@ -74,11 +74,12 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const class_path = @import("../model/class_path.zig");
-const plan = @import("../model/plan.zig");
+const model = @import("../model.zig");
+const class_path = model.class_path;
+const plan = model.plan;
 const UtilityCategory = plan.UtilityCategory;
 const UtilityFunction = plan.UtilityFunction;
-const type_pool = @import("../model/types/pool.zig");
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
 const aggregator = @import("aggregator.zig");
 const stream_mod = @import("stream.zig");

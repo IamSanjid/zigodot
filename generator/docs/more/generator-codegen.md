@@ -259,7 +259,7 @@ an aggregate entry; the aggregate still points at the hand-written
 implementation, which keeps one authoritative type declaration while
 hand-written code imports the generated file as a namespace.
 
-Update the hand-written table in `generator/codegen/plan/imports.zig` when a
+Update the hand-written table in `generator/codegen/plan/build.zig` when a
 builtin is added or removed.
 
 ## Utility

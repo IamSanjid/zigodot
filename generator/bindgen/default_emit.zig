@@ -161,8 +161,10 @@ pub fn writeBuiltinDefault(
 const std = @import("std");
 const Io = std.Io;
 
-const defaults = @import("../model/defaults.zig");
-const defaults_emit = @import("../emit/defaults.zig");
-const plan = @import("../model/plan.zig");
-const type_pool = @import("../model/types/pool.zig");
+const model = @import("../model.zig");
+const defaults = model.defaults;
+const plan = model.plan;
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
+const emit = @import("../emit.zig");
+const defaults_emit = emit.defaults;

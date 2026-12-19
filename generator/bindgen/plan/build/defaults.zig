@@ -75,7 +75,7 @@ pub fn projectSignatureTypeUse(
     meta: ?[]const u8,
 ) !plan.TypeUse {
     const projected = try project.projectBuiltinTypeUse(pool, resolver, .builtin_file, use);
-    return plan_build.typeUseFromProjected(projected, abi.scalar(use.raw, meta, real_name));
+    return model_plan_build.typeUseFromProjected(projected, abi.scalar(use.raw, meta, real_name));
 }
 
 pub fn projectResultTypeUse(
@@ -105,18 +105,18 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 const diag = @import("../../../diagnostics.zig");
-const abi = @import("../../../model/abi.zig");
-const defaults = @import("../../../model/defaults.zig");
-const lowered = @import("../../../model/lowered.zig");
-const plan_build = @import("../../../model/plan_build.zig");
-const type_pool = @import("../../../model/types/pool.zig");
+const model = @import("../../../model.zig");
+const abi = model.abi;
+const defaults = model.defaults;
+const lowered = model.lowered;
+const model_plan_build = model.plan_build;
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
-const project = @import("../../../model/types/project.zig");
-const type_resolver = @import("../../../model/types/resolver.zig");
+const project = model.types.project;
+const type_resolver = model.types.resolver;
 const TypeResolver = type_resolver.TypeResolver;
+const plan = model.plan;
 const default_emit = @import("../../default_emit.zig");
 
 const result_init = @import("../result_init.zig");
 const classifyResultInit = result_init.classifyResultInit;
-
-const plan = @import("../../../model/plan.zig");

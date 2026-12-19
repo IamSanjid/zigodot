@@ -39,10 +39,12 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const benchmark = @import("../benchmark.zig");
-const load = @import("../cli/load.zig");
-const Api = @import("../model/Api.zig").Api;
-const builtin_catalog = @import("../model/builtin_catalog.zig");
-const interface_types = @import("../model/interface_types.zig");
+const cli = @import("../cli.zig");
+const load = cli.load;
+const model = @import("../model.zig");
+const Api = model.Api;
+const builtin_catalog = model.builtin_catalog;
+const interface_types = model.interface_types;
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");
 const emit = @import("emit.zig");

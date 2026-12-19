@@ -147,4 +147,5 @@ test "argument and return slot emission" {
 const std = @import("std");
 const Io = std.Io;
 
-const abi = @import("../model/abi.zig");
+const model = @import("../model.zig");
+const abi = model.abi;

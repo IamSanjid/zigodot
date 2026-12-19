@@ -437,7 +437,7 @@ test "codegen whole-file artifacts render byte-identically twice and match the g
         .api = .{ .extension_api_json = extension_api_path, .builtin_build_conf = .float_64 },
         .output_dir = codegen_root,
     };
-    const builtins = try model_catalog.collect(arena, schema, .float_64);
+    const builtins = try builtin_catalog.collect(arena, schema, .float_64);
     const api = try Api.initWithInterface(
         arena,
         schema,
@@ -556,7 +556,7 @@ test "class and builtin fixture renders are idempotent and match the golden arti
         .api = .{ .extension_api_json = extension_api_path, .builtin_build_conf = .float_64 },
         .output_dir = codegen_root,
     };
-    const codegen_catalog_entries = try model_catalog.collect(arena, schema, .float_64);
+    const codegen_catalog_entries = try builtin_catalog.collect(arena, schema, .float_64);
     const codegen_api = try Api.initWithInterface(
         arena,
         schema,
@@ -630,13 +630,14 @@ test "planned artifact sets cover the generated trees exactly" {
     const bindgen_planned = try bindgen_plan_build.build(arena, io, bindgen_api, bindgen_opts, &bindgen_template_set);
     try bindgen_plan_verify.verify(&bindgen_planned);
     const bindgen_set = try bindgen_output.plannedArtifacts(arena, &bindgen_planned);
+    try expectOwnedUnits(&bindgen_set, &bindgen_output.owned_subtrees, &bindgen_output.owned_files);
     try std.testing.expect(bindgen_set.count() > 0);
 
     const codegen_opts: codegen_options = .{
         .api = .{ .extension_api_json = extension_api_path, .builtin_build_conf = .float_64 },
         .output_dir = codegen_root,
     };
-    const codegen_builtins = try model_catalog.collect(arena, schema, .float_64);
+    const codegen_builtins = try builtin_catalog.collect(arena, schema, .float_64);
     const codegen_api = try Api.initWithInterface(
         arena,
         schema,
@@ -651,6 +652,7 @@ test "planned artifact sets cover the generated trees exactly" {
     const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_opts, &codegen_template_set);
     try codegen_plan_verify.verify(&codegen_planned);
     const codegen_set = try codegen_output.plannedArtifacts(arena, &codegen_planned);
+    try expectOwnedUnits(&codegen_set, &codegen_output.owned_subtrees, &codegen_output.owned_files);
     try std.testing.expect(codegen_set.count() > 0);
 
     const second_codegen_set = try codegen_output.plannedArtifacts(arena, &codegen_planned);
@@ -1154,6 +1156,47 @@ fn withoutArtifacts(
     return set;
 }
 
+fn expectOwnedUnits(
+    set: *const artifact_set.Set,
+    subtrees: []const []const u8,
+    files: []const []const u8,
+) !void {
+    for (files) |file| try std.testing.expect(set.contains(file));
+    for (subtrees) |subtree| {
+        var found = false;
+        for (set.paths.items) |path| {
+            if (isUnderSubtree(path, subtree)) {
+                found = true;
+                break;
+            }
+        }
+        try std.testing.expect(found);
+    }
+    for (set.paths.items) |path| {
+        var owned = false;
+        for (files) |file| {
+            if (std.mem.eql(u8, path, file)) {
+                owned = true;
+                break;
+            }
+        }
+        if (!owned) {
+            for (subtrees) |subtree| {
+                if (isUnderSubtree(path, subtree)) {
+                    owned = true;
+                    break;
+                }
+            }
+        }
+        try std.testing.expect(owned);
+    }
+}
+
+fn isUnderSubtree(path: []const u8, subtree: []const u8) bool {
+    return std.mem.startsWith(u8, path, subtree) and
+        path.len > subtree.len and path[subtree.len] == '/';
+}
+
 fn expectRunsEqual(
     arena: std.mem.Allocator,
     io: Io,
@@ -1208,27 +1251,31 @@ const std = @import("std");
 const Io = std.Io;
 
 const artifact_set = @import("../artifact_set.zig");
+const bindgen = @import("../bindgen.zig");
+const bindgen_options = bindgen.Options;
+const bindgen_catalog = bindgen.builtin_catalog;
+const bindgen_dispatch = bindgen.dispatch;
+const bindgen_emit = bindgen.emit;
+const bindgen_output = bindgen.output;
+const bindgen_plan_build = bindgen.plan.build;
+const bindgen_plan_verify = bindgen.plan.verify;
+const bindgen_templates = bindgen.templates;
 const cache_mod = @import("../cache.zig");
-const bindgen_options = @import("../bindgen/Options.zig");
-const bindgen_catalog = @import("../bindgen/builtin_catalog.zig");
-const bindgen_dispatch = @import("../bindgen/dispatch.zig");
-const bindgen_emit = @import("../bindgen/emit.zig");
-const bindgen_output = @import("../bindgen/output.zig");
-const bindgen_plan_build = @import("../bindgen/plan/build.zig");
-const bindgen_plan_verify = @import("../bindgen/plan/verify.zig");
-const bindgen_templates = @import("../bindgen/templates.zig");
-const load = @import("../cli/load.zig");
-const codegen_options = @import("../codegen/Options.zig");
-const codegen_artifacts = @import("../codegen/artifacts.zig");
-const codegen_dispatch = @import("../codegen/dispatch.zig");
-const codegen_output = @import("../codegen/output.zig");
-const codegen_plan_build = @import("../codegen/plan/build.zig");
-const codegen_plan_verify = @import("../codegen/plan/verify.zig");
-const codegen_templates = @import("../codegen/templates.zig");
+const cli = @import("../cli.zig");
+const load = cli.load;
+const codegen = @import("../codegen.zig");
+const codegen_options = codegen.Options;
+const codegen_artifacts = codegen.artifacts;
+const codegen_dispatch = codegen.dispatch;
+const codegen_output = codegen.output;
+const codegen_plan_build = codegen.plan.build;
+const codegen_plan_verify = codegen.plan.verify;
+const codegen_templates = codegen.templates;
 const faults = @import("../faults.zig");
 const manifest_mod = @import("../manifest.zig");
-const Api = @import("../model/Api.zig").Api;
-const model_catalog = @import("../model/builtin_catalog.zig");
-const interface_types = @import("../model/interface_types.zig");
-const plan = @import("../model/plan.zig");
+const model = @import("../model.zig");
+const Api = model.Api;
+const builtin_catalog = model.builtin_catalog;
+const interface_types = model.interface_types;
+const plan = model.plan;
 const staging_mod = @import("../staging.zig");

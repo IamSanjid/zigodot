@@ -147,7 +147,7 @@ test "builtin member types project per backend spelling scope" {
             .name = "value",
             .offset = 0,
             .meta = case.meta,
-            .type = primitive.builtinMemberType(case.meta),
+            .type = primitive_table.builtinMemberType(case.meta),
             .semantic_id = semantic_id,
         };
         if (case.builtin_file) |expected| {
@@ -170,7 +170,7 @@ test "builtin member types project per backend spelling scope" {
         .name = "value",
         .offset = 0,
         .meta = "int16",
-        .type = primitive.builtinMemberType("int16"),
+        .type = primitive_table.builtinMemberType("int16"),
     };
     try std.testing.expectError(
         error.UnresolvedBuiltinMember,
@@ -186,7 +186,7 @@ const lowered = @import("../lowered.zig");
 const BuiltinMember = lowered.BuiltinMember;
 const BuiltinTypeUse = lowered.BuiltinTypeUse;
 const TypeUse = lowered.TypeUse;
-const primitive = @import("../primitive.zig");
+const primitive_table = @import("../primitive.zig");
 const type_pool = @import("pool.zig");
 const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;

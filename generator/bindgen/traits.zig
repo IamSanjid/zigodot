@@ -91,6 +91,8 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const plan = @import("../model/plan.zig");
-const stream_mod = @import("../emit/stream.zig");
-const type_rules = @import("../model/types/rules.zig");
+const emit = @import("../emit.zig");
+const stream_mod = emit.stream;
+const model = @import("../model.zig");
+const plan = model.plan;
+const type_rules = model.types.rules;

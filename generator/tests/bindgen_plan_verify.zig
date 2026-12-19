@@ -124,7 +124,7 @@ fn verifyTestSource() []const u8 {
 }
 
 fn buildVerifyTestPlan(arena: Allocator) !VerifyTestPlan {
-    const parsed = try model.Schema.parse(arena, verifyTestSource());
+    const parsed = try Schema.parse(arena, verifyTestSource());
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
     const options: Options = .{
@@ -768,25 +768,24 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const abi = @import("../model/abi.zig");
-const builtin_catalog = @import("../model/builtin_catalog.zig");
-const declaration = @import("../model/decl.zig");
-const defaults = @import("../model/defaults.zig");
-const docs = @import("../emit/docs.zig");
-const lowered = @import("../model/lowered.zig");
-const model = @import("../model/Api.zig");
-const names = @import("../model/names.zig");
-const model_plan_build = @import("../model/plan_build.zig");
-const type_resolver = @import("../model/types/resolver.zig");
-
-const Api = model.Api;
-const Schema = model.Schema;
-const TypePool = @import("../model/types/pool.zig").TypePool;
-const Options = @import("../bindgen/Options.zig");
-
-const plan = @import("../model/plan.zig");
-
-const plan_build = @import("../bindgen/plan/build.zig");
+const bindgen = @import("../bindgen.zig");
+const Options = bindgen.Options;
+const plan_build = bindgen.plan.build;
 const build = plan_build.build;
-const template_mod = @import("../bindgen/templates.zig");
-const verify = @import("../bindgen/plan/verify.zig").verify;
+const template_mod = bindgen.templates;
+const verify = bindgen.plan.verify.verify;
+const emit = @import("../emit.zig");
+const docs = emit.docs;
+const model = @import("../model.zig");
+const abi = model.abi;
+const builtin_catalog = model.builtin_catalog;
+const declaration = model.decl;
+const defaults = model.defaults;
+const lowered = model.lowered;
+const names = model.names;
+const model_plan_build = model.plan_build;
+const type_resolver = model.types.resolver;
+const TypePool = model.types.pool.TypePool;
+const plan = model.plan;
+const Api = model.Api;
+const Schema = model.Api.Schema;

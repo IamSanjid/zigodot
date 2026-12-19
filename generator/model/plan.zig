@@ -95,7 +95,7 @@ pub const Member = struct {
 
     offset: usize,
 
-    member_type: primitive.BuiltinMemberType,
+    member_type: primitive_table.BuiltinMemberType,
 
     type_id: ?TypeId = null,
 
@@ -703,7 +703,7 @@ const defaults = @import("defaults.zig");
 const lowered = @import("lowered.zig");
 const names = @import("names.zig");
 const naming = @import("naming");
-const primitive = @import("primitive.zig");
+const primitive_table = @import("primitive.zig");
 const semantic_types = @import("types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_pool = @import("types/pool.zig");

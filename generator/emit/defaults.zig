@@ -144,5 +144,6 @@ fn parse(raw_type: []const u8, value: []const u8) ?defaults.ParsedDefault {
 const std = @import("std");
 const Io = std.Io;
 
-const defaults = @import("../model/defaults.zig");
-const names = @import("../model/names.zig");
+const model = @import("../model.zig");
+const defaults = model.defaults;
+const names = model.names;

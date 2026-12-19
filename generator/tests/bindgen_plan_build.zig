@@ -39,11 +39,11 @@ test "build plans globals in schema order" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const constants = [_]model.GlobalConstant{
+    const constants = [_]GlobalConstant{
         .{ .name = "uint8_max", .value = 255 },
         .{ .name = "int8_min", .value = -128 },
     };
-    const enums = [_]model.GlobalEnum{
+    const enums = [_]GlobalEnum{
         .{ .name = "Error" },
         .{ .name = "Variant.Type" },
     };
@@ -210,7 +210,7 @@ test "planning fails closed on unknown native member types" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const parsed = try model.Schema.parse(arena, src);
+    const parsed = try Schema.parse(arena, src);
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
     const options: Options = .{
@@ -235,7 +235,7 @@ test "planning fails closed on unknown singleton types" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const parsed = try model.Schema.parse(arena, src);
+    const parsed = try Schema.parse(arena, src);
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
     const options: Options = .{
@@ -317,7 +317,7 @@ test "build resolves layout, scalars, enums, imports and globals" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const parsed = try model.Schema.parse(std.testing.allocator, src);
+    const parsed = try Schema.parse(std.testing.allocator, src);
     defer parsed.deinit();
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
@@ -461,7 +461,7 @@ test "build resolves native members, singletons and utility signatures" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const parsed = try model.Schema.parse(std.testing.allocator, src);
+    const parsed = try Schema.parse(std.testing.allocator, src);
     defer parsed.deinit();
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
@@ -644,7 +644,7 @@ test "build plans class shells, own wrappers and inherited forwarders" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const parsed = try model.Schema.parse(std.testing.allocator, src);
+    const parsed = try Schema.parse(std.testing.allocator, src);
     defer parsed.deinit();
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
@@ -877,41 +877,46 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const diag = @import("../diagnostics.zig");
 const benchmark = @import("../benchmark.zig");
-const model = @import("../model/Api.zig");
+const bindgen = @import("../bindgen.zig");
+const Options = bindgen.Options;
+const default_emit = bindgen.default_emit;
+const variant_support = bindgen.variant_support;
+const plan_build = bindgen.plan.build;
+const plan_members = plan_build.members;
+const plan_defaults = plan_build.defaults;
+const shared_build = bindgen.plan.imports;
+const result_init = bindgen.plan.result_init;
+const plan_verify_mod = bindgen.plan.verify;
+const template_mod = bindgen.templates;
+const diag = @import("../diagnostics.zig");
+const emit = @import("../emit.zig");
+const docs = emit.docs;
+const model = @import("../model.zig");
 const Api = model.Api;
-const abi = @import("../model/abi.zig");
-const builtin_catalog = @import("../model/builtin_catalog.zig");
-const declaration = @import("../model/decl.zig");
-const defaults = @import("../model/defaults.zig");
-const docs = @import("../emit/docs.zig");
-const lowered = @import("../model/lowered.zig");
-const lowered_verify = @import("../model/verify/lowered.zig");
-const names = @import("../model/names.zig");
-const model_plan_build = @import("../model/plan_build.zig");
-const semantic_types = @import("../model/types/semantic.zig");
+const abi = model.abi;
+const builtin_catalog = model.builtin_catalog;
+const declaration = model.decl;
+const defaults = model.defaults;
+const lowered = model.lowered;
+const lowered_verify = model.verify.lowered;
+const names = model.names;
+const model_plan_build = model.plan_build;
+const semantic_types = model.types.semantic;
 const SemanticTypeId = semantic_types.SemanticTypeId;
-const type_pool = @import("../model/types/pool.zig");
+const type_pool = model.types.pool;
 const TypeId = type_pool.TypeId;
 const TypePool = type_pool.TypePool;
-const type_ref = @import("../model/types/ref.zig");
-const type_resolver = @import("../model/types/resolver.zig");
-const Options = @import("../bindgen/Options.zig");
-const default_emit = @import("../bindgen/default_emit.zig");
-const variant_support = @import("../bindgen/variant_support.zig");
-
-const shared_build = @import("../bindgen/plan/imports.zig");
+const type_ref = model.types.ref;
+const type_resolver = model.types.resolver;
+const plan = model.plan;
+const GlobalConstant = model.Api.GlobalConstant;
+const GlobalEnum = model.Api.GlobalEnum;
+const Schema = model.Api.Schema;
 const ClassImportBuilder = model_plan_build.ClassImportBuilder;
 const accountClassImports = shared_build.accountClassImports;
 const accountImports = shared_build.accountImports;
-const result_init = @import("../bindgen/plan/result_init.zig");
 const classifyResultInit = result_init.classifyResultInit;
-
-const plan = @import("../model/plan.zig");
-
-const plan_build = @import("../bindgen/plan/build.zig");
-const template_mod = @import("../bindgen/templates.zig");
 
 fn build(arena: Allocator, api: Api, options: Options) !plan.Plan {
     const templates = try template_mod.load(arena, std.testing.io, options.custom_root);
@@ -919,13 +924,6 @@ fn build(arena: Allocator, api: Api, options: Options) !plan.Plan {
 }
 
 const projectBuiltinMembers = plan_build.projectBuiltinMembers;
-
-const plan_members = @import("../bindgen/plan/build/members.zig");
 const varargReturn = plan_members.varargReturn;
-
-const plan_defaults = @import("../bindgen/plan/build/defaults.zig");
 const buildDefault = plan_defaults.buildDefault;
-
-const plan_verify_mod = @import("../bindgen/plan/verify.zig");
-
 const verify = plan_verify_mod.verify;

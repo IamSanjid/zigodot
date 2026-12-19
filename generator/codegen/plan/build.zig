@@ -1,3 +1,7 @@
+pub const class = @import("build/class.zig");
+pub const defaults = @import("build/defaults.zig");
+pub const members = @import("build/members.zig");
+
 pub fn build(
     arena: Allocator,
     io: Io,
@@ -17,9 +21,9 @@ pub fn build(
     try lowered_verify.verify(&shared, &pool.semantic);
     benchmark.mark("plan projection");
     const builtins = try projectBuiltins(arena, io, &pool, &resolver, shared.builtins, options, templates);
-    const singletons = try plan_build.projectSingletons(arena, shared.singletons);
-    const utility_functions = try plan_build.projectUtilityFunctions(arena, &pool, &resolver, shared.utility_functions, null);
-    const classes = try buildClasses(arena, io, &pool, &resolver, real_name, shared.classes, options, templates);
+    const singletons = try model_plan_build.projectSingletons(arena, shared.singletons);
+    const utility_functions = try model_plan_build.projectUtilityFunctions(arena, &pool, &resolver, shared.utility_functions, null);
+    const classes = try class.buildClasses(arena, io, &pool, &resolver, real_name, shared.classes, options, templates);
     const native_structures = try projectNativeStructures(arena, real_name, shared.native_structures);
     const globals = shared.globals;
     const declarations = try declaration.buildList(arena, plan.Declaration, plan.Sources, .{
@@ -66,7 +70,7 @@ fn projectBuiltinUse(
     shared: lowered.BuiltinTypeUse,
 ) !plan.TypeUse {
     const projected = try project.projectBuiltinTypeUse(pool, resolver, scope, shared);
-    return plan_build.typeUseFromProjected(projected, projected.scalar);
+    return model_plan_build.typeUseFromProjected(projected, projected.scalar);
 }
 
 // Builtins whose struct is defined by the handwritten tree rather than emitted here.
@@ -114,8 +118,8 @@ fn projectBuiltin(
 
     var imports = plan.Imports{};
     if (!top_level) {
-        if (layout) |members| {
-            for (members) |member| {
+        if (layout) |layout_members| {
+            for (layout_members) |member| {
                 if (member.type_id) |type_id| accountResolvedImports(&imports, pool.resolved(type_id));
             }
         }
@@ -211,7 +215,7 @@ pub fn projectBuiltinMembers(
     resolver: *TypeResolver,
     shared: []const lowered.BuiltinMember,
 ) ![]const plan.Member {
-    return plan_build.projectBuiltinMembers(arena, pool, resolver, .utility_file, shared);
+    return model_plan_build.projectBuiltinMembers(arena, pool, resolver, .utility_file, shared);
 }
 
 fn projectArguments(
@@ -228,7 +232,7 @@ fn projectArguments(
             .type = argument.type,
             .type_use = type_use,
             .default = if (argument.default_value) |value|
-                try planDefault(arena, pool, type_use, argument.type, value)
+                try defaults.planDefault(arena, pool, type_use, argument.type, value)
             else
                 null,
         };
@@ -243,11 +247,11 @@ fn projectNativeStructures(
 ) ![]const plan.NativeStructure {
     const structures = try arena.alloc(plan.NativeStructure, shared.len);
     for (shared, 0..) |structure, index| {
-        const members = try arena.alloc(plan.NativeMember, structure.members.len);
+        const native_members = try arena.alloc(plan.NativeMember, structure.members.len);
         for (structure.members, 0..) |member, member_index| {
-            members[member_index] = .{
+            native_members[member_index] = .{
                 .name = member.name,
-                .zig = try plan_build.nativeMemberZig(arena, real_name, member.type),
+                .zig = try model_plan_build.nativeMemberZig(arena, real_name, member.type),
                 .type = member.type,
                 .semantic_id = member.semantic_id,
                 .array_len = member.array_len,
@@ -255,10 +259,42 @@ fn projectNativeStructures(
         }
         structures[index] = .{
             .name = structure.name,
-            .members = members,
+            .members = native_members,
         };
     }
     return structures;
+}
+
+test "hand-written builtin table matches generator-codegen.md" {
+    const source = try Io.Dir.cwd().readFileAlloc(
+        std.testing.io,
+        "generator/docs/more/generator-codegen.md",
+        std.testing.allocator,
+        .unlimited,
+    );
+    defer std.testing.allocator.free(source);
+
+    const marker = "These builtins are hand-written under `src/godot/builtins/`:";
+    const section_index = std.mem.indexOf(u8, source, marker) orelse
+        return error.DocSectionMissing;
+    const block_start_rel = std.mem.indexOf(u8, source[section_index..], "```text\n") orelse
+        return error.DocBlockMissing;
+    const block_start = section_index + block_start_rel + "```text\n".len;
+    const block_end_rel = std.mem.indexOf(u8, source[block_start..], "\n```") orelse
+        return error.DocBlockMissing;
+
+    var tokens = std.mem.tokenizeAny(
+        u8,
+        source[block_start .. block_start + block_end_rel],
+        " \t\r\n",
+    );
+    var index: usize = 0;
+    while (tokens.next()) |name| {
+        if (index >= handwritten_builtins.len) return error.DocBuiltinListTooLong;
+        try std.testing.expectEqualStrings(handwritten_builtins[index], name);
+        index += 1;
+    }
+    try std.testing.expectEqual(handwritten_builtins.len, index);
 }
 
 const std = @import("std");
@@ -266,33 +302,26 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const benchmark = @import("../../benchmark.zig");
-const model = @import("../../model/Api.zig");
+const model = @import("../../model.zig");
 const Api = model.Api;
-const declaration = @import("../../model/decl.zig");
-const lowered = @import("../../model/lowered.zig");
-const lowering = @import("../../model/lowering.zig");
-const plan_build = @import("../../model/plan_build.zig");
-const lowered_verify = @import("../../model/verify/lowered.zig");
-const names = @import("../../model/names.zig");
-const type_pool = @import("../../model/types/pool.zig");
+const declaration = model.decl;
+const lowered = model.lowered;
+const lowering = model.lowering;
+const model_plan_build = model.plan_build;
+const lowered_verify = model.verify.lowered;
+const names = model.names;
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
-const project = @import("../../model/types/project.zig");
-const class_path = @import("../../model/class_path.zig");
-const type_resolver = @import("../../model/types/resolver.zig");
+const project = model.types.project;
+const class_path = model.class_path;
+const type_resolver = model.types.resolver;
 const TypeResolver = type_resolver.TypeResolver;
+const plan = model.plan;
 const Options = @import("../Options.zig");
 const custom_code = @import("../custom.zig");
 const template_mod = @import("../templates.zig");
-
-const plan = @import("../../model/plan.zig");
 
 const shared_build = @import("imports.zig");
 const accountBuiltinFlags = shared_build.accountBuiltinFlags;
 const accountImports = shared_build.accountImports;
 const accountResolvedImports = shared_build.accountResolvedImports;
-
-const build_class = @import("build/class.zig");
-const buildClasses = build_class.buildClasses;
-
-const plan_defaults = @import("build/defaults.zig");
-const planDefault = plan_defaults.planDefault;

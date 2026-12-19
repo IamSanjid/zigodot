@@ -202,8 +202,9 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
-const class_path = @import("../model/class_path.zig");
-const names = @import("../model/names.zig");
+const model = @import("../model.zig");
+const class_path = model.class_path;
+const names = model.names;
+const plan = model.plan;
 const custom_code = @import("custom.zig");
-const plan = @import("../model/plan.zig");
 const template_mod = @import("templates.zig");

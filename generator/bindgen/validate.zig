@@ -178,11 +178,12 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 const diagnostics = @import("../diagnostics.zig");
-const class_path = @import("../model/class_path.zig");
-const names = @import("../model/names.zig");
-const type_resolver = @import("../model/types/resolver.zig");
+const model = @import("../model.zig");
+const class_path = model.class_path;
+const names = model.names;
+const type_resolver = model.types.resolver;
 const TypeResolver = type_resolver.TypeResolver;
+const plan = model.plan;
 const Options = @import("Options.zig");
 const custom_code = @import("custom.zig");
-const plan = @import("../model/plan.zig");
 const template_mod = @import("templates.zig");

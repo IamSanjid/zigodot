@@ -22,6 +22,7 @@ to the file that happens to call it first.
 | Semantic identity | `types/ref.zig`, `types/semantic.zig` | the `TypeRef` union and its per-run interning | spelling, imports |
 | Presentation identity | `types/pool.zig` | intern resolved uses by (ref, spelling, imports) -> `TypeId` | semantics, file layout |
 | Generic interning | `types/intern.zig` | `Interner(T, Id, Context)` entries/map behind the semantic and presentation ids | semantics, spelling |
+| Interner keys | `types/hash.zig` | shared string and optional-string hashing/equality for interner keys | interning storage, spelling |
 | Projection | `types/project.zig` | lowered type use -> `ProjectedTypeUse` (pool id, semantic id, scalar/enum facts) for a backend file scope | rendering, file layout |
 | Naming policy | `names.zig` | engine -> Zig identifier | type classification |
 | Path vocabulary | `class_path.zig` | output-relative class, aggregator, utility, and builtin file paths; builtin custom keys stay distinct from the builtin output directory; dotted class names | import namespaces |

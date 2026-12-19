@@ -1,13 +1,13 @@
-pub const ResolvedType = resolver.ResolvedType;
-pub const TypePosition = resolver.TypePosition;
-pub const Scope = resolver.Scope;
+pub const ResolvedType = type_resolver.ResolvedType;
+pub const TypePosition = type_resolver.TypePosition;
+pub const Scope = type_resolver.Scope;
 
 pub fn resolve(
-    type_resolver: *resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     raw: []const u8,
     context: TypePosition,
 ) !ResolvedType {
-    return type_resolver.resolveFor(raw, context, .class_file);
+    return resolver.resolveFor(raw, context, .class_file);
 }
 
 pub fn writeArg(writer: *Io.Writer, resolved: ResolvedType, expr: []const u8) !void {
@@ -51,7 +51,7 @@ pub fn writeSelfOptionValue(
 
 pub fn writeDefaultValue(
     writer: *Io.Writer,
-    type_resolver: *resolver.TypeResolver,
+    resolver: *type_resolver.TypeResolver,
     raw_type: []const u8,
     parsed: defaults.ParsedDefault,
     scope: Scope,
@@ -67,7 +67,7 @@ pub fn writeDefaultValue(
             return true;
         },
         .enum_backing => |backing| {
-            const resolved = try type_resolver.resolveFor(raw_type, .argument, scope);
+            const resolved = try resolver.resolveFor(raw_type, .argument, scope);
             switch (resolved.ref) {
                 .enum_ref => |info| {
                     try defaults_emit.writeEnumLiteral(
@@ -127,7 +127,9 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const defaults_emit = @import("../emit/defaults.zig");
-const defaults = @import("../model/defaults.zig");
-const names = @import("../model/names.zig");
-const resolver = @import("../model/types/resolver.zig");
+const emit = @import("../emit.zig");
+const defaults_emit = emit.defaults;
+const model = @import("../model.zig");
+const defaults = model.defaults;
+const names = model.names;
+const type_resolver = model.types.resolver;

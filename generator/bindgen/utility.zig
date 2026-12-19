@@ -124,7 +124,7 @@ fn writeFunction(
             try writer.writeAll("    var result: ");
             try writer.writeAll(resolved_return.zig);
             try writer.writeAll(" = ");
-            try result_init.writeResultInitializer(
+            try result_init_emit.writeResultInitializer(
                 writer,
                 function.returns.result_init,
                 resolved_return.zig,
@@ -209,17 +209,19 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const docs = @import("../emit/docs.zig");
-const imports_mod = @import("../emit/imports.zig");
-const stream_mod = @import("../emit/stream.zig");
-const emit_utility = @import("../emit/utility.zig");
-const class_path = @import("../model/class_path.zig");
-const names = @import("../model/names.zig");
-const type_pool = @import("../model/types/pool.zig");
+const emit = @import("../emit.zig");
+const docs = emit.docs;
+const imports_mod = emit.imports;
+const stream_mod = emit.stream;
+const emit_utility = emit.utility;
+const model = @import("../model.zig");
+const class_path = model.class_path;
+const names = model.names;
+const type_pool = model.types.pool;
 const TypePool = type_pool.TypePool;
+const plan = model.plan;
 const Options = @import("Options.zig");
 const abi_emit = @import("abi_emit.zig");
 const common = @import("common.zig");
 const custom_code = @import("custom.zig");
-const plan = @import("../model/plan.zig");
-const result_init = @import("result_init.zig");
+const result_init_emit = @import("result_init_emit.zig");

@@ -162,6 +162,7 @@ test "relative imports resolve from the emitter directory" {
 const std = @import("std");
 const Io = std.Io;
 
-const class_path = @import("../model/class_path.zig");
-const plan = @import("../model/plan.zig");
+const model = @import("../model.zig");
+const class_path = model.class_path;
+const plan = model.plan;
 const Class = plan.Class;

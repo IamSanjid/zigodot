@@ -131,10 +131,9 @@ pub fn main(init: std.process.Init) !void {
         var copy_group: std.Io.Group = .init;
         errdefer copy_group.cancel(io);
 
-        try copy_group.concurrent(io, copyFromRepoDirToTask, .{ arena, io, repo_root, "build", outdir, ignore });
-        try copy_group.concurrent(io, copyFromRepoDirToTask, .{ arena, io, repo_root, "gd_interface", outdir, ignore });
-        try copy_group.concurrent(io, copyFromRepoDirToTask, .{ arena, io, repo_root, "generator", outdir, ignore });
-        try copy_group.concurrent(io, copyFromRepoDirToTask, .{ arena, io, repo_root, "src", outdir, ignore });
+        inline for (durable_trees) |tree| {
+            try copy_group.concurrent(io, copyFromRepoDirToTask, .{ arena, io, repo_root, tree, outdir, ignore });
+        }
 
         try copy_group.await(io);
     }
@@ -370,6 +369,13 @@ fn replacePlaceholders(gpa: std.mem.Allocator, raw: []const u8, placeholders: Pl
     }
     return final;
 }
+
+const durable_trees = [_][]const u8{
+    "build",
+    "gd_interface",
+    "generator",
+    "src",
+};
 
 const std = @import("std");
 const builtin = @import("builtin");

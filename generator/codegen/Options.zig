@@ -93,7 +93,8 @@ test "codegen options default module names" {
 const std = @import("std");
 const Io = std.Io;
 
-const api_options = @import("../cli/api_options.zig");
 const cache = @import("../cache.zig");
-const cli = @import("../cli/cli.zig");
+const cli_mod = @import("../cli.zig");
+const api_options = cli_mod.api_options;
+const cli = cli_mod.cli;
 const custom_code = @import("custom.zig");

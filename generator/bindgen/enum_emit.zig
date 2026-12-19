@@ -479,10 +479,12 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
-const docs = @import("../emit/docs.zig");
-const text = @import("../emit/text.zig");
-const lowered = @import("../model/lowered.zig");
-const names = @import("../model/names.zig");
+const emit = @import("../emit.zig");
+const docs = emit.docs;
+const text = emit.text;
+const model = @import("../model.zig");
+const lowered = model.lowered;
+const names = model.names;
 const common = @import("common.zig");
 const enum_utils = @import("enum_utils.zig");
 const interface_plan = @import("interface_plan.zig");
