@@ -33,15 +33,13 @@ pub fn build(b: *std.Build) !void {
     const gdext_bindgen_output_dir = "src/godot/bindings";
     const gdext_codegen_output_dir = "src/godot";
     const gdext_interface_import = "godot_interface";
-    const gdext_member_init = .zero;
+    const gdext_member_init: generator.MemberInitialization = .zero;
     const gdext_strip_deprecation = false;
 
-    const template_name = b.option([]const u8, "name", "Template out project name");
-    const template_level = b.option(template.Level, "level", "Template out project level") orelse .default;
-    const template_outdir = b.option([]const u8, "outdir", "Template out dir, required when running template!");
-
-    const translate_c = b.dependency("translate_c", .{ .target = b.graph.host });
-    const godot_interface: Translator = .init(translate_c, .{
+    // translate-c runs on the build host; the generated module is still
+    // configured for the requested target by Translator.init.
+    const translate_c = b.dependencyCanonical("translate_c", .{ .target = b.graph.host });
+    const godot_interface: Translator = .init(b, translate_c, .{
         .c_source_file = gdext_interface_header,
         .target = target,
         .optimize = optimize,
@@ -84,13 +82,17 @@ pub fn build(b: *std.Build) !void {
         .api = api_opts,
         .generator = generator_executable,
         .output_dir = gdext_codegen_output_dir,
+        .interface_json = gdext_interface_json,
     };
     const run_codegen = generator.runCodegen(b, codegen_opt);
-    run_codegen.step.dependOn(&run_bindgen.step);
+    // A standalone `codegen` request keeps its documented bindgen-first order.
+    // `gen` below depends on both runs directly, so the two backends (disjoint
+    // output subtrees, separate run locks) execute concurrently there.
     const codegen_step = b.step("codegen", "Generate the automatic-dispatch codegen layer");
     codegen_step.dependOn(&run_codegen.step);
 
-    const gen_step = b.step("gen", "Generate bindings, codegen, and the scanned class namespace");
+    const gen_step = b.step("gen", "Generate bindings and codegen");
+    gen_step.dependOn(&run_bindgen.step);
     gen_step.dependOn(&run_codegen.step);
 
     const build_options = b.addOptions();
@@ -135,13 +137,25 @@ pub fn build(b: *std.Build) !void {
     });
     b.getInstallStep().dependOn(bundle);
 
-    const template_step = b.step("template", "Generate template based on the current structure.");
-    template_step.dependOn(template.gen(b, .{
+    // tools realm, should be a seperated from normal build/install.
+    const tools_build = b.createNamespace();
+    const template_name = tools_build.option([]const u8, "name", "Template out project name");
+    const template_level = tools_build.option(template.Level, "level", "Template out project level") orelse .default;
+    const template_outdir = tools_build.option([]const u8, "outdir", "Template out dir, required when running template!");
+
+    const template_step = tools_build.step("template", "Generate template based on the current structure.");
+    const template_gen_options: template.Options = .{
         .name = template_name,
         .level = template_level,
         .outdir = template_outdir,
+        .extra_ignores = if (template_level == .minimal) &.{
+            "src/example/",
+            "src/godot/tests/",
+            "src/godot/tests.zig",
+        } else &.{},
         .optimize = optimize,
-    }));
+    };
+    template_step.dependOn(template.gen(tools_build, template_gen_options));
 }
 
 const std = @import("std");
@@ -149,8 +163,6 @@ const std = @import("std");
 const build_zon = @import("build.zig.zon");
 const Translator = @import("translate_c").Translator;
 
-const class_files = @import("build/class_files.zig");
 const generator = @import("build/generator.zig");
 const godot_build = @import("build/godot.zig");
-const tests = @import("build/tests.zig");
 const template = @import("build/template.zig");

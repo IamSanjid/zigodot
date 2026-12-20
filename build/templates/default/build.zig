@@ -46,7 +46,7 @@ pub fn build(b: *std.Build) !void {
     const gdext_codegen_output_dir = b.option(
         []const u8,
         "gdext_codegen_output_dir",
-        "Root directory of the generated codegen layer; must contain dispatcher.zig, godot.zig, and naming.zig.",
+        "Root directory of the generated codegen layer; must contain dispatcher.zig, godot.zig, naming.zig and variant_args.zig.",
     ) orelse "src/godot";
     const gdext_interface_import = b.option(
         []const u8,
@@ -68,14 +68,11 @@ pub fn build(b: *std.Build) !void {
         "godot_bin",
         "Godot executable used by the test-godot-live* steps; searches PATH when omitted.",
     );
-    const template_name = b.option([]const u8, "name", "Template out project name");
-    const template_level = b.option(template.Level, "level", "Template out project level") orelse .default;
-    const template_outdir = b.option([]const u8, "outdir", "Template out dir, required when running template!");
 
     // translate-c runs on the build host; the generated module is still
     // configured for the requested target by Translator.init.
-    const translate_c = b.dependency("translate_c", .{ .target = b.graph.host });
-    const godot_interface: Translator = .init(translate_c, .{
+    const translate_c = b.dependencyCanonical("translate_c", .{ .target = b.graph.host });
+    const godot_interface: Translator = .init(b, translate_c, .{
         .c_source_file = gdext_interface_header,
         .target = target,
         .optimize = optimize,
@@ -118,18 +115,35 @@ pub fn build(b: *std.Build) !void {
         .api = api_opts,
         .generator = generator_executable,
         .output_dir = gdext_codegen_output_dir,
+        .interface_json = gdext_interface_json,
     };
     const run_codegen = generator.runCodegen(b, codegen_opt);
-    run_codegen.step.dependOn(&run_bindgen.step);
+    // A standalone `codegen` request keeps its documented bindgen-first order.
+    // `gen` below depends on both runs directly, so the two backends (disjoint
+    // output subtrees, separate run locks) execute concurrently there.
     const codegen_step = b.step("codegen", "Generate the automatic-dispatch codegen layer");
     codegen_step.dependOn(&run_codegen.step);
 
-    const gen_step = b.step("gen", "Generate bindings, codegen, and the scanned class namespace");
-    gen_step.dependOn(&run_codegen.step);
+    // The generated trees are gitignored build output, so drift from the plan
+    // is checked right after generation: the filtered test is skipped on a tree
+    // that was never generated, but fails as soon as generated files exist.
+    const generated_tree_check = generator.buildAndRunGeneratedTreeCheck(b, .{
+        .naming = naming,
+        .builtin_build_conf = gdext_builtin_build_conf,
+        .member_initialization = gdext_member_init,
+        .strip_deprecation = gdext_strip_deprecation,
+        .extension_api_json = gdext_extension_api_json,
+        .interface_json = gdext_interface_json,
+        .bindgen_output_dir = gdext_bindgen_output_dir,
+        .codegen_output_dir = gdext_codegen_output_dir,
+    });
+    generated_tree_check.step.dependOn(&run_bindgen.step);
+    generated_tree_check.step.dependOn(&run_codegen.step);
 
-    const test_run = generator.buildTestsAndRun(b, .{ .naming = naming }).run;
-    const test_generator_step = b.step("test-generator", "Run all generator unit tests");
-    test_generator_step.dependOn(&test_run.step);
+    const gen_step = b.step("gen", "Generate bindings, codegen, and the scanned class namespace");
+    gen_step.dependOn(&run_bindgen.step);
+    gen_step.dependOn(&run_codegen.step);
+    gen_step.dependOn(&generated_tree_check.step);
 
     const build_options = b.addOptions();
     build_options.addOption(InitializationLevel, "minimum_initialization_level", minimum_initialization_level);
@@ -155,63 +169,6 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
     });
 
-    const test_options: tests.Options = .{
-        .layer_root = layer_root,
-        .bindings = bindings,
-        .build_options = build_options_module,
-        .godot = godot,
-        .naming = naming,
-        .target = target,
-        .optimize = optimize,
-        .codegen_step = &run_codegen.step,
-        .godot_bin = godot_bin,
-    };
-
-    // Step names, descriptions, and dependencies are owned here; build/tests.zig
-    // only builds the test/run actions.
-    const test_godot_step = b.step("test-godot", "Run runtime/godot layer tests and analyze generated code");
-    test_godot_step.dependOn(tests.godotTests(b, test_options));
-
-    const test_bindings_step = b.step("test-bindings", "Run hand-written bindings-layer tests");
-    test_bindings_step.dependOn(tests.bindingsTests(b, test_options));
-
-    const test_compile_errors_step = b.step(
-        "test-compile-errors",
-        "Check that pinned compile-time diagnostics are still emitted",
-    );
-    for (tests.compileErrorProbes(b, test_options)) |probe| {
-        test_compile_errors_step.dependOn(&probe.step);
-    }
-
-    const live_tests = tests.liveTests(b, test_options);
-
-    const test_godot_live_runtime_step = b.step(
-        "test-godot-live-runtime",
-        "Build the live GDExtension and run the game-process GDScript suites",
-    );
-    test_godot_live_runtime_step.dependOn(live_tests.runtime);
-
-    const test_godot_live_editor_step = b.step(
-        "test-godot-live-editor",
-        "Build the live GDExtension and run the headless-editor plugin smoke test",
-    );
-    test_godot_live_editor_step.dependOn(live_tests.editor);
-
-    const test_godot_live_step = b.step(
-        "test-godot-live",
-        "Build the live GDExtension and run the game and editor live tests",
-    );
-    // Runtime and editor are separate projects: each run writes only its own
-    // `.godot/`, so the aggregate step can run them concurrently.
-    test_godot_live_step.dependOn(live_tests.runtime);
-    test_godot_live_step.dependOn(live_tests.editor);
-
-    // Project test step: the project owns its dependencies. Template self-tests
-    // are separate steps and are never forced into `test`.
-    const test_step = b.step("test", "Run project tests");
-    test_step.dependOn(test_godot_step);
-    test_step.dependOn(test_bindings_step);
-
     const lib = b.addLibrary(.{
         .name = @tagName(build_zon.name),
         .root_module = b.createModule(.{
@@ -232,31 +189,106 @@ pub fn build(b: *std.Build) !void {
     });
     b.getInstallStep().dependOn(bundle);
 
-    const scan = b.step("scan", "Generate the extension class namespace modules.");
-    const runtime_classes_scan = class_files.scanAndGenerate(b, "src", .{
+    // tests realm
+    const test_build = b.createNamespace();
+    const test_filter = test_build.option(
+        []const u8,
+        "test-filter",
+        "Only run generator tests matching this filter with test-gen.",
+    );
+
+    // This will print some texts on the stderr, normal test runner marks it as "failed",
+    // set ZIG_BUILD_ERROR_STYLE=minimal and retry with `zig build test-gen --summary all`.
+    const test_gen = generator.buildTestsAndRun(test_build, .{
+        .naming = naming,
+        .test_filter = test_filter,
+    });
+    const test_gen_step = test_build.step("test-gen", "Run all generator unit tests");
+    test_gen_step.dependOn(&test_gen.run.step);
+
+    const test_options: tests.Options = .{
+        .layer_root = layer_root,
+        .bindings = bindings,
+        .build_options = build_options_module,
+        .godot = godot,
+        .naming = naming,
+        .target = target,
+        .optimize = optimize,
+        .generated_steps = &.{ &run_bindgen.step, &run_codegen.step },
+        .godot_bin = godot_bin,
+    };
+
+    // Step names, descriptions, and dependencies are owned here; build/tests.zig
+    // only builds the test/run actions.
+    const test_godot_step = test_build.step("test-godot", "Run runtime/godot layer tests and analyze generated code");
+    test_godot_step.dependOn(tests.godotTests(test_build, test_options));
+
+    const test_bindings_step = test_build.step("test-bindings", "Run hand-written bindings-layer tests");
+    test_bindings_step.dependOn(tests.bindingsTests(test_build, test_options));
+
+    const test_compile_errors_step = test_build.step(
+        "test-compile-errors",
+        "Check that pinned compile-time diagnostics are still emitted",
+    );
+    for (tests.compileErrorProbes(test_build, test_options)) |probe| {
+        test_compile_errors_step.dependOn(&probe.step);
+    }
+
+    const live_tests = tests.liveTests(test_build, test_options);
+
+    const test_godot_live_runtime_step = test_build.step(
+        "test-godot-live-runtime",
+        "Build the live GDExtension and run the game-process GDScript suites",
+    );
+    test_godot_live_runtime_step.dependOn(live_tests.runtime);
+
+    const test_godot_live_editor_step = test_build.step(
+        "test-godot-live-editor",
+        "Build the live GDExtension and run the headless-editor plugin smoke test",
+    );
+    test_godot_live_editor_step.dependOn(live_tests.editor);
+
+    const test_godot_live_step = test_build.step(
+        "test-godot-live",
+        "Build the live GDExtension and run the game and editor live tests",
+    );
+    // Runtime and editor are separate projects: each run writes only its own
+    // `.godot/`, so the aggregate step can run them concurrently.
+    test_godot_live_step.dependOn(live_tests.runtime);
+    test_godot_live_step.dependOn(live_tests.editor);
+
+    // Project test step: the project owns its dependencies. Template self-tests
+    // are separate steps and are never forced into `test`.
+    const test_step = test_build.step("test", "Run project tests");
+    test_step.dependOn(test_godot_step);
+    test_step.dependOn(test_bindings_step);
+
+    // tools realm, should be a seperated from normal build/install.
+    const tools_build = b.createNamespace();
+    const template_name = tools_build.option([]const u8, "name", "Template out project name");
+    const template_level = tools_build.option(template.Level, "level", "Template out project level") orelse .default;
+    const template_outdir = tools_build.option([]const u8, "outdir", "Template out dir, required when running template!");
+
+    // Generates two *.gen.zig files based on the patterns and ignores.
+    const scan = tools_build.step("scan", "Generate the extension class namespace modules.");
+    const runtime_classes_scan = class_files.scanAndGenerate(tools_build, "src", .{
         .generated_module_path = "src/example.runtime.gen.zig",
         .ignores = &.{ "godot/**", "**/*.gen.zig", "*Editor*.zig", "*Plugin.zig" },
     });
-    const editor_classes_scan = class_files.scanAndGenerate(b, "src", .{
+    const editor_classes_scan = class_files.scanAndGenerate(tools_build, "src", .{
         .generated_module_path = "src/example.editor.gen.zig",
         .patterns = &.{ "example/*Editor*.zig", "example/*Plugin.zig" },
         .ignores = &.{ "godot/**", "**/*.gen.zig" },
     });
     scan.dependOn(&runtime_classes_scan.step);
     scan.dependOn(&editor_classes_scan.step);
-    // Example scaffold: remove this wiring with src/example/ and both generated
-    // class namespace modules.
-    // `zig build gen` writes generated sources; `test-godot` regenerates first.
     gen_step.dependOn(scan);
 
-    const template_step = b.step("template", "Generate template based on the current structure.");
+    const template_step = tools_build.step("template", "Generate template based on the current structure.");
     const template_gen_options: template.Options = .{
         .name = template_name,
         .level = template_level,
         .outdir = template_outdir,
-        // Minimal template omits this repository's example scaffold and
-        // template self-tests. The generic template helper does not know
-        // those project-specific paths.
         .extra_ignores = if (template_level == .minimal) &.{
             "src/example/",
             "src/godot/tests/",
@@ -264,7 +296,7 @@ pub fn build(b: *std.Build) !void {
         } else &.{},
         .optimize = optimize,
     };
-    template_step.dependOn(template.gen(b, template_gen_options));
+    template_step.dependOn(template.gen(tools_build, template_gen_options));
 }
 
 const std = @import("std");

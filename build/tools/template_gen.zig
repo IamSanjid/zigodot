@@ -15,7 +15,6 @@ pub const Level = enum {
 pub const Template = struct {
     readme: []const u8,
     build_zig: []const u8,
-    build_zon: []const u8,
     entrypoint: []const u8,
     gitignore: []const u8,
     gitattributes: []const u8,
@@ -26,8 +25,6 @@ pub const Template = struct {
                 return "README.md";
             } else if (std.mem.eql(u8, field_name, "build_zig")) {
                 return "build.zig";
-            } else if (std.mem.eql(u8, field_name, "build_zon")) {
-                return "build.zig.zon";
             } else if (std.mem.eql(u8, field_name, "entrypoint")) {
                 return "src/entrypoint.zig";
             } else if (std.mem.eql(u8, field_name, "gitignore")) {
@@ -53,41 +50,11 @@ const ResolvedTemplate = blk: {
 const Placeholders = struct {
     pub const Name = "name";
     pub const NameIdent = "name_ident";
-    pub const Fingerprint = "fingerprint";
     pub const CurrentZigVersion = "current_zig_version";
 
     name: []const u8,
     name_ident: []const u8,
-    fingerprint: []const u8,
     current_zig_version: []const u8,
-};
-
-// Copy pasted from: https://codeberg.org/ziglang/zig/src/commit/cc0d77bdf3f98c11960f2e054cfc6be2343883bb/lib/compiler/Maker/Package.zig#L7-L32
-pub const Fingerprint = bitpack struct(u64) {
-    id: u32,
-    checksum: u32,
-
-    pub fn init(id: u32, name: []const u8) Fingerprint {
-        return .{
-            .id = id,
-            .checksum = std.hash.Crc32.hash(name),
-        };
-    }
-
-    pub fn generate(rng: std.Random, name: []const u8) Fingerprint {
-        return .init(rng.intRangeLessThan(u32, 1, 0xffffffff), name);
-    }
-
-    pub fn validate(n: Fingerprint, name: []const u8) bool {
-        switch (n.id) {
-            0x00000000, 0xffffffff => return false,
-            else => return std.hash.Crc32.hash(name) == n.checksum,
-        }
-    }
-
-    pub fn int(n: Fingerprint) u64 {
-        return @bitCast(n);
-    }
 };
 
 pub fn main(init: std.process.Init) !void {
@@ -99,20 +66,21 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(arena);
     if (args.len < 5) {
         std.log.err(
-            "usage: template_gen <repo_root> <name> <level> <outdir> [extra ignore...]",
+            "usage: template_gen <repo_root> <template_manifest> <name> <level> <outdir> [extra ignore...]",
             .{},
         );
         return error.InsufficientArgs;
     }
 
     const repo_root = args[1];
-    const name = args[2];
-    const level: Level = .fromSlice(args[3]);
-    const outdir = args[4];
+    const template_manifest = args[2];
+    const name = args[3];
+    const level: Level = .fromSlice(args[4]);
+    const outdir = args[5];
 
     const ignore: []const u8 = blk: {
-        if (args.len > 5) {
-            const extra = try std.mem.join(arena, "\n", args[5..]);
+        if (args.len > 6) {
+            const extra = try std.mem.join(arena, "\n", args[6..]);
             break :blk try std.fmt.allocPrint(arena, "{s}\n{s}", .{ extra, options.default_ignore });
         }
         break :blk options.default_ignore;
@@ -132,27 +100,28 @@ pub fn main(init: std.process.Init) !void {
         errdefer copy_group.cancel(io);
 
         inline for (durable_trees) |tree| {
-            try copy_group.concurrent(io, copyFromRepoDirToTask, .{ arena, io, repo_root, tree, outdir, ignore });
+            try copy_group.concurrent(
+                io,
+                copyFromRepoDirToTask,
+                .{ arena, io, repo_root, tree, outdir, ignore },
+            );
         }
 
         try copy_group.await(io);
     }
 
     const name_ident = try casez.allocConvert(arena, .snake, name);
-    const fingerprint: []const u8 = try std.fmt.allocPrint(
-        arena,
-        "0x{x}",
-        .{Fingerprint.generate(rng.interface(), name_ident).int()},
-    );
-    std.log.debug("Generated fingerprint: {s}", .{fingerprint});
+    const fingerprint = std.Build.Package.Fingerprint.generate(rng.interface(), name_ident).int();
+    std.log.debug("Generated fingerprint: 0x{x}", .{fingerprint});
     var template = try resolveTemplate(gpa, level, .{
         .name = name,
         .name_ident = name_ident,
-        .fingerprint = fingerprint,
         .current_zig_version = builtin.zig_version_string,
     });
     defer freeTemplate(&template, gpa);
     try writeTemplate(io, template, outdir);
+
+    try writeManifest(arena, io, template_manifest, outdir, name_ident, fingerprint);
 }
 
 /// null  -> directory doesn't exist
@@ -353,6 +322,96 @@ fn freeTemplate(template: *ResolvedTemplate, gpa: std.mem.Allocator) void {
         gpa.free(@field(template, field_name)[0]);
         gpa.free(@field(template, field_name)[1]);
     }
+}
+
+fn writeManifest(
+    arena: std.mem.Allocator,
+    io: std.Io,
+    template_manifest: []const u8,
+    outdir: []const u8,
+    name_ident: []const u8,
+    fingerprint: u64,
+) !void {
+    const base_manifest_name = "build.zig.zon";
+    const dest_manifest = try std.fs.path.join(arena, &.{ outdir, base_manifest_name });
+
+    const manifest_bytes = try std.Io.Dir.cwd().readFileAllocOptions(
+        io,
+        template_manifest,
+        arena,
+        .limited(10 * 1024 * 1024),
+        .of(u8),
+        0,
+    );
+    const fingerprint_str = try std.fmt.allocPrint(arena, "0x{x}", .{fingerprint});
+
+    var ast = try std.zig.Ast.parse(arena, manifest_bytes, .{ .mode = .zon });
+    if (ast.errors.len > 0) {
+        try std.zig.printAstErrorsToStderr(arena, io, ast, template_manifest, .auto);
+        return error.InvalidTemplateManifest;
+    }
+
+    var buf: [2]std.zig.Ast.Node.Index = undefined;
+    const struct_init = ast.fullStructInit(&buf, ast.nodeData(.root).node) orelse
+        return error.InvalidTemplateManifest;
+
+    const Edit = struct {
+        start: u32,
+        end: u32,
+        replacement: []const u8,
+
+        fn init(
+            oast: *const std.zig.Ast,
+            field_init: std.zig.Ast.Node.Index,
+            replacement: []const u8,
+        ) @This() {
+            const main_token = oast.nodeMainToken(field_init);
+            const start = oast.tokenStart(main_token);
+            const last_token = oast.lastToken(field_init) + 1;
+            const end = oast.tokenStart(last_token);
+
+            return .{ .start = start, .end = end, .replacement = replacement };
+        }
+    };
+    var name_edit: ?Edit = null;
+    var fingerprint_edit: ?Edit = null;
+
+    for (struct_init.ast.fields) |field_init| {
+        const name_token = ast.firstToken(field_init) - 2;
+        if (ast.tokenTag(name_token) != .identifier) continue;
+        const field_name = ast.tokenSlice(name_token);
+        if (std.mem.eql(u8, field_name, "name") or std.mem.eql(u8, field_name, "@\"name\"")) {
+            name_edit = .init(&ast, field_init, name_ident);
+            if (fingerprint_edit != null) break;
+        } else if (std.mem.eql(u8, field_name, "fingerprint") or std.mem.eql(u8, field_name, "@\"fingerprint\"")) {
+            fingerprint_edit = .init(&ast, field_init, fingerprint_str);
+            if (name_edit != null) break;
+        }
+    }
+
+    const name = name_edit orelse return error.InvalidTemplateManifest;
+    const fp = fingerprint_edit orelse return error.InvalidTemplateManifest;
+
+    // detecting which "token" occurred first...
+    const first, const second = if (name.start > fp.start) .{ fp, name } else .{ name, fp };
+
+    const dest_file = try std.Io.Dir.cwd().createFile(io, dest_manifest, .{});
+    defer dest_file.close(io);
+
+    var s_buf: [1024]u8 = undefined;
+    var s_writer = dest_file.writerStreaming(io, &s_buf);
+    defer s_writer.flush() catch |e| {
+        std.log.err("Couldn't flush the manifest file: {}", .{e});
+        std.process.exit(2);
+    };
+    const writer = &s_writer.interface;
+
+    try writer.writeAll(manifest_bytes[0..first.start]);
+    try writer.writeAll(first.replacement);
+    // in-between contents of first and second range...
+    try writer.writeAll(manifest_bytes[first.end..second.start]);
+    try writer.writeAll(second.replacement);
+    try writer.writeAll(manifest_bytes[second.end..]);
 }
 
 /// Replaces every placeholder in `raw`, feeding each replacement's output into

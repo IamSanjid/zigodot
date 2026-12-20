@@ -1,6 +1,7 @@
 pub const Options = struct {
     name: ?[]const u8 = null,
     level: Level = .default,
+    template_manifest: []const u8 = "./build.zig.zon",
     outdir: ?[]const u8 = null,
     /// Project-specific paths to omit from the copy. The generic template
     /// helper always skips only the root entrypoint; scaffold-specific paths
@@ -27,11 +28,9 @@ pub fn gen(b: *std.Build, options: Options) *std.Build.Step {
 
     const templates = b.addOptions();
     const readme = @embedFile("templates/README.md");
-    const build_zon = @embedFile("templates/build.zig.zon");
     const gitattributes = @embedFile("../.gitattributes");
     templates.addOption(Template, "default", .{
         .readme = readme,
-        .build_zon = build_zon,
         .build_zig = @embedFile("templates/default/build.zig"),
         .entrypoint = @embedFile("templates/default/entrypoint.zig"),
         .gitignore = gitignore,
@@ -39,7 +38,6 @@ pub fn gen(b: *std.Build, options: Options) *std.Build.Step {
     });
     templates.addOption(Template, "minimal", .{
         .readme = readme,
-        .build_zon = build_zon,
         .build_zig = @embedFile("templates/minimal/build.zig"),
         .entrypoint = @embedFile("templates/minimal/entrypoint.zig"),
         .gitignore = gitignore,
@@ -66,6 +64,8 @@ pub fn gen(b: *std.Build, options: Options) *std.Build.Step {
     run.setCwd(b.path("."));
     // repo_root
     run.addDirectoryArg2(b.path("."), .{ .make_absolute = true });
+    // template_manifest
+    run.addFileArg2(b.path(options.template_manifest), .{ .make_absolute = true });
     run.addArg(name);
     run.addArg(@tagName(options.level));
     run.addArg(outdir);
