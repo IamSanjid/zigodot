@@ -773,7 +773,8 @@ returned value must be valid and owned according to the field's `.deinit` mode:
 Free-time cleanup stays explicit: the field's `.set` mode handles overwrite and
 its `.deinit` mode (or none) handles cleanup when the instance is freed; both
 apply to initialized values as usual (see [Lifetime](#lifetime)). A failed
-`InitCallback` runs only the limited `.best_effort` pass described there.
+`InitCallback` runs only the limited `.best_effort` pass in
+[registration.md](registration.md#instance-lifecycle).
 
 ## Revert values
 
@@ -1227,15 +1228,9 @@ Nothing calls the helper automatically unless the class opts in:
 
 Failure order during creation, including which values are assigned when
 `InitCallback` returns an error, is in
-[registration.md](registration.md#instance-lifecycle). The framework does not
-run `deinitPropertyFields` there (fields without a default or `.init` may still
-be undefined, so a blanket walk is unsafe). Instead, while the instance is still
-attached, it releases the `.best_effort` values of fields with a custom `.init`
-initializer. Custom `.deinit` hooks are skipped (the owner may be partially
-initialized), and values `InitCallback` created or assigned are not tracked;
-`InitCallback` owns its failure cleanup. `.init` values on a field whose cleanup
-is a custom hook still leak on this rare path: a known limitation of the
-init-failure path, not a cleanup guarantee.
+[registration.md](registration.md#instance-lifecycle). A failed `InitCallback`
+does not run `deinitPropertyFields`; its limited best-effort cleanup and the
+remaining leak cases are documented there.
 
 ## Non-goals
 

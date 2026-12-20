@@ -154,9 +154,13 @@ pub const variant = struct {
         // Engine callback errors arrive uninitialized; the success path must write
         // `.ok` before returning.
         setCallError(r_error, .ok, 0, 0);
-        // `r_return` is engine-initialized and nil on every call path; assign,
-        // never placement-write or destroy.
-        if (returnVariant(r_return)) |out| out.* = builtins.Variant.nil;
+        // `r_return` is engine-initialized: fresh nil on the method path, but on
+        // the custom-callable path a caller-owned Variant that may own storage.
+        // Emulate assignment (release, then nil): a nil slot costs one tag
+        // check and a nil store, with no copy or engine call.
+        if (returnVariant(r_return)) |out| {
+            conversion.replaceValue(builtins.Variant, out, builtins.Variant.nil);
+        }
         const argument_count = comptime argumentCount(Entry, offset);
         if (p_argument_count < @as(interface.Int, @intCast(argument_count))) {
             setCallError(r_error, .too_few_arguments, -1, @intCast(argument_count));

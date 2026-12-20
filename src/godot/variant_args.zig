@@ -43,14 +43,15 @@ pub fn toVariantBorrowed(value: anytype) builtins.Variant {
             if (comptime p.size == .many or p.size == .slice) {
                 @compileError("Many pointers or slices are not supported, use Array or Packed*Array.");
             }
+            if (comptime !isDirectBorrowElement(p.child)) {
+                @compileError("Couldn't find proper borrowable Variant route for: " ++ @typeName(ValueT));
+            }
             if (comptime builtins.Variant.canBorrow(p.child)) {
                 return builtins.Variant.borrow(p.child, value).get();
             } else if (comptime conversion.canBorrowVariant(p.child)) {
                 var result: builtins.Variant = .nil;
                 conversion.borrowVariant(UnwrappedValueT, value.*, &result);
                 return result;
-            } else if (isBorrowableAsVariant(p.child)) {
-                return toVariantBorrowed(value.*);
             } else {
                 @compileError("Couldn't find proper borrowable Variant route for: " ++ @typeName(ValueT));
             }
@@ -63,8 +64,10 @@ pub fn toVariantBorrowed(value: anytype) builtins.Variant {
                     var result: builtins.Variant = .nil;
                     conversion.borrowVariant(UnwrappedValueT, v, &result);
                     return result;
-                } else {
+                } else if (comptime isDirectBorrowElement(o.child) or isPointerToBorrowElement(o.child)) {
                     return toVariantBorrowed(v);
+                } else {
+                    @compileError("Couldn't find proper borrowable Variant route for: " ++ @typeName(ValueT));
                 }
             }
             return .nil;
@@ -103,11 +106,16 @@ pub fn encodeVarArg(arg: anytype) builtins.Variant {
         result = toVariantBorrowed(arg);
     } else {
         switch (comptime arg_t_info) {
-            .pointer => return encodeVarArg(arg.*),
+            .pointer => |p| {
+                if (comptime isBorrowableAsVariant(p.child)) {
+                    @compileError("Couldn't find proper borrowable Variant route for: " ++ @typeName(ArgT));
+                }
+                return encodeVarArg(arg.*);
+            },
             .optional => |o| {
                 if (arg) |v| {
                     if (comptime isBorrowableAsVariant(o.child)) {
-                        return toVariantBorrowed(v);
+                        @compileError("Couldn't find proper borrowable Variant route for: " ++ @typeName(ArgT));
                     }
                     return encodeVarArg(v);
                 }
@@ -163,21 +171,15 @@ pub fn isBorrowableAsVariant(comptime T: type) bool {
             .pointer => |p| {
                 if (comptime p.size == .many or p.size == .slice) {
                     return false;
-                } else if (comptime builtins.Variant.canBorrow(p.child)) {
-                    return true;
-                } else if (comptime conversion.canBorrowVariant(p.child)) {
-                    return true;
                 } else {
-                    return comptime isBorrowableAsVariant(p.child);
+                    return comptime isDirectBorrowElement(p.child);
                 }
             },
             .optional => |o| {
-                if (comptime builtins.Variant.canBorrow(o.child)) {
-                    return true;
-                } else if (comptime conversion.canBorrowVariant(o.child)) {
+                if (comptime isDirectBorrowElement(o.child)) {
                     return true;
                 } else {
-                    return comptime isBorrowableAsVariant(o.child);
+                    return comptime isPointerToBorrowElement(o.child);
                 }
             },
             .comptime_float => {
@@ -200,6 +202,21 @@ pub fn isBorrowableAsVariant(comptime T: type) bool {
             },
         }
     }
+}
+
+fn isDirectBorrowElement(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .pointer, .optional => false,
+        .comptime_int, .comptime_float => true,
+        else => builtins.Variant.canBorrow(T) or conversion.canBorrowVariant(T),
+    };
+}
+
+fn isPointerToBorrowElement(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .pointer => |p| p.size != .many and p.size != .slice and isDirectBorrowElement(p.child),
+        else => false,
+    };
 }
 
 /// Encoded arguments for one vararg call.

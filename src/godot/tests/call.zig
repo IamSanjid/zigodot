@@ -125,6 +125,21 @@ fn intVariant(value: i32) builtins.Variant {
     return builtins.Variant.borrow(i32, value).get();
 }
 
+/// Engine-proc double for the owning return-slot test: records `variant_destroy`
+/// calls without an engine; no other interface proc is invoked.
+var destroy_count: usize = 0;
+var destroy_pointer: ?*anyopaque = null;
+
+fn fakeVariantDestroy(p_self: interface.VariantPtr) callconv(.c) void {
+    destroy_count += 1;
+    destroy_pointer = p_self;
+}
+
+fn fakeGetProcAddress(p_function_name: [*c]const u8) callconv(.c) interface.InterfaceFunctionPtr {
+    _ = p_function_name;
+    return @ptrCast(&fakeVariantDestroy);
+}
+
 test "prepareCall reports arity failures and resets the result slot" {
     // Fewer engine arguments than the entry declares.
     var result = intVariant(7);
@@ -151,6 +166,43 @@ test "prepareCall reports arity failures and resets the result slot" {
     try std.testing.expectEqual(interface.CallErrorType.ok, error_info.@"error");
     try std.testing.expectEqual(@as(i32, 0), error_info.argument);
     try std.testing.expectEqual(@as(i32, 0), error_info.expected);
+    try std.testing.expectEqual(interface.VariantType.nil, result.tag);
+}
+
+test "prepareCall releases an owning return-slot payload once" {
+    godot.dispatcher.initializeDefault(&fakeGetProcAddress, null, null) catch unreachable;
+
+    // A String-tagged Variant owns engine storage: the reset releases it like
+    // assignment and leaves a real nil. The arity-failure path does the same.
+    var result: builtins.Variant = .{
+        .tag = .string,
+        .data = std.mem.zeroes(builtins.Variant.Data),
+    };
+    destroy_count = 0;
+    destroy_pointer = null;
+    var error_info: interface.CallError = .{};
+    try std.testing.expect(call.variant.prepareCall(OneArgument, 1, 1, &result, &error_info));
+    try std.testing.expectEqual(@as(usize, 1), destroy_count);
+    try std.testing.expectEqual(@as(?*anyopaque, @ptrCast(&result)), destroy_pointer);
+    try std.testing.expectEqual(interface.VariantType.nil, result.tag);
+
+    result = .{ .tag = .string, .data = std.mem.zeroes(builtins.Variant.Data) };
+    destroy_count = 0;
+    try std.testing.expect(!call.variant.prepareCall(OneArgument, 1, 0, &result, &error_info));
+    try std.testing.expectEqual(@as(usize, 1), destroy_count);
+    try std.testing.expectEqual(interface.VariantType.nil, result.tag);
+
+    // Nil and scalar slots own nothing: the reset stops at the tag check and
+    // dispatches no engine call.
+    destroy_count = 0;
+    result = builtins.Variant.nil;
+    try std.testing.expect(call.variant.prepareCall(OneArgument, 1, 1, &result, &error_info));
+    try std.testing.expectEqual(@as(usize, 0), destroy_count);
+    try std.testing.expectEqual(interface.VariantType.nil, result.tag);
+
+    result = intVariant(7);
+    try std.testing.expect(call.variant.prepareCall(OneArgument, 1, 1, &result, &error_info));
+    try std.testing.expectEqual(@as(usize, 0), destroy_count);
     try std.testing.expectEqual(interface.VariantType.nil, result.tag);
 }
 

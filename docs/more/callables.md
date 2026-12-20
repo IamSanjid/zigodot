@@ -90,7 +90,8 @@ this surface. Object pointer arguments must be optional.
 Results use the shared method policy
 ([classdb.md#result-ownership](classdb.md#result-ownership)): absent or `null`
 `.result` requires `void` or `MethodResult(T)`; `.take`/`.borrow` require a plain
-non-void return. Raw object-pointer results only borrow.
+non-void return. Raw object-pointer results only borrow. The return slot may
+already own a payload; the adapter releases it before writing the result.
 `Callable.getArgumentCount()` is the receiver-excluded arity; it is reported, but
 neither the engine nor `Object.connect` validates it, so arity/type mismatches
 surface at call time. The typed signal connect forms (`Signal` markers and

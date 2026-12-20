@@ -436,16 +436,23 @@ instance is still attached: for each field that declares a custom `.init`
 initializer and uses `.deinit = .best_effort`, it releases the value the
 initializer stored. That is the full extent of the cleanup:
 
-- custom `.deinit` hooks (`fn (*Owner, *T) void`) are not run: the owner may be
-  partially initialized and a hook has no failed-creation contract;
+- `.init` values on fields whose cleanup is a custom `.deinit` hook
+  (`fn (*Owner, *T) void`) leak: the hook is not run because the owner may be
+  partially initialized and has no failed-creation contract;
 - fields without a custom `.init` initializer are not touched: their value may
   still be `undefined`;
-- values `InitCallback` created or assigned itself are not tracked. Init code
-  owns its failure cleanup and must release everything it acquired before
-  returning the error, except the `.init` values the framework released above.
+- values `InitCallback` created or assigned itself are not tracked and leak
+  unless init code releases them; `InitCallback` owns its failure cleanup and
+  must release everything it acquired before returning the error, except the
+  `.init` values the framework released above.
 
-Remaining leak on this rare path: `.init`-initialized values whose cleanup is a
-custom `.deinit` hook. Do not "fix" it with a blanket cleanup: revisit only with
+Compile time cannot catch these gaps: declarations show which fields exist, not
+which values were initialized or assigned before the error, so no compile-time
+rule can prove a field holds a live value to release. User rule: release
+everything `InitCallback` acquires with `errdefer` on every error return; for
+an `.init` field that must be cleaned on failed creation, declare
+`.deinit = .best_effort` (a custom `.deinit` hook's `.init` value leaks on this
+path). Do not "fix" the gap with a blanket cleanup: revisit only with
 initialized-field tracking that can prove a field holds a live value. Normal
 free-time cleanup is unchanged (see the free-time steps below).
 

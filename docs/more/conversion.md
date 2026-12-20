@@ -232,21 +232,21 @@ caller; encode hands it to the engine destination.
     adopted object reference, or plain copy).
   - ptrcall path: the return slot is engine-initialized. A direct managed,
     packed, or `Variant` result releases the destination value and moves the
-    result bytes in; a plain or heap-backed value writes by value; a direct
-    object pointer follows the slot reference rules (borrowed result, the slot
-    retains); a converter's `take_to_engine` value is written raw after
-    releasing the destination, and an owned object pointer with a raw object-slot
-    write (the slot adopts the reference without a new one).
+    result bytes in; a plain or heap-backed value writes by value. A direct
+    object pointer is borrowed, so the slot takes its own reference. A
+    converter's non-object `take_to_engine` value follows the direct write
+    rule; an object engine value is written raw into the fresh-null slot, which
+    adopts the transferred reference without a new retain.
   - The adapter never deinits the result and never runs `.cleanup`: `cleanup` is
     the storage release hook, while a transferred result belongs to the engine
     destination. Return an owned value and do not use it after returning.
 
 A `.borrow` result (and a `.borrow`-tagged virtual result) is a **copy
 destination**: the implementation keeps the value, the destination copies or
-retains it, and nothing is released. Keep the borrowed source alive; the adapter
-never deinits the result, so a temporary owning value leaks. Canonical policy:
-[classdb.md](classdb.md#result-ownership) for methods,
-[virtuals.md](virtuals.md#result-ownership) for virtuals.
+retains it, and the adapter never deinits the result. The temporary-leak rule
+is canonical in [classdb.md](classdb.md#result-ownership); virtual result forms
+and field-alias transfers are in
+[virtuals.md](virtuals.md#result-ownership).
 
 ### Release and cleanup
 
@@ -317,8 +317,10 @@ slot takes the handle bytes directly.
   deinitialize or store an argument value.
 - A null argument slot is the engine's NIL: `Variant` decodes as `Variant.nil`,
   an optional pointer as null. A non-optional declared type is a contract
-  violation; the call argument rule requires method and callable-handler
-  object-pointer arguments to be optional.
+  violation, as is a converter whose `.engine` object pointer is non-optional
+  (the engine can pass null, so the slot shape must be `?*T`); the call argument
+  rule requires method and callable-handler object-pointer arguments to be
+  optional.
 - Return slots are engine-initialized, engine-owned storage the callback writes
   into. A direct value (managed, packed, `Variant`, plain, or heap-backed
   builtin) is written by moving the result bytes into the slot, as is a
@@ -397,10 +399,11 @@ The two paths are independent:
   the declaration, naming the surface and the field, argument, or return value;
   a value is never silently converted without its hook.
 - Non-object builtins travel by value or layout, so their ptrcall cost is a
-  move on the return side; object slots are reference storage on the return side
-  and borrowed reference storage on the argument side (see
-  [ownership.md](ownership.md#engine-boundary)). The canonical scalar/builtin
-  slot layout is a separate, dependency-free ABI helper.
+  move on the return side. Object slots are borrowed reference storage on the
+  argument side; on the return side an engine-initialized fresh-null slot takes
+  its own reference for a borrowed result or adopts a transferred reference
+  written raw (see [ownership.md](ownership.md#engine-boundary)). The canonical
+  scalar/builtin slot layout is a separate, dependency-free ABI helper.
 - A declared type may support one path only. A raw pointer is ptrcall-only; a
   type whose engine representation is ptrcall-only cannot be a property or
   signal argument. Direct support wins over a marker, so a marker cannot reduce

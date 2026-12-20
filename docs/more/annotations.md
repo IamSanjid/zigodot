@@ -205,15 +205,8 @@ post-initialize notification after it; recreation has no such step.
   the member form for classes that use `Base` markers or `Property` `.init`.
 - On error the framework detaches and destroys the instance; creation also
   releases the constructed base through its typed handle (`deinit`), while a
-  reload keeps the engine object. Before returning the error it releases fields
-  that declare a custom `.init` initializer and `.deinit = .best_effort`; this
-  partial best-effort pass is the only cleanup on that path. `DeinitCallback`
-  does not run, custom `.deinit` hooks (`fn (*Owner, *T) void`) are skipped
-  because the owner may be partially initialized, and fields without a custom
-  `.init` initializer are not touched because their value may still be
-  `undefined`. `InitCallback` owns its failure cleanup for everything it created
-  or assigned; `.init` values whose cleanup is a custom hook still leak on this
-  rare path. See
+  reload keeps the engine object. Cleanup is limited; the released fields,
+  remaining leaks, and `InitCallback`'s `errdefer` rule are in
   [registration.md](registration.md#instance-lifecycle).
 - The allocator is `ClassRegistration.gpa` when present, otherwise
   `instance_allocator`.

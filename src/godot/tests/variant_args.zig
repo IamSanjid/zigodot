@@ -203,6 +203,8 @@ test "isBorrowableAsVariant classifies borrowed and owned shapes" {
     try std.testing.expect(comptime variant_args.isBorrowableAsVariant(**Variant));
     try std.testing.expect(comptime variant_args.isBorrowableAsVariant(*Node));
     try std.testing.expect(comptime variant_args.isBorrowableAsVariant(?*Node));
+    try std.testing.expect(comptime !variant_args.isBorrowableAsVariant(**Node));
+    try std.testing.expect(comptime !variant_args.isBorrowableAsVariant(*?*Node));
     try std.testing.expect(comptime variant_args.isBorrowableAsVariant(Duration));
     try std.testing.expect(comptime variant_args.isBorrowableAsVariant(?Duration));
     try std.testing.expect(comptime variant_args.isBorrowableAsVariant(*Duration));
@@ -210,6 +212,11 @@ test "isBorrowableAsVariant classifies borrowed and owned shapes" {
     try std.testing.expect(comptime variant_args.isBorrowableAsVariant(?String));
     try std.testing.expect(comptime variant_args.isBorrowableAsVariant(*String));
     try std.testing.expect(comptime variant_args.isBorrowableAsVariant(?*String));
+    try std.testing.expect(comptime variant_args.isBorrowableAsVariant(*StringName));
+    try std.testing.expect(comptime variant_args.isBorrowableAsVariant(?*StringName));
+    try std.testing.expect(comptime !variant_args.isBorrowableAsVariant(**String));
+    try std.testing.expect(comptime !variant_args.isBorrowableAsVariant(*?*String));
+    try std.testing.expect(comptime !variant_args.isBorrowableAsVariant(??*StringName));
     try std.testing.expect(comptime !variant_args.isBorrowableAsVariant(String));
     try std.testing.expect(comptime !variant_args.isBorrowableAsVariant(StringName));
     try std.testing.expect(comptime !variant_args.isBorrowableAsVariant(NodePath));

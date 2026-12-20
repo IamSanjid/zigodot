@@ -16,15 +16,15 @@ pub const ScriptLanguage = opaque {
     pub const notification_extension_reloaded = Extends.notification_extension_reloaded;
 
     pub const ScriptNameCasing = enum(u32) {
-        ///
+        /// Used by [member ProjectSettings.editor/naming/script_name_casing] to set the default script name casing to the script language's preferred casing.
         auto = 0,
-        ///
+        /// Used by [member ProjectSettings.editor/naming/script_name_casing] to set the default script name casing to `PascalCase`.
         pascal_case = 1,
-        ///
+        /// Used by [member ProjectSettings.editor/naming/script_name_casing] to set the default script name casing to `snake_case`.
         snake_case = 2,
-        ///
+        /// Used by [member ProjectSettings.editor/naming/script_name_casing] to set the default script name casing to `kebab-case`.
         kebab_case = 3,
-        ///
+        /// Used by [member ProjectSettings.editor/naming/script_name_casing] to set the default script name casing to `camelCase`.
         camel_case = 4,
     };
 

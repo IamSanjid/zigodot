@@ -154,12 +154,25 @@ Variant call path exists only for registered extension methods.
 ## Result ownership
 
 A virtual result is encoded into the engine return slot and the callback releases
-nothing. Managed, packed, scalar, and `Variant` results move into the slot by
-value. A raw object return is borrowed only: the slot takes its own reference to
-a returned `RefCounted` object, so the implementation must keep the object alive
-elsewhere and a fresh object cannot be transferred this way. The marker's
+nothing. Scalar, plain, and heap-backed builtin results copy into the slot;
+managed or packed builtins and `Variant` transfer their handle or payload
+(below). A raw object return is borrowed only: the slot takes its own reference
+to a returned `RefCounted` object, so the implementation must keep the object
+alive elsewhere and a fresh object cannot be transferred this way. The marker's
 `.cleanup` hook is a storage release hook, not a result hook: a transferred
 result belongs to the engine destination, so no callback runs `.cleanup` for it.
+
+A plain managed or packed builtin or `Variant` result (and a `.take` wrapper
+payload) is a transfer: the adapter moves its handle or payload into the slot,
+which owns it; do not use it after returning. Return an owned value. Returning
+a field's `String`, `Array`, or `Variant` by value transfers a handle the field
+still owns, so the slot and the field both release it, corrupting the refcount
+or double-freeing the payload; the same applies to returning a borrowed
+by-value argument. Compile time cannot distinguish a field or argument alias
+from an owned copy because both have the same value type. Make an owned value
+with an owning constructor or copy: `String.fromString(field)`,
+`Array.fromArray(field)` (new owning handle) or `Array.duplicate(.{})`
+(independent copy), or `Variant.clone()`.
 
 A non-void virtual may instead declare `MethodResult(T)` to state the choice at
 the return site. `T` must be non-void, `conversion.engineType(T)` must equal the
@@ -171,13 +184,9 @@ generated virtual return type, and `T` must support the ptrcall path:
   `MethodResult(builtins.PackedStringArray)` and the like.
 - `.take` transfers the payload; `.borrow` keeps it owned by the implementation
   and the slot copies or retains it. A wrapper over a raw object-pointer `T` has
-  only `.borrow`.
-- `.borrow` never deinits the implementation value: the destination copies or
-  retains it but never releases the temporary, so a temporary owning value
-  (`.borrow = Ref(T).init(...)`, `.borrow = String.fromLatin1(...)`,
-  `.borrow = Class.construct()`) leaks. Keep the source in a field or another
-  owner that releases it; use `.take` for a fresh value. A borrowed raw object
-  pointer has no owned source and is safe.
+  only `.borrow`. The adapter never deinits a borrowed result; the `.borrow`
+  temporary rule (safe vs leaking cases and the user rule) is canonical in
+  [classdb.md#result-ownership](classdb.md#result-ownership).
 - The adapter encodes `.take` with the ptrcall transfer path, `.borrow` with the
   copy path, and a plain return with the encoder for its type (value results
   transfer; a plain raw object result uses the borrowed slot reference rule). It
@@ -252,8 +261,8 @@ and `Variant` have their handle/payload bytes moved into the slot; scalars, plai
 builtins, and heap-backed builtins are value copies; object pointers follow the
 reference-slot rule above (a plain raw object return is borrowed and the slot
 takes its own reference). A `.borrow` wrapper result is the copy case. The
-callback never releases the result, so return an owned value and do not use it
-after returning (or keep ownership for `.borrow`); clone a borrowed argument
-rather than returning the borrow. `RefCounted` plain returns are raw borrowed
-pointers: the slot takes its own reference and the callback has no wrapper to
-release. See [ownership.md](ownership.md) and [Result ownership](#result-ownership).
+callback never releases the result; ownership rules, including field-alias
+transfers and `.borrow` temporaries, are in
+[Result ownership](#result-ownership) and [ownership.md](ownership.md).
+`RefCounted` plain returns are raw borrowed pointers: the slot takes its own
+reference and the callback has no wrapper to release.

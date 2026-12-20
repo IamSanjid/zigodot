@@ -3,9 +3,9 @@
 		"version_major": 4,
 		"version_minor": 8,
 		"version_patch": 0,
-		"version_status": "beta2",
+		"version_status": "stable",
 		"version_build": "official",
-		"version_full_name": "Godot Engine v4.8.beta2.official",
+		"version_full_name": "Godot Engine v4.8.stable.official",
 		"precision": "single"
 	},
 	"builtin_class_sizes": [
@@ -19623,7 +19623,7 @@
 			],
 			"has_destructor": false,
 			"brief_description": "A color represented in RGBA format.",
-			"description": "A color represented in RGBA format by a red ([member r]), green ([member g]), blue ([member b]), and alpha ([member a]) component. Each component is a 32-bit floating-point value, usually ranging from [code]0.0[/code] to [code]1.0[/code]. Some properties (such as [member CanvasItem.modulate]) may support values greater than [code]1.0[/code], for overbright or HDR (High Dynamic Range) colors.\nColors can be created in a number of ways: By the various [Color] constructors, by static methods such as [method from_hsv], and by using a name from the set of standardized colors based on [url=https://en.wikipedia.org/wiki/X11_color_names]X11 color names[/url] with the addition of [constant TRANSPARENT].\n[url=https://raw.githubusercontent.com/godotengine/godot-docs/master/img/color_constants.png]Color constants cheatsheet[/url]\nAlthough [Color] may be used to store values of any encoding, the red ([member r]), green ([member g]), and blue ([member b]) properties of [Color] are expected by Godot to be encoded using the [url=https://en.wikipedia.org/wiki/SRGB#Transfer_function_(%22gamma%22)]nonlinear sRGB transfer function[/url] unless otherwise stated. This color encoding is used by many traditional art and web tools, making it easy to match colors between Godot and these tools. Godot uses [url=https://en.wikipedia.org/wiki/Rec._709]Rec. ITU-R BT.709[/url] color primaries, which are used by the sRGB standard.\nAll physical simulation, such as lighting calculations, and colorimetry transformations, such as [method get_luminance], must be performed on linearly encoded values to produce correct results. When performing these calculations, convert [Color] to and from linear encoding using [method srgb_to_linear] and [method linear_to_srgb].\n[b]Note:[/b] In a boolean context, a Color will evaluate to [code]false[/code] if it is equal to [code]Color(0, 0, 0, 1)[/code] (opaque black). Otherwise, a Color will always evaluate to [code]true[/code].\n[b]Note:[/b] In C#, color constants are defined in the [code]Colors[/code] static class instead of [code skip-lint]Color[/code]. Additionally, named colors use [code]PascalCase[/code] syntax instead of [code]UPPER_SNAKE_CASE[/code]. For example, [code skip-lint]Color.ALICE_BLUE[/code] in GDScript is [code skip-lint]Colors.AliceBlue[/code] in C#."
+			"description": "A color represented in RGBA format by a red ([member r]), green ([member g]), blue ([member b]), and alpha ([member a]) component. Each component is a 32-bit floating-point value, usually ranging from [code]0.0[/code] to [code]1.0[/code]. Some properties (such as [member CanvasItem.modulate]) may support values greater than [code]1.0[/code], for overbright or HDR (High Dynamic Range) colors.\nColors can be created in a number of ways: By the various [Color] constructors, by static methods such as [method from_hsv], and by using a name from the set of standardized colors based on [url=https://en.wikipedia.org/wiki/X11_color_names]X11 color names[/url] with the addition of [constant TRANSPARENT].\n[url=https://raw.githubusercontent.com/godotengine/godot-docs/master/img/color_constants.png]Color constants cheatsheet[/url]\nAlthough [Color] may be used to store values of any encoding, the red ([member r]), green ([member g]), and blue ([member b]) properties of [Color] are expected by Godot to be encoded using the [url=https://en.wikipedia.org/wiki/SRGB#Transfer_function_(%22gamma%22)]nonlinear sRGB transfer function[/url] unless otherwise stated. This color encoding is used by many traditional art and web tools, making it easy to match colors between Godot and these tools. Godot uses [url=https://en.wikipedia.org/wiki/Rec._709]Rec. ITU-R BT.709[/url] color primaries, which are used by the sRGB standard.\nAll physical simulation, such as lighting calculations, and colorimetry transformations, such as [method get_luminance], must be performed on linearly encoded values to produce correct results. When performing these calculations, convert [Color] to and from linear encoding using [method srgb_to_linear] and [method linear_to_srgb].\n[b]Note:[/b] In a boolean context, a Color will evaluate to [code]false[/code] if it is equal to [code]Color(0, 0, 0, 1)[/code] (opaque black). Otherwise, a Color will always evaluate to [code]true[/code].\n[b]Note:[/b] In C#, color constants are defined in the [code]Colors[/code] static class instead of [code skip-lint]Color[/code]. Additionally, named colors use [code]PascalCase[/code] syntax instead of [code]UPPER_SNAKE_CASE[/code]. For example, [code skip-lint]Color.ALICE_BLUE[/code] in GDScript is [code skip-lint]Colors.AliceBlue[/code] in C#.\n[note]Color has a constructor that accepts an integer parameter not listed below. The integer must be a 32-bit unsigned value and is best specified in hexadecimal, e.g. [code]Color(0xRRGGBBAA)[/code]. The alpha value must always be specified, as [code]0xRRGGBB[/code] would be interpreted as [code]0x00RRGGBB[/code] instead.[/note]"
 		},
 		{
 			"name": "StringName",
@@ -34321,7 +34321,7 @@
 						{
 							"name": "INTERPOLATION_CUBIC",
 							"value": 2,
-							"description": "Cubic interpolation. This looks smoother than linear interpolation, but is more expensive to interpolate. Stick to [constant INTERPOLATION_LINEAR] for complex 3D animations imported from external software, even if it requires using a higher animation framerate in return."
+							"description": "Cubic interpolation. This looks smoother than linear interpolation, but is more expensive to interpolate. Stick to [constant INTERPOLATION_LINEAR] for complex 3D animations imported from external software, even if it requires using a higher animation framerate in return.\n[b]Note:[/b] If the last and first keys have different values and are close to the ends of the track, a huge overshoot in interpolation may occur if [method track_set_interpolation_loop_wrap] is set to [code]true[/code]."
 						},
 						{
 							"name": "INTERPOLATION_LINEAR_ANGLE",
@@ -35319,7 +35319,7 @@
 							"type": "bool"
 						}
 					],
-					"description": "If [code]true[/code], the track at [param track_idx] wraps the interpolation loop."
+					"description": "If [code]true[/code], the track at [param track_idx] wraps the interpolation loop.\n[b]Note:[/b] If [param interpolation] is [code]true[/code], the animation interpolates between the last and first key of the track. If the last key is placed exactly at the end of the animation, it is ignored as being placed outside the looped animation range."
 				},
 				{
 					"name": "track_get_interpolation_loop_wrap",
@@ -74101,7 +74101,7 @@
 							"default_value": "0.0"
 						}
 					],
-					"description": "Breaks [param text] into lines and draws it using the specified [param font] at the [param pos] in local space (top-left corner). The text will have its color multiplied by [param modulate]. If [param width] is greater than or equal to 0, the text will be clipped if it exceeds the specified width. If [param oversampling] is greater than zero, it is used as font oversampling factor, otherwise viewport oversampling settings are used."
+					"description": "Breaks [param text] into lines and draws it using the specified [param font] at the [param pos] in local space. [code]pos.x[/code] indicates the left side of the column of text (including the full [param width] even if the text is narrower, and regardless of [param alignment]); [code]pos.y[/code] indicates the vertical position of the baseline of the first line of text. The text will have its color multiplied by [param modulate]. If [param width] is greater than or equal to 0, the text will be clipped if it exceeds the specified width. If [param oversampling] is greater than zero, it is used as font oversampling factor, otherwise viewport oversampling settings are used."
 				},
 				{
 					"name": "draw_string_outline",
@@ -90130,7 +90130,7 @@
 							"meta": "required"
 						}
 					],
-					"description": "Virtual method to be implemented by the user. Override this method to handle and accept inputs on UI elements. See also [method accept_event].\n[b]Example:[/b] Click on the control to print a message:\n[codeblocks]\n[gdscript]\nfunc _gui_input(event):\n\tif event is InputEventMouseButton:\n\t\tif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:\n\t\t\tprint(\"I've been clicked D:\")\n[/gdscript]\n[csharp]\npublic override void _GuiInput(InputEvent @event)\n{\n\tif (@event is InputEventMouseButton mb)\n\t{\n\t\tif (mb.ButtonIndex == MouseButton.Left && mb.Pressed)\n\t\t{\n\t\t\tGD.Print(\"I've been clicked D:\");\n\t\t}\n\t}\n}\n[/csharp]\n[/codeblocks]\nIf the [param event] inherits [InputEventMouse], this method will [b]not[/b] be called when:\n- the control's [member mouse_filter] is set to [constant MOUSE_FILTER_IGNORE];\n- the control is obstructed by another control on top, that doesn't have [member mouse_filter] set to [constant MOUSE_FILTER_IGNORE];\n- the control's parent has [member mouse_filter] set to [constant MOUSE_FILTER_STOP] or has accepted the event;\n- the control's parent has [member clip_contents] enabled and the [param event]'s position is outside the parent's rectangle;\n- the [param event]'s position is outside the control (see [method _has_point]).\n[b]Note:[/b] The [param event]'s position is relative to this control's origin."
+					"description": "Virtual method to be implemented by the user. Override this method to handle and accept inputs on UI elements. See also [method accept_event].\n[b]Example:[/b] Click on the control to print a message:\n[codeblocks]\n[gdscript]\nfunc _gui_input(event):\n\tif event is InputEventMouseButton:\n\t\tif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:\n\t\t\tprint(\"I've been clicked D:\")\n[/gdscript]\n[csharp]\npublic override void _GuiInput(InputEvent @event)\n{\n\tif (@event is InputEventMouseButton mb)\n\t{\n\t\tif (mb.ButtonIndex == MouseButton.Left && mb.Pressed)\n\t\t{\n\t\t\tGD.Print(\"I've been clicked D:\");\n\t\t}\n\t}\n}\n[/csharp]\n[/codeblocks]\nIf the [param event] inherits [InputEventMouse], this method will [b]not[/b] be called when:\n- the control's [member mouse_filter] is set to [constant MOUSE_FILTER_IGNORE];\n- the control is obstructed by another control on top, that doesn't have [member mouse_filter] set to [constant MOUSE_FILTER_IGNORE];\n- a child of the control received the event and has [member mouse_filter] set to [constant MOUSE_FILTER_STOP] or has accepted the event;\n- the control's parent has [member clip_contents] enabled and the [param event]'s position is outside the parent's rectangle;\n- the [param event]'s position is outside the control (see [method _has_point]).\n[b]Note:[/b] The [param event]'s position is relative to this control's origin."
 				}
 			],
 			"signals": [
@@ -137588,7 +137588,7 @@
 					"name": "shape_type",
 					"setter": "set_shape_type",
 					"getter": "get_shape_type",
-					"description": "The type of shape this shape represents. Valid values are [code]\"box\"[/code], [code]\"capsule\"[/code], [code]\"cylinder\"[/code], [code]\"sphere\"[/code], [code]\"hull\"[/code], and [code]\"trimesh\"[/code]."
+					"description": "The type of shape this shape represents. Valid values are [code]\"box\"[/code], [code]\"capsule\"[/code], [code]\"cylinder\"[/code], [code]\"sphere\"[/code], [code]\"convex\"[/code], and [code]\"trimesh\"[/code]."
 				},
 				{
 					"type": "Vector3",
@@ -137623,14 +137623,14 @@
 					"name": "mesh_index",
 					"setter": "set_mesh_index",
 					"getter": "get_mesh_index",
-					"description": "The index of the shape's mesh in the glTF file. This is only used when the shape type is [code]\"hull\"[/code] (convex hull) or [code]\"trimesh\"[/code] (concave trimesh)."
+					"description": "The index of the shape's mesh in the glTF file. This is only used when the shape type is [code]\"convex\"[/code] (convex hull) or [code]\"trimesh\"[/code] (concave trimesh)."
 				},
 				{
 					"type": "ImporterMesh",
 					"name": "importer_mesh",
 					"setter": "set_importer_mesh",
 					"getter": "get_importer_mesh",
-					"description": "The [ImporterMesh] resource of the shape. This is only used when the shape type is [code]\"hull\"[/code] (convex hull) or [code]\"trimesh\"[/code] (concave trimesh)."
+					"description": "The [ImporterMesh] resource of the shape. This is only used when the shape type is [code]\"convex\"[/code] (convex hull) or [code]\"trimesh\"[/code] (concave trimesh)."
 				}
 			],
 			"brief_description": "Represents a glTF physics shape.",
@@ -142109,7 +142109,7 @@
 					"name": "trail_enabled",
 					"setter": "set_trail_enabled",
 					"getter": "is_trail_enabled",
-					"description": "If [code]true[/code], enables particle trails using a mesh skinning system. Designed to work with [RibbonTrailMesh] and [TubeTrailMesh].\n[b]Note:[/b] [member BaseMaterial3D.use_particle_trails] must also be enabled on the particle mesh's material. Otherwise, setting [member trail_enabled] to [code]true[/code] will have no effect.\n[b]Note:[/b] Unlike [GPUParticles2D], the number of trail sections and subdivisions is set in the [RibbonTrailMesh] or the [TubeTrailMesh]'s properties."
+					"description": "If [code]true[/code], enables particle trails using a mesh skinning system. Designed to work with [RibbonTrailMesh] and [TubeTrailMesh] or with a custom skinned mesh if [member draw_skin] is set.\n[b]Note:[/b] [member BaseMaterial3D.use_particle_trails] must also be enabled on the particle mesh's material. Otherwise, setting [member trail_enabled] to [code]true[/code] will have no effect.\n[b]Note:[/b] Unlike [GPUParticles2D], the number of trail sections and subdivisions is set in the [RibbonTrailMesh] or the [TubeTrailMesh]'s properties. If [member draw_skin] is set, the number of trail sections will be based on the number of bones in the skin."
 				},
 				{
 					"type": "float",
@@ -142169,7 +142169,7 @@
 					"name": "draw_skin",
 					"setter": "set_skin",
 					"getter": "get_skin",
-					"description": ""
+					"description": "Defines a skin to use with particle trails when [member trail_enabled] is enabled. It will apply this skin to a skinned mesh assigned as a draw pass. This should be left empty if using [RibbonTrailMesh] or [TubeTrailMesh].\n[b]Note:[/b] Bones will be positioned in the trail in order based on the ID of the bone, no matter their position in the skeleton. Bone [code]0[/code], followed by Bone [code]1[/code], followed by Bone [code]2[/code], etc. When making a skinned mesh for this purpose, care should be taken that the bones are evenly spaced and facing away from the following bone, or the result will look incorrect. This means that if each parent bone points toward its child, that is 180 degrees off from what it should be, and could result in a trail that looks \"inside-out.\""
 				}
 			],
 			"brief_description": "A 3D particle emitter.",
@@ -147659,7 +147659,7 @@
 							"type": "typedarray::StringName"
 						}
 					],
-					"description": "Emitted when this [GraphEdit] captures a [code]ui_graph_delete[/code] action ([kbd]Delete[/kbd] by default).\n[param nodes] is an array of node names that should be removed. These usually include all selected nodes."
+					"description": "Emitted when this [GraphEdit] captures a [code]ui_graph_delete[/code] action ([kbd]Delete[/kbd] by default, or [kbd]Backspace[/kbd]/[kbd]Delete[/kbd] on macOS).\n[param nodes] is an array of node names that should be removed. These usually include all selected nodes."
 				},
 				{
 					"name": "node_selected",
@@ -168083,7 +168083,7 @@
 						{
 							"name": "BAKE_STATIC",
 							"value": 1,
-							"description": "Light is taken into account in static baking ([VoxelGI], [LightmapGI], SDFGI ([member Environment.sdfgi_enabled])). The light can be moved around or modified, but its global illumination will not update in real-time.\n[b]Note:[/b] The light is not baked in [LightmapGI] if [member editor_only] is [code]true[/code].\n[b]Note:[/b] When using [LightmapGI], both the direct and indirect light are baked. Since direct light is baked, the light doesn't display a specular lobe on static lightmapped meshes. Shadows on static lightmapped meshes will also look less detailed, but the light still casts shadows that can be displayed on dynamic objects. Since real-time light computations are skipped on static lightmapped meshes, this bake mode improves runtime performance compared to [constant BAKE_DYNAMIC] and [constant BAKE_DISABLED]."
+							"description": "Light is taken into account in static baking ([VoxelGI], [LightmapGI], SDFGI ([member Environment.sdfgi_enabled])). The light can be moved around or modified, but its global illumination will not update in real-time.\n[b]Note:[/b] The light is not baked in [LightmapGI] if [member editor_only] is [code]true[/code].\n[b]Note:[/b] When using [LightmapGI], both the direct and indirect light are baked. Since direct light is baked, the light doesn't display a specular lobe by default on static lightmapped meshes ([member LightmapGI.specular_intensity] can be enabled to get an approximation). The light will also not be able to cast shadows for dynamic objects onto static objects, although dynamic objects can still receive real-time shadows from other static or dynamic objects. Since real-time light computations are skipped on static lightmapped meshes, this bake mode improves runtime performance compared to [constant BAKE_DYNAMIC] and [constant BAKE_DISABLED]."
 						},
 						{
 							"name": "BAKE_DYNAMIC",
@@ -171002,9 +171002,9 @@
 			"description": "This node draws a 2D polyline, i.e. a shape consisting of several points connected by segments. [Line2D] is not a mathematical polyline, i.e. the segments are not infinitely thin. It is intended for rendering and it can be colored and optionally textured.\n[b]Warning:[/b] Certain configurations may be impossible to draw nicely, such as very sharp angles. In these situations, the node uses fallback drawing logic to look decent.\n[b]Note:[/b] [Line2D] is drawn using a 2D mesh."
 		},
 		{
-			"name": "Line3D",
+			"name": "LineBase3D",
 			"is_refcounted": false,
-			"is_instantiable": true,
+			"is_instantiable": false,
 			"inherits": "GeometryInstance3D",
 			"api_type": "core",
 			"enums": [
@@ -171020,7 +171020,7 @@
 						{
 							"name": "MESH_ALIGNMENT_BILLBOARD",
 							"value": 1,
-							"description": "Align the normal of each section of the Line3D to face the camera.\nSee also [member SpriteBase3D.billboard] and [enum BaseMaterial3D.BillboardMode]"
+							"description": "Align the normal of each section of the LineBase3D to face the camera.\nSee also [member SpriteBase3D.billboard] and [enum BaseMaterial3D.BillboardMode]"
 						},
 						{
 							"name": "MESH_ALIGNMENT_MAX",
@@ -171077,7 +171077,7 @@
 					]
 				}
 			],
-			"brief_description": "A node to draw 3D lines in space.\n[b]Note:[/b] This class currently has no functionality and only serves as a base class for [Trail3D].",
+			"brief_description": "A base class to draw a 3D line in space.",
 			"description": ""
 		},
 		{
@@ -200544,10 +200544,7 @@
 					"is_vararg": false,
 					"is_static": false,
 					"is_virtual": false,
-					"hash": 4170434404,
-					"hash_compatibility": [
-						2570952461
-					],
+					"hash": 2570952461,
 					"arguments": [
 						{
 							"name": "node",
@@ -200558,14 +200555,9 @@
 							"name": "keep_groups",
 							"type": "bool",
 							"default_value": "false"
-						},
-						{
-							"name": "keep_owned_children",
-							"type": "bool",
-							"default_value": "true"
 						}
 					],
-					"description": "Replaces this node by the given [param node]. All children of this node are moved to [param node].\nIf [param keep_groups] is [code]true[/code], the [param node] is added to the same groups that the replaced node is in (see [method add_to_group]).\nIf [param keep_owned_children] is [code]true[/code], children owned by this node are also transferred to [param node]. If [code]false[/code], non-owned children of owned nodes are placed at the root of [param node].\n[b]Warning:[/b] The replaced node is removed from the tree, but it is [b]not[/b] deleted. To prevent memory leaks, store a reference to the node in a variable, or use [method Object.free]."
+					"description": "Replaces this node by the given [param node]. All children of this node are moved to [param node].\nIf [param keep_groups] is [code]true[/code], the [param node] is added to the same groups that the replaced node is in (see [method add_to_group]).\n[b]Warning:[/b] The replaced node is removed from the tree, but it is [b]not[/b] deleted. To prevent memory leaks, store a reference to the node in a variable, or use [method Object.free]."
 				},
 				{
 					"name": "set_scene_instance_load_placeholder",
@@ -240977,7 +240969,7 @@
 							"meta": "uint64"
 						}
 					],
-					"description": "Assigns the area to a descendant of [Object], so it can exist in the node tree."
+					"description": "Assigns the body to a descendant of [Object], so it can exist in the node tree."
 				},
 				{
 					"name": "body_get_object_instance_id",
@@ -267712,6 +267704,24 @@
 						}
 					],
 					"description": "Returns the data format used to create this texture."
+				},
+				{
+					"name": "texture_get_nearest_supported_samples",
+					"is_const": false,
+					"is_vararg": false,
+					"is_static": false,
+					"is_virtual": false,
+					"hash": 1603719724,
+					"return_value": {
+						"type": "enum::RenderingDevice.TextureSamples"
+					},
+					"arguments": [
+						{
+							"name": "format",
+							"type": "RDTextureFormat"
+						}
+					],
+					"description": "Returns the sample count that [method texture_create] will use for [param format]. This is [member RDTextureFormat.samples] if the driver supports that sample count for the format and usage, otherwise the nearest lower supported sample count. Use this to know the actual sample count in advance, for example when choosing a matching sample count for shaders or pipelines."
 				},
 				{
 					"name": "texture_get_native_handle",
@@ -296613,27 +296623,27 @@
 						{
 							"name": "SCRIPT_NAME_CASING_AUTO",
 							"value": 0,
-							"description": ""
+							"description": "Used by [member ProjectSettings.editor/naming/script_name_casing] to set the default script name casing to the script language's preferred casing."
 						},
 						{
 							"name": "SCRIPT_NAME_CASING_PASCAL_CASE",
 							"value": 1,
-							"description": ""
+							"description": "Used by [member ProjectSettings.editor/naming/script_name_casing] to set the default script name casing to [code]PascalCase[/code]."
 						},
 						{
 							"name": "SCRIPT_NAME_CASING_SNAKE_CASE",
 							"value": 2,
-							"description": ""
+							"description": "Used by [member ProjectSettings.editor/naming/script_name_casing] to set the default script name casing to [code]snake_case[/code]."
 						},
 						{
 							"name": "SCRIPT_NAME_CASING_KEBAB_CASE",
 							"value": 3,
-							"description": ""
+							"description": "Used by [member ProjectSettings.editor/naming/script_name_casing] to set the default script name casing to [code]kebab-case[/code]."
 						},
 						{
 							"name": "SCRIPT_NAME_CASING_CAMEL_CASE",
 							"value": 4,
-							"description": ""
+							"description": "Used by [member ProjectSettings.editor/naming/script_name_casing] to set the default script name casing to [code]camelCase[/code]."
 						}
 					]
 				}
@@ -300770,7 +300780,7 @@
 			],
 			"properties": [
 				{
-					"type": "typedarray::24/17:InputEvent",
+					"type": "typedarray::24/17:InputEvent,-InputEventShortcut",
 					"name": "events",
 					"setter": "set_events",
 					"getter": "get_events",
@@ -301432,7 +301442,7 @@
 							"type": "Vector3"
 						}
 					],
-					"description": "Sets the pose position of the bone at [param bone_idx] to [param position]. [param position] is a [Vector3] describing a position local to the [Skeleton3D] node."
+					"description": "Sets the pose position of the bone at [param bone_idx] to [param position]. [param position] is a [Vector3] describing a position in the local coordinate space of the bone's parent, or of the [Skeleton3D] node if the bone has no parent."
 				},
 				{
 					"name": "set_bone_pose_rotation",
@@ -301491,7 +301501,7 @@
 							"meta": "int32"
 						}
 					],
-					"description": "Returns the pose position of the bone at [param bone_idx]. The returned [Vector3] is in the local coordinate space of the [Skeleton3D] node."
+					"description": "Returns the pose position of the bone at [param bone_idx]. The returned [Vector3] is in the local coordinate space of the bone's parent, or of the [Skeleton3D] node if the bone has no parent."
 				},
 				{
 					"name": "get_bone_pose_rotation",
@@ -307960,14 +307970,14 @@
 					"name": "format",
 					"setter": "set_format",
 					"getter": "get_format",
-					"description": "The formatting of the displayed numeric value, using the same rules as [String]'s [code]%[/code] operator (see [url=$DOCS_URL/tutorials/scripting/gdscript/gdscript_format_string.html]GDScript format strings[/url]). If empty, the value is displayed with no special formatting. If the format string is invalid, the [SpinBox] will display [code]\"ERROR\"[/code], with the error message available as a configuration warning.\nThe following format strings can be used as examples:\n- [code]\"(%s)\"[/code] displays as a number in parentheses (e.g. [code](6.9)[/code]).\n- [code]\"%d ms\"[/code] displays as an integer with milliseconds unit (e.g. [code]420 ms[/code]).\n- [code]\"%0.2f%%\"[/code] displays as a percentage, with 2 decimal places of precision (e.g. [code]21.37%[/code])."
+					"description": "The formatting of the displayed numeric value, using the same rules as [String]'s [code]%[/code] operator (see [url=$DOCS_URL/tutorials/scripting/gdscript/gdscript_format_string.html]GDScript format strings[/url]). If empty, the value is displayed with no special formatting. If the format string is invalid, the [SpinBox] will display [code]\"<Invalid>\"[/code], with the error message available as a configuration warning.\nThe following format strings can be used as examples:\n- [code]\"(%s)\"[/code] displays as a number in parentheses (e.g. [code](6.9)[/code]).\n- [code]\"%d ms\"[/code] displays as an integer with milliseconds unit (e.g. [code]420 ms[/code]).\n- [code]\"%0.2f%%\"[/code] displays as a percentage, with 2 decimal places of precision (e.g. [code]21.37%[/code])."
 				},
 				{
 					"type": "String",
 					"name": "plural_format",
 					"setter": "set_plural_format",
 					"getter": "get_plural_format",
-					"description": "Plural version of [member format]. Used only if [member format] is not empty and [member format_auto_translate_mode] is not disabled. See also [method Object.tr_n]."
+					"description": "Plural version of [member format]. Used only if [member format] is not empty and [member format_auto_translate_mode] is not disabled. If either [member format] or this contain [code]%s[/code] the other must also use it. See also [method Object.tr_n]."
 				},
 				{
 					"type": "int",
@@ -313244,8 +313254,8 @@
 					"description": "If [code]true[/code], the status indicator is visible."
 				}
 			],
-			"brief_description": "Application status indicator (aka notification area icon).\n[b]Note:[/b] Status indicator is implemented on macOS and Windows.",
-			"description": ""
+			"brief_description": "Application status indicator (also known as notification area icon, or tray icon).",
+			"description": "Displays an icon in the system tray when visible. The icon and tooltip can be customized, and the indicator also supports custom menu.\n[b]Note:[/b] Status indicator is implemented on macOS and Windows."
 		},
 		{
 			"name": "StreamPeer",
@@ -320226,7 +320236,7 @@
 					"name": "current_tab",
 					"setter": "set_current_tab",
 					"getter": "get_current_tab",
-					"description": "The current tab index. When set, this index's [Control] node's [code]visible[/code] property is set to [code]true[/code] and all others are set to [code]false[/code].\nA value of [code]-1[/code] means that no tab is selected."
+					"description": "The current tab index. When set, this index's [Control] node's [code]visible[/code] property is set to [code]true[/code] and all others are set to [code]false[/code].\nA value of [code]-1[/code] means that no tab is selected.\n[b]Note:[/b] Setting this property before the [TabContainer] is in the scene tree will not switch the current tab, even if the index is within bounds (but the property will still be assigned). The actual switch will happen when the container enters the tree."
 				},
 				{
 					"type": "int",
@@ -334258,6 +334268,25 @@
 					"description": "Sets pointer to the font source data, e.g contents of the dynamic font source file."
 				},
 				{
+					"name": "_font_validate",
+					"is_const": true,
+					"is_static": false,
+					"is_required": false,
+					"is_vararg": false,
+					"is_virtual": true,
+					"hash": 4155700596,
+					"return_value": {
+						"type": "bool"
+					},
+					"arguments": [
+						{
+							"name": "font_rid",
+							"type": "RID"
+						}
+					],
+					"description": "Returns [code]true[/code] if the font data is valid."
+				},
+				{
 					"name": "_font_set_face_index",
 					"is_const": false,
 					"is_static": false,
@@ -341925,7 +341954,7 @@
 				}
 			],
 			"brief_description": "A control that displays a texture.",
-			"description": "A control that displays a texture, for example an icon inside a GUI. The texture's placement can be controlled with the [member stretch_mode] property. It can scale, tile, or stay centered inside its bounding rectangle."
+			"description": "A control that displays a texture, for example an icon inside a GUI. The texture's placement can be controlled with the [member stretch_mode] property. It can scale, tile, or stay centered inside its bounding rectangle.\nBy default, the minimum size of [TextureRect] is equal to the assigned [member texture]'s size. If you want it to be smaller, set [member expand_mode] to [constant EXPAND_IGNORE_SIZE]."
 		},
 		{
 			"name": "TextureStreaming",
@@ -343403,7 +343432,7 @@
 							"type": "StringName"
 						}
 					],
-					"description": "Marks [param theme_type] as a variation of [param base_type].\nThis adds [param theme_type] as a suggested option for [member Control.theme_type_variation] on a [Control] that is of the [param base_type] class.\nVariations can also be nested, i.e. [param base_type] can be another variation. If a chain of variations ends with a [param base_type] matching the class of the [Control], the whole chain is going to be suggested as options.\n[b]Note:[/b] Suggestions only show up if this theme resource is set as the project default theme. See [member ProjectSettings.gui/theme/custom]."
+					"description": "Marks [param theme_type] as a variation of [param base_type].\nThis adds [param theme_type] as a suggested option for [member Control.theme_type_variation] on a [Control] that is of the [param base_type] class.\nVariations can also be nested, i.e. [param base_type] can be another variation. If a chain of variations ends with a [param base_type] matching the class of the [Control], the whole chain is going to be suggested as options."
 				},
 				{
 					"name": "is_type_variation",
@@ -352098,7 +352127,7 @@
 			"name": "Trail3D",
 			"is_refcounted": false,
 			"is_instantiable": true,
-			"inherits": "Line3D",
+			"inherits": "LineBase3D",
 			"api_type": "core",
 			"enums": [
 				{
@@ -352257,11 +352286,11 @@
 					"is_vararg": false,
 					"is_static": false,
 					"is_virtual": false,
-					"hash": 2165032565,
+					"hash": 838352442,
 					"arguments": [
 						{
 							"name": "material_mode",
-							"type": "enum::Line3D.MaterialMode"
+							"type": "enum::LineBase3D.MaterialMode"
 						}
 					]
 				},
@@ -352271,9 +352300,9 @@
 					"is_vararg": false,
 					"is_static": false,
 					"is_virtual": false,
-					"hash": 3629890196,
+					"hash": 3506372543,
 					"return_value": {
-						"type": "enum::Line3D.MaterialMode"
+						"type": "enum::LineBase3D.MaterialMode"
 					}
 				},
 				{
@@ -352307,11 +352336,11 @@
 					"is_vararg": false,
 					"is_static": false,
 					"is_virtual": false,
-					"hash": 3254932473,
+					"hash": 1728914772,
 					"arguments": [
 						{
 							"name": "alignment",
-							"type": "enum::Line3D.MeshAlignment"
+							"type": "enum::LineBase3D.MeshAlignment"
 						}
 					]
 				},
@@ -352321,9 +352350,9 @@
 					"is_vararg": false,
 					"is_static": false,
 					"is_virtual": false,
-					"hash": 603151927,
+					"hash": 1842977196,
 					"return_value": {
-						"type": "enum::Line3D.MeshAlignment"
+						"type": "enum::LineBase3D.MeshAlignment"
 					}
 				},
 				{
@@ -352359,11 +352388,11 @@
 					"is_vararg": false,
 					"is_static": false,
 					"is_virtual": false,
-					"hash": 3698560511,
+					"hash": 3386846958,
 					"arguments": [
 						{
 							"name": "tiling_mode",
-							"type": "enum::Line3D.TilingMode"
+							"type": "enum::LineBase3D.TilingMode"
 						}
 					]
 				},
@@ -352373,9 +352402,9 @@
 					"is_vararg": false,
 					"is_static": false,
 					"is_virtual": false,
-					"hash": 1009472955,
+					"hash": 73744199,
 					"return_value": {
-						"type": "enum::Line3D.TilingMode"
+						"type": "enum::LineBase3D.TilingMode"
 					}
 				},
 				{
@@ -352594,7 +352623,7 @@
 					"name": "mesh_alignment",
 					"setter": "set_mesh_alignment",
 					"getter": "get_mesh_alignment",
-					"description": "Alignment of the trail. Possible options are [constant Line3D.MESH_ALIGNMENT_LOCAL] for a 3D line, and [constant Line3D.MESH_ALIGNMENT_BILLBOARD] for a billboarded line."
+					"description": "Alignment of the trail. Possible options are [constant LineBase3D.MESH_ALIGNMENT_LOCAL] for a 3D line, and [constant LineBase3D.MESH_ALIGNMENT_BILLBOARD] for a billboarded line."
 				},
 				{
 					"type": "int",
@@ -352608,7 +352637,7 @@
 					"name": "material",
 					"setter": "set_material",
 					"getter": "get_material",
-					"description": "The material to assign to the trail mesh when [member material_mode] is [constant Line3D.MATERIAL_MODE_CUSTOM].\n[b]Tip:[/b] To preserve billboarding, use the following shader as a base:\n[codeblock]\nshader_type spatial;\nrender_mode blend_mix, depth_draw_never, unshaded, skip_vertex_transform, cull_disabled;\n\nvoid vertex() {\n\t// Billboarding code for trails\n\t// CUSTOM0 contains the tangent of the trail and the width.\n\tif (dot(CUSTOM0.xyz, CUSTOM0.xyz) > 0.0) {\n\t\tvec3 p = (inverse(MODELVIEW_MATRIX) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;\n\t\tp = VERTEX - p;\n\t\tvec3 t = CUSTOM0.xyz;\n\t\tvec3 binormal = normalize(cross(p, t));\n\t\tvec3 normal = normalize(cross(t, binormal));\n\t\tvec3 tangent = normalize(cross(binormal, normal));\n\t\tVERTEX += CUSTOM0.w * binormal;\n\t\tNORMAL = normal;\n\t\tTANGENT = tangent;\n\t\tBINORMAL = binormal;\n\t}\n}\n\nvoid fragment() {\n\tALBEDO = COLOR.rgb;\n\tALPHA = COLOR.a;\n}\n[/codeblock]"
+					"description": "The material to assign to the trail mesh when [member material_mode] is [constant LineBase3D.MATERIAL_MODE_CUSTOM].\n[b]Tip:[/b] To preserve billboarding, use the following shader as a base:\n[codeblock]\nshader_type spatial;\nrender_mode blend_mix, depth_draw_never, unshaded, skip_vertex_transform, cull_disabled;\n\nvoid vertex() {\n\t// Billboarding code for trails\n\t// CUSTOM0 contains the tangent of the trail and the width.\n\tif (dot(CUSTOM0.xyz, CUSTOM0.xyz) > 0.0) {\n\t\tvec3 p = (inverse(MODELVIEW_MATRIX) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;\n\t\tp = VERTEX - p;\n\t\tvec3 t = CUSTOM0.xyz;\n\t\tvec3 binormal = normalize(cross(p, t));\n\t\tvec3 normal = normalize(cross(t, binormal));\n\t\tvec3 tangent = normalize(cross(binormal, normal));\n\t\tVERTEX += CUSTOM0.w * binormal;\n\t\tNORMAL = normal;\n\t\tTANGENT = tangent;\n\t\tBINORMAL = binormal;\n\t}\n}\n\nvoid fragment() {\n\tALBEDO = COLOR.rgb;\n\tALPHA = COLOR.a;\n}\n[/codeblock]"
 				},
 				{
 					"type": "int",
@@ -362155,7 +362184,7 @@
 					"is_static": false,
 					"is_virtual": false,
 					"hash": 3218959716,
-					"description": "Starts the video playback from the beginning. If the video is paused, this will not unpause the video."
+					"description": "Starts the video playback from the beginning, unless the video is already playing.\n[b]Note:[/b] If the video is paused, this will not unpause the video."
 				},
 				{
 					"name": "stop",
@@ -362500,7 +362529,7 @@
 					"return_value": {
 						"type": "Texture2D"
 					},
-					"description": "Returns the current frame as a [Texture2D]."
+					"description": "Returns the video playback texture.\nThe texture will be continually updated as the video plays, so call [method Texture2D.get_image] to get a still frame."
 				}
 			],
 			"signals": [
@@ -378719,21 +378748,21 @@
 					"name": "required_features",
 					"setter": "set_required_features",
 					"getter": "get_required_features",
-					"description": "A comma-seperated list of required features used by [method XRInterface.initialize] when setting up the WebXR session.\nIf a user's browser or device doesn't support one of the given features, initialization will fail and [signal session_failed] will be emitted.\nThis doesn't have any effect on the interface when already initialized.\nSee the MDN documentation on [url=https://developer.mozilla.org/en-US/docs/Web/API/XRSystem/requestSession#session_features]WebXR's session features[/url] for a list of possible values."
+					"description": "A comma-separated list of required features used by [method XRInterface.initialize] when setting up the WebXR session.\nIf a user's browser or device doesn't support one of the given features, initialization will fail and [signal session_failed] will be emitted.\nThis doesn't have any effect on the interface when already initialized.\nSee the MDN documentation on [url=https://developer.mozilla.org/en-US/docs/Web/API/XRSystem/requestSession#session_features]WebXR's session features[/url] for a list of possible values."
 				},
 				{
 					"type": "String",
 					"name": "optional_features",
 					"setter": "set_optional_features",
 					"getter": "get_optional_features",
-					"description": "A comma-seperated list of optional features used by [method XRInterface.initialize] when setting up the WebXR session.\nIf a user's browser or device doesn't support one of the given features, initialization will continue, but you won't be able to use the requested feature.\nThis doesn't have any effect on the interface when already initialized.\nSee the MDN documentation on [url=https://developer.mozilla.org/en-US/docs/Web/API/XRSystem/requestSession#session_features]WebXR's session features[/url] for a list of possible values."
+					"description": "A comma-separated list of optional features used by [method XRInterface.initialize] when setting up the WebXR session.\nIf a user's browser or device doesn't support one of the given features, initialization will continue, but you won't be able to use the requested feature.\nThis doesn't have any effect on the interface when already initialized.\nSee the MDN documentation on [url=https://developer.mozilla.org/en-US/docs/Web/API/XRSystem/requestSession#session_features]WebXR's session features[/url] for a list of possible values."
 				},
 				{
 					"type": "String",
 					"name": "requested_reference_space_types",
 					"setter": "set_requested_reference_space_types",
 					"getter": "get_requested_reference_space_types",
-					"description": "A comma-seperated list of reference space types used by [method XRInterface.initialize] when setting up the WebXR session.\nThe reference space types are requested in order, and the first one supported by the user's device or browser will be used. The [member reference_space_type] property contains the reference space type that was ultimately selected.\nThis doesn't have any effect on the interface when already initialized.\nPossible values come from [url=https://developer.mozilla.org/en-US/docs/Web/API/XRReferenceSpaceType]WebXR's XRReferenceSpaceType[/url]. If you want to use a particular reference space type, it must be listed in either [member required_features] or [member optional_features]."
+					"description": "A comma-separated list of reference space types used by [method XRInterface.initialize] when setting up the WebXR session.\nThe reference space types are requested in order, and the first one supported by the user's device or browser will be used. The [member reference_space_type] property contains the reference space type that was ultimately selected.\nThis doesn't have any effect on the interface when already initialized.\nPossible values come from [url=https://developer.mozilla.org/en-US/docs/Web/API/XRReferenceSpaceType]WebXR's XRReferenceSpaceType[/url]. If you want to use a particular reference space type, it must be listed in either [member required_features] or [member optional_features]."
 				},
 				{
 					"type": "bool",
@@ -378752,7 +378781,7 @@
 					"type": "String",
 					"name": "enabled_features",
 					"getter": "get_enabled_features",
-					"description": "A comma-separated list of features that were successfully enabled by [method XRInterface.initialize] when setting up the WebXR session.\nThis may include features requested by setting [member required_features] and [member optional_features], and will only be available after [signal session_started] has been emitted.\n[b]Note:[/b] This may not be support by all web browsers, in which case it will be an empty string."
+					"description": "A comma-separated list of features that were successfully enabled by [method XRInterface.initialize] when setting up the WebXR session.\nThis may include features requested by setting [member required_features] and [member optional_features], and will only be available after [signal session_started] has been emitted.\n[b]Note:[/b] This may not be supported by all web browsers, in which case it will be an empty string."
 				},
 				{
 					"type": "String",

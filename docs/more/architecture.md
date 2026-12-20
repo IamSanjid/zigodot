@@ -218,11 +218,7 @@ standard `zig build --prefix`.
 - Registration errors such as `DuplicateClassName` should fail the entry symbol.
 - A failed `InitCallback` detaches the instance, frees its binding, and destroys
   it; creation also releases the constructed base through its typed handle
-  (`Ref`/`Owned` `deinit`). Full property cleanup and `DeinitCallback` do not
-  run: a field without a default or `.init` may be undefined, so a blanket
-  `deinitPropertyFields` is unsafe. Fields with a custom `.init` and
-  `.deinit = .best_effort` get best-effort cleanup; custom hooks and init-owned
-  values are left alone. Known leak limitation; see
+  (`Ref`/`Owned` `deinit`). Property cleanup is limited; see
   [registration.md](registration.md#instance-lifecycle).
 - `godot.engine_allocator` is the engine-backed allocator.
 - The `Registry` arena is allocated from the allocator passed to `godot.init`.

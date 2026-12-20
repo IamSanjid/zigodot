@@ -42,13 +42,14 @@ states the rule once; pages that use it link here instead of restating it.
   declare `MethodResult(Ref(T))` with `.take` for that. See
   [virtuals.md](virtuals.md#result-ownership).
 - Registered extension methods declare result ownership explicitly; virtual
-  overrides may wrap their result the same way. The canonical policy is
-  [classdb.md](classdb.md#result-ownership) for methods and
-  [virtuals.md](virtuals.md#result-ownership) for virtuals. Method and
-  callable-handler arguments are **call-scoped borrowed**; the call adapters
-  enforce that rule: direct types are accepted, a converter needs a call-scoped
-  view (`.from_borrowed`) or must be a value converter, and an owning converter
-  without a view is a compile error. The rule belongs to the call surfaces
+  overrides may wrap their result the same way. The canonical result policy,
+  including the `.borrow` temporary rule, is
+  [classdb.md](classdb.md#result-ownership); virtual-specific return forms and
+  field-alias transfers are in [virtuals.md](virtuals.md#result-ownership).
+  Method and callable-handler arguments are **call-scoped borrowed**; the call
+  adapters enforce that rule: direct types are accepted, a converter needs a
+  call-scoped view (`.from_borrowed`) or must be a value converter, and an
+  owning converter without a view is a compile error. The rule belongs to the call surfaces
   ([classdb.md](classdb.md#d4-methods-are-declared-in-one-methods-container),
   [callables.md](callables.md#api)). `Ref(T)` has no view, so
   declare the borrowed raw form and take ownership inside the implementation
@@ -109,14 +110,9 @@ engine with `.take()` on success and releases it with `.deinit()` on failure
 (dropping the creation reference for a `RefCounted` base, destroying a
 non-`RefCounted` one). When `InitCallback` returns an error, creation and
 recreation detach and destroy the Zig instance; creation also releases the base.
-The framework skips `annotations.deinitPropertyFields` (a field without a default
-or `.init` initializer may be undefined, so a blanket cleanup is unsafe) and
-`DeinitCallback`, and runs a partial best-effort cleanup before detaching: fields
-with a custom `.init` initializer and `.deinit = .best_effort` release the value
-the initializer stored. Custom `.deinit` hooks are skipped (the owner may be
-partially initialized), and values `InitCallback` created or assigned are not
-tracked; init code owns those. `.init` values on fields whose cleanup is a custom
-hook still leak. See [registration.md](registration.md#instance-lifecycle).
+`DeinitCallback` and `deinitPropertyFields` do not run; the partial cleanup and
+remaining leak cases are in
+[registration.md](registration.md#instance-lifecycle).
 
 After `create_instance` returns, the engine owns the base. `free_instance` is the
 base object's destructor hook, called from `Object::_predelete` during normal
@@ -218,9 +214,11 @@ details stay internal:
   `Variant.borrow` or a borrowed function argument) owns nothing and must never
   be deinitialized. See [variants.md](variants.md).
 - RefCounted ptrcall slots are engine-owned reference storage. An argument slot
-  is borrowed for the call, and a return slot takes its own reference when
-  written. Virtual callbacks, method callbacks, and converters use that rule and
-  never write raw object pointers into a reference slot; the rules are stated in
+  is borrowed for the call. A return slot is engine-initialized and fresh null:
+  a borrowed raw object result makes the slot take its own reference, while a
+  transferred `.take` reference is written raw into that null slot and adopted
+  without a new retain. Never write a borrowed raw object pointer into a
+  reference slot without taking its reference; see
   [conversion.md](conversion.md#ptrcall-path) and
   [virtuals.md](virtuals.md#refcounted-arguments-and-returns).
 - A generated engine-method `Ref(T)` result, a successful `construct()`, and a

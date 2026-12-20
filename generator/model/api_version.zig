@@ -1,5 +1,6 @@
 pub const tested_major_version: u32 = 4;
-pub const tested_minor_version: u32 = 8;
+pub const min_tested_minor_version: u32 = 7;
+pub const max_tested_minor_version: u32 = 8;
 
 pub const HeaderError = error{
     MissingHeader,
@@ -27,9 +28,13 @@ pub fn validate(
 ) HeaderError!HeaderReport {
     const h = header orelse return error.MissingHeader;
     if (h.version_major != tested_major_version) return error.UnsupportedVersion;
-    if (h.version_minor > tested_minor_version and !allow_newer_minor) return error.UnsupportedVersion;
+    if (h.version_minor > max_tested_minor_version and !allow_newer_minor)
+        return error.UnsupportedVersion;
     if (!try precisionMatches(h, config)) return error.BuildPrecisionMismatch;
-    return .{ .version_outside_tested = h.version_minor != tested_minor_version };
+    return .{
+        .version_outside_tested = h.version_minor < min_tested_minor_version or
+            h.version_minor > max_tested_minor_version,
+    };
 }
 
 pub fn warnIfUntested(header: ?Header, report: HeaderReport) void {
@@ -38,13 +43,15 @@ pub fn warnIfUntested(header: ?Header, report: HeaderReport) void {
     diagnostics.warn(
         .untested_api_version,
         .{ .input = .extension_api_json, .declaration = .{ .kind = .header } },
-        "extension_api.json is Godot {d}.{d}.{d}, but this generator is tested with {d}.{d}; continuing.",
+        "extension_api.json is Godot {d}.{d}.{d}, but this generator is tested with {d}.{d} through {d}.{d}; continuing.",
         .{
             h.version_major,
             h.version_minor,
             h.version_patch,
             tested_major_version,
-            tested_minor_version,
+            min_tested_minor_version,
+            tested_major_version,
+            max_tested_minor_version,
         },
     );
 }
@@ -98,8 +105,15 @@ test "newer minor is reported and allowed only when requested" {
     );
 }
 
+test "tested minor range is accepted without warning" {
+    for (min_tested_minor_version..max_tested_minor_version + 1) |minor| {
+        const report = try validate(makeHeader(4, @intCast(minor), "single"), .float_64, false);
+        try std.testing.expect(!report.version_outside_tested);
+    }
+}
+
 test "older minor is reported but accepted" {
-    const older = makeHeader(4, 7, "single");
+    const older = makeHeader(4, min_tested_minor_version - 1, "single");
     const report = try validate(older, .float_64, false);
     try std.testing.expect(report.version_outside_tested);
 }

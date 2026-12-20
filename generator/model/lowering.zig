@@ -1255,6 +1255,43 @@ test "classes lower once in resolver order with inherited shell facts" {
     try std.testing.expectEqual(@as(usize, 0), other.inherited.methods.len);
 }
 
+test "typedarray element lists lower as single-type properties" {
+    const src =
+        \\{
+        \\  "header": { "version_major": 4, "version_minor": 8, "precision": "single" },
+        \\  "classes": [
+        \\    {
+        \\      "name": "Shortcut",
+        \\      "properties": [
+        \\        { "name": "events", "type": "typedarray::24/17:InputEvent,-InputEventShortcut" },
+        \\        { "name": "targets", "type": "Node,-Resource" }
+        \\      ]
+        \\    }
+        \\  ]
+        \\}
+    ;
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const parsed = try Schema.parse(arena, src);
+    var types: TypePool = .init(arena);
+    var resolver = try TypeResolver.init(arena, parsed.value, "f32", &.{});
+    const shared = try lower(arena, parsed.value, .float_32, &.{}, &resolver, &types.semantic);
+
+    const properties = shared.classes[0].properties;
+    try std.testing.expectEqual(@as(usize, 2), properties.len);
+    try std.testing.expect(!properties[0].multi_type);
+    const events_id = properties[0].semantic_id orelse return error.MissingSemanticId;
+    try std.testing.expectEqualStrings(
+        "24/17:InputEvent,-InputEventShortcut",
+        types.semantic.ref(events_id).typed_array,
+    );
+    try std.testing.expect(properties[1].multi_type);
+    try std.testing.expect(properties[1].semantic_id == null);
+}
+
 test "distinct lowered references match the semantic table count" {
     const src =
         \\{

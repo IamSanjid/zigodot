@@ -326,8 +326,10 @@ Both call paths are mandatory and registered together:
    `GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL`), then decodes one Variant per
    argument. A null argument pointer or a Variant holding the wrong
    representation reports `GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT` with the
-   argument index and expected Variant type. The return slot is set to
-   `Variant.nil` before dispatch and receives the encoded result on success.
+   argument index and expected Variant type. The return slot is reset to
+   `Variant.nil` before dispatch, releasing any payload it already owns (the
+   custom-callable path passes a caller-owned slot), and receives the encoded
+   result on success.
    Arguments are borrowed decodes, so an early return needs no cleanup.
 2. `ptrcall_func` is the path a validated GDScript call uses. It decodes one raw
    slot per argument and writes the return slot, reporting no errors because the
@@ -370,13 +372,16 @@ either the default wrapper form or a `.result` annotation mode:
 - `.take` transfers an owned value: the destination owns it and the
   implementation must not use it after returning. `.borrow` keeps ownership in
   the implementation, which must keep the source alive through the call; the
-  destination copies or retains it. `.borrow` never deinits the implementation
-  value, so never hand it a temporary owning value
-  (`.borrow = Ref(T).init(...)`, `.borrow = String.fromLatin1(...)`,
+  destination copies or retains it and the adapter never deinits the
+  implementation result. It is safe only when the result aliases a field or
+  caller-owned value that another owner keeps alive and releases. A fresh owned
+  temporary (`.borrow = Ref(T).init(...)`, `.borrow = String.fromLatin1(...)`,
   `.borrow = Class.construct()`, or a plain `.result = .borrow` result created
-  only for the call). Keep the source in a field or another owner that releases
-  it; use `.take` for a fresh value. A borrowed raw object pointer has no owned
-  source and is safe.
+  only for the call) leaks its handle or reference because nothing releases it.
+  Compile time cannot tell the two apart: a field borrow and a fresh temporary
+  have the same value type, and the adapter sees only the `.borrow` tag. Rule:
+  return `.borrow` only for a value owned elsewhere; use `.take` for a fresh
+  value. A borrowed raw object pointer has no owned source and is safe.
 - A wrapper's `.take` tag behaves like `.result = .take`; its `.borrow` tag
   behaves like `.result = .borrow`. A wrapper over a raw object pointer declares
   only `.borrow`.

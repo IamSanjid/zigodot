@@ -28,6 +28,7 @@ pub const TestNode2 = struct {
 
     fn onDeinit(self: *TestNode2) void {
         std.log.debug("TestNode2 deiniting: {*}", .{self});
+        godot.annotations.deinitPropertyFields(@This(), self);
     }
 
     pub const construct = godot.annotations.Construct(@This());
@@ -80,6 +81,12 @@ pub const TestResource = struct {
         .set = .best_effort,
         .deinit = .best_effort,
     }).Init(.fromLatin1, .{"TheName2!"}),
+
+    pub const OnDeinit = godot.annotations.DeinitCallback(@This(), onDeinit);
+
+    fn onDeinit(self: *TestResource) void {
+        godot.annotations.deinitPropertyFields(@This(), self);
+    }
 };
 
 const std = @import("std");

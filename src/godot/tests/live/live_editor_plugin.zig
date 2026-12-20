@@ -29,6 +29,7 @@ pub const LiveEditorPlugin = struct {
 
     pub const EnterTree = godot.annotations.Override("_enter_tree", enterTree);
     pub const ExitTree = godot.annotations.Override("_exit_tree", exitTree);
+    pub const OnDeinit = godot.annotations.DeinitCallback(@This(), onDeinit);
 
     fn enterTree(self: *@This()) void {
         if (!checkEditorSurface() or !setupEditorFixtures(self)) {
@@ -55,6 +56,15 @@ pub const LiveEditorPlugin = struct {
         }
         std.log.info("live editor plugin left the editor tree: {*}", .{self});
         std.debug.print("EDITOR TESTS TEARDOWN PASSED\n", .{});
+    }
+
+    fn onDeinit(self: *@This()) void {
+        self.inspector.deinit();
+        if (self.dock.get()) |dock| {
+            if (dock.base.get().upcast(godot.classes.core.Node).getParent() == null) {
+                self.dock.deinit();
+            }
+        }
     }
 
     /// Every assertion runs only when this class is instantiated by the editor,

@@ -42,6 +42,8 @@ pub const LiveNode = struct {
         },
     });
 
+    pub const OnDeinit = godot.annotations.DeinitCallback(@This(), onDeinit);
+
     pub const Pinged = godot.annotations.Signal("pinged", .{
         .{ "health", i32 },
     });
@@ -77,6 +79,10 @@ pub const LiveNode = struct {
             godot.builtins.Transform3D.identity,
             7,
         });
+    }
+
+    fn onDeinit(self: *@This()) void {
+        godot.annotations.deinitPropertyFields(@This(), self);
     }
 
     /// Revert hook for `mode`; the engine exposes it through

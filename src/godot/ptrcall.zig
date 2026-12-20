@@ -51,11 +51,12 @@ fn destinationOwnsStorage(comptime T: type) bool {
     return T == builtins.Variant or bindings.builtins.traits.isManagedBuiltin(T);
 }
 
-/// Writes an owned object pointer into an engine-owned object return slot
-/// without taking a new reference: the slot adopts the reference the caller
-/// transfers. Only converter results use this; direct raw object results stay
-/// borrowed and follow `encodeDirectPtr`'s slot reference rules. An extension
-/// class resolves to its engine base; a null optional writes a null object.
+/// Writes an owned object pointer into an engine-initialized, fresh-null object
+/// return slot without taking a new reference: the slot adopts the reference the
+/// caller transfers. Only converter results use this; direct raw object results
+/// stay borrowed and follow `encodeDirectPtr`'s slot reference rules. An
+/// extension class resolves to its engine base; a null optional writes a null
+/// object.
 pub fn writeOwnedObject(comptime T: type, value: T, raw: ?*anyopaque) void {
     const target = comptime reflect.objectTarget(T) orelse @compileError(
         "writeOwnedObject requires an object pointer, found: " ++ @typeName(T),
@@ -86,9 +87,10 @@ fn decodeRefCountedPtr(comptime T: type, raw: ?*const anyopaque) T {
     ));
 }
 
-/// Writes a `RefCounted` object into an engine-owned reference slot, adding the
-/// reference that slot owns. Only valid for slots the ABI declares as RefCounted
-/// storage; never write a raw object pointer into one.
+/// Writes a borrowed `RefCounted` object into an engine-owned reference slot,
+/// taking the reference the slot owns (`ref_set_object`). Only valid for slots
+/// the ABI declares as RefCounted storage; a transferred owned reference is
+/// written raw by `writeOwnedObject` without a retain instead.
 fn encodeRefCountedPtr(comptime T: type, value: T, raw: ?*anyopaque) void {
     const object: interface.ObjectPtr = if (comptime reflect.isOptionalSingleItemPointer(T))
         if (value) |item| @ptrCast(item) else null

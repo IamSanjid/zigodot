@@ -11,6 +11,7 @@ inspector: godot.ownership.Ref(TestInspectorPlugin) = .empty,
 
 pub const EnterTree = godot.annotations.Override("_enter_tree", enterTree);
 pub const ExitTree = godot.annotations.Override("_exit_tree", exitTree);
+pub const OnDeinit = godot.annotations.DeinitCallback(@This(), onDeinit);
 
 fn enterTree(self: *@This()) void {
     std.log.info("editor plugin entered the tree: {*}", .{self});
@@ -40,6 +41,15 @@ fn exitTree(self: *@This()) void {
         self.dock.deinit();
     }
     std.log.info("editor plugin exited the tree: {*}", .{self});
+}
+
+fn onDeinit(self: *@This()) void {
+    self.inspector.deinit();
+    if (self.dock.get()) |dock| {
+        if (dock.base.get().upcast(godot.classes.core.Node).getParent() == null) {
+            self.dock.deinit();
+        }
+    }
 }
 
 const std = @import("std");

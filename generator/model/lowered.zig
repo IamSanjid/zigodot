@@ -420,7 +420,21 @@ pub const ClassMethod = struct {
 };
 
 pub fn isMultiTypeProperty(raw: []const u8) bool {
+    switch (type_rules.classifyBase(raw)) {
+        .typed_array, .typed_dictionary => return false,
+        else => {},
+    }
     return std.mem.indexOfScalar(u8, raw, ',') != null;
+}
+
+test "multi-type property classification excludes container element lists" {
+    try std.testing.expect(isMultiTypeProperty("Node,-Resource"));
+    try std.testing.expect(isMultiTypeProperty("Texture2D,Texture3D"));
+    try std.testing.expect(isMultiTypeProperty("Texture2D,-AnimatedTexture,-AtlasTexture"));
+    try std.testing.expect(!isMultiTypeProperty("int"));
+    try std.testing.expect(!isMultiTypeProperty("typedarray::Node"));
+    try std.testing.expect(!isMultiTypeProperty("typedarray::24/17:InputEvent,-InputEventShortcut"));
+    try std.testing.expect(!isMultiTypeProperty("typeddictionary::StringName;Variant"));
 }
 
 const std = @import("std");
@@ -430,6 +444,7 @@ const Provenance = diagnostics.Provenance;
 const model = @import("Api.zig");
 const abi = @import("abi.zig");
 const primitive_table = @import("primitive.zig");
+const type_rules = @import("types/rules.zig");
 const semantic_types = @import("types/semantic.zig");
 const SemanticTypeId = semantic_types.SemanticTypeId;
 const type_resolver = @import("types/resolver.zig");

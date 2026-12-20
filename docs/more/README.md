@@ -146,9 +146,7 @@ because codegen classes also declare `Extends`. The scans are example wiring in
 - Only the optional live tests run the extension in Godot; inspector rendering
   and hot reload still need a manual editor run.
 - Extension-to-extension class inheritance is rejected for registered classes.
-- A failed `InitCallback` cleans up only framework-initialized values: fields
-  with a custom `.init` and `.deinit = .best_effort` get best-effort cleanup,
-  while custom hooks and values created by init code are left alone. See
+- A failed `InitCallback` has limited cleanup with documented leaks; see
   [registration.md](registration.md#instance-lifecycle).
 - Generated output is configuration-specific. Keep one generated tree per
   target pointer width and precision, or regenerate when switching.
