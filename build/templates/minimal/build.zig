@@ -51,6 +51,14 @@ pub fn build(b: *std.Build) !void {
     const naming_root = b.fmt("{s}/naming.zig", .{codegen_root});
 
     const casez = b.dependency("casez", .{}).module("casez");
+    // Resolved once and registered on the package so consumers of the build
+    // helpers can inject it instead of declaring zlob in their own manifest.
+    const zlob = b.dependency("zlob", .{
+        .target = b.graph.host,
+        .optimize = .fast,
+        .@"static-only" = true,
+    }).module("zlob");
+    try b.package.modules.put(b.graph.arena, "zlob", zlob);
     const naming = b.createModule(.{
         .root_source_file = b.path(naming_root),
         .imports = &.{

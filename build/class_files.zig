@@ -15,19 +15,31 @@ pub const ScanOptions = struct {
     ignores: []const []const u8 = &.{"**/*.gen.zig"},
     /// Working directory for the scan; null leaves the build default.
     cwd: ?std.Build.LazyPath = null,
+    /// Dependency providing the shared scanner assets (`zlob` and the scanner
+    /// tool source); null resolves them in the calling build, which only works
+    /// inside the zigodot checkout.
+    dependency: ?*std.Build.Dependency = null,
 };
 
 /// Adds a build step that scans `sub_path` and writes `generated_module_path`.
 pub fn scanAndGenerate(b: *Build, sub_path: []const u8, options: ScanOptions) *Build.Step.Run {
-    const zlob = b.dependency("zlob", .{
+    const dependency = options.dependency;
+    if (dependency == null and (!b.package.isRoot() or !hasDependency(b, "zlob"))) @panic(
+        "pass .dependency = <zigodot dependency> to scanAndGenerate when calling from another package",
+    );
+    const zlob = if (dependency) |dep| dep.module("zlob") else b.dependency("zlob", .{
         .target = b.graph.host,
         .optimize = .fast,
         .@"static-only" = true,
     }).module("zlob");
+    const tool_root = if (dependency) |dep|
+        dep.path("build/tools/class_files_scan_and_gen.zig")
+    else
+        b.path("build/tools/class_files_scan_and_gen.zig");
     const class_files_scan_and_gen = b.addExecutable(.{
         .name = "class_files_scan_and_gen",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("build/tools/class_files_scan_and_gen.zig"),
+            .root_source_file = tool_root,
             .target = b.graph.host,
             .optimize = options.optimize,
             .imports = &.{
@@ -59,3 +71,10 @@ pub fn scanAndGenerate(b: *Build, sub_path: []const u8, options: ScanOptions) *B
 
 const std = @import("std");
 const Build = std.Build;
+
+fn hasDependency(b: *Build, name: []const u8) bool {
+    for (b.package.available_deps) |dep| {
+        if (std.mem.eql(u8, dep[0], name)) return true;
+    }
+    return false;
+}

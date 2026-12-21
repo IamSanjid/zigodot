@@ -7,6 +7,10 @@ pub const Options = struct {
     /// belong to the caller's build.zig.
     extra_ignores: []const []const u8 = &.{},
     optimize: std.lang.Optimize = .debug,
+    /// Dependency providing the shared template assets (`zlob` and the
+    /// template generator source); null resolves them in the calling build,
+    /// which only works inside the zigodot checkout.
+    dependency: ?*std.Build.Dependency = null,
 };
 
 const gitignore = @embedFile("../.gitignore");
@@ -14,7 +18,11 @@ const template_gitignore = @embedFile("templates/.gitignore");
 
 pub fn gen(b: *std.Build, options: Options) *std.Build.Step {
     const casez = b.dependency("casez", .{}).module("casez");
-    const zlob = b.dependency("zlob", .{
+    const dependency = options.dependency;
+    if (dependency == null and (!b.package.isRoot() or !hasDependency(b, "zlob"))) @panic(
+        "pass .dependency = <zigodot dependency> to template.gen when calling from another package",
+    );
+    const zlob = if (dependency) |dep| dep.module("zlob") else b.dependency("zlob", .{
         .target = b.graph.host,
         .optimize = .fast, // zlob needs to be as fast as possible
         .@"static-only" = true,
@@ -47,7 +55,10 @@ pub fn gen(b: *std.Build, options: Options) *std.Build.Step {
     const template_gen = b.addExecutable(.{
         .name = "template_gen",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("build/tools/template_gen.zig"),
+            .root_source_file = if (dependency) |dep|
+                dep.path("build/tools/template_gen.zig")
+            else
+                b.path("build/tools/template_gen.zig"),
             .target = b.graph.host,
             .optimize = options.optimize,
             .imports = &.{
@@ -77,6 +88,13 @@ pub fn gen(b: *std.Build, options: Options) *std.Build.Step {
 }
 
 const std = @import("std");
+
+fn hasDependency(b: *std.Build, name: []const u8) bool {
+    for (b.package.available_deps) |dep| {
+        if (std.mem.eql(u8, dep[0], name)) return true;
+    }
+    return false;
+}
 
 const template_gen_mod = @import("tools/template_gen.zig");
 pub const Level = template_gen_mod.Level;
