@@ -208,11 +208,13 @@ policy.
 
 Descriptor ownership is one-way: `addBundle` renders
 `build/templates/.gdextension` at configure time, substituting
-`${EntrySymbol}`, `${CompatibilityMinimum}`, `${Reloadable}`, and
-`${LibraryName}`, and installs it as `<LibraryName>.gdextension` at the
-install-prefix root. The dynamic library uses the default `addInstallArtifact`
+`${EntrySymbol}`, `${CompatibilityMinimum}`, `${Reloadable}`,
+`${LibraryName}`, and the `${BinDir}`/`${LibDir}` path prefixes, and installs it
+as `<LibraryName>.gdextension` at the install-prefix root by default. The
+dynamic library uses the default `addInstallArtifact`
 layout, `bin/` on Windows (DLL and PDB) and `lib/` otherwise (macOS, Linux,
-wasm32). The descriptor is build output: the root `build.zig` and both template
+wasm32); `BundleOptions.dest_dir` moves both installs into one directory. The
+descriptor is build output: the root `build.zig` and both template
 `build.zig`s call `addBundle`, and the template helpers never write a
 `.gdextension`. No project `-Dinstall_dir` exists; the bundle root is Zig's
 standard `zig build --prefix`.

@@ -194,7 +194,7 @@ fn copyFromRepoDirTo(
     const dest_dir = try std.Io.Dir.cwd().openDir(io, out_dir, .{});
     defer dest_dir.close(io);
 
-    var ctx: CopyContext = .{
+    var ctx: CopyWalk = .{
         .arena = arena,
         .io = io,
         .source_dir = source_dir,
@@ -233,7 +233,7 @@ fn copyFromRepoDirTo(
     });
 }
 
-const CopyContext = struct {
+const CopyWalk = struct {
     arena: std.mem.Allocator,
     io: std.Io,
     /// Repository root; files are copied from here by repository-relative path.
@@ -248,14 +248,14 @@ const CopyContext = struct {
     failure: ?anyerror = null,
     failure_path: ?[]const u8 = null,
 
-    fn destPath(self: *CopyContext, source_rel: []const u8) ![]const u8 {
-        return std.fmt.allocPrint(self.arena, "{s}{s}", .{
+    fn destPath(self: *CopyWalk, source_rel: []const u8) ![]const u8 {
+        return std.mem.concat(self.arena, u8, &.{
             self.dest_prefix,
             source_rel[self.source.len..],
         });
     }
 
-    fn recordFailure(self: *CopyContext, path: []const u8, err: anyerror) void {
+    fn recordFailure(self: *CopyWalk, path: []const u8, err: anyerror) void {
         if (self.failure != null) return;
         self.failure = err;
         self.failure_path = self.arena.dupe(u8, path) catch null;
@@ -263,7 +263,7 @@ const CopyContext = struct {
 };
 
 fn copyEntry(context: ?*anyopaque, entry: *const zlob.walk.Entry) zlob.walk.VisitAction {
-    const ctx: *CopyContext = @ptrCast(@alignCast(context.?));
+    const ctx: *CopyWalk = @ptrCast(@alignCast(context.?));
     if (ctx.failure != null) return .stop;
 
     const rel = entry.relativePath();

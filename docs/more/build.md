@@ -301,29 +301,36 @@ pub const BundleOptions = struct {
     entry_symbol: []const u8,       // written as the descriptor's entry_symbol
     compatibility_minimum: []const u8 = "4.7.2",
     reloadable: bool = true,
+    dest_dir: std.Build.Step.InstallArtifact.Options.Dir = .default,
 };
 
 pub fn addBundle(b: *std.Build, library: *std.Build.Step.Compile, options: BundleOptions) *std.Build.Step;
 ```
 
-- The library installs through Zig's default `b.addInstallArtifact(library, .{})`
-  rules: `bin/` on Windows (DLL with its PDB) and `lib/` otherwise (macOS,
-  Linux, wasm32).
+- The library installs through `b.addInstallArtifact(library, .{ .dest_dir = options.dest_dir })`.
+  With the default `dest_dir` that means Zig's standard rules: `bin/` on
+  Windows (DLL with its PDB) and `lib/` otherwise (macOS, Linux, wasm32).
 - The descriptor installs as `<LibraryName>.gdextension` at the install-prefix
   root through a standard install-file step, beside the top-level `bin/`/`lib/`
-  directories.
+  directories. An explicit `dest_dir` installs both the library and the
+  descriptor directly in that directory instead (a `custom` dir is relative to
+  the prefix), and `.disabled` installs neither; the prefix itself still comes
+  from `--prefix`.
 - `addBundle` renders `build/templates/.gdextension` at configure time,
   substituting `${EntrySymbol}`, `${CompatibilityMinimum}`, `${Reloadable}`,
-  and `${LibraryName}`. The template's `[libraries]` entries already match the
-  install layout above.
+  `${LibraryName}`, and the `${BinDir}`/`${LibDir}` path prefixes. The
+  template's `[libraries]` entries already match the install layout above:
+  `bin/`/`lib/` for the default, bare file names when both install in one
+  directory.
 - `addBundle` returns the step to attach; it does not attach it itself. The
   caller uses `b.getInstallStep().dependOn(bundle)`, and the returned step
   depends on the library install, so the single dependency installs both files.
   A non-dynamic library panics.
 
-No project `-Dinstall_dir` exists, and `BundleOptions` has no bundle-root field:
-the install location is Zig's standard `--prefix` (`zig-out` by default), so
-`zig build --prefix <bundle-root>` produces:
+No project `-Dinstall_dir` exists: the default install location is Zig's
+standard `--prefix` (`zig-out` by default), and `BundleOptions.dest_dir` is the
+programmatic override for callers that need a different directory inside that
+prefix. `zig build --prefix <bundle-root>` produces:
 
 ```text
 <bundle-root>/<LibraryName>.gdextension

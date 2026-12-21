@@ -828,9 +828,10 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   generator (`build/template.zig` plus `build/tools/template_gen.zig`) writes
   root project files only, never a `.gdextension`; the descriptor is build
   output at the install-prefix bundle root (library in `bin/` on Windows with
-  its PDB, `lib/` otherwise including macOS, Linux, and wasm32), and the
-  bundle root is Zig's standard `--prefix`. There is no `-Dinstall_dir` or
-  descriptor-placement option.
+  its PDB, `lib/` otherwise including macOS, Linux, and wasm32). The bundle
+  root is Zig's standard `--prefix`; `BundleOptions.dest_dir` is the
+  programmatic override that installs both files in one directory. There is no
+  `-Dinstall_dir` or descriptor-placement option.
 - Generated bindings do not depend on annotations or registration.
 - Engine entry points resolve lazily through the hand-written
   `src/bindings/lazy.zig`: atomic acquire/release caches for class method

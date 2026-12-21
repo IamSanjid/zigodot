@@ -165,7 +165,7 @@ fn runGenerator(b: *std.Build, opt: GeneratorRunOptions) RunResult {
         .bindgen => "generator/bindgen/custom",
         .codegen => "generator/codegen/custom",
     };
-    addDirectoryInputs(b, run, .initCwd(custom_root));
+    addDirectoryInputs(b, run, packagePath(b, custom_root));
     run.addDirectoryArg2(b.path(custom_root), .{
         .prefix = "--custom-root=",
         .make_absolute = true,
@@ -212,6 +212,15 @@ fn addApiOptionsArgs(b: *std.Build, run: *std.Build.Step.Run, api: ApiOptions) v
     run.addArg(b.fmt("--strip-deprecation={}", .{api.strip_deprecation}));
 }
 
+const WalkEntry = struct {
+    path: []const u8,
+    is_dir: bool,
+
+    fn lessThan(_: void, a: WalkEntry, rhs: WalkEntry) bool {
+        return std.mem.lessThan(u8, a.path, rhs.path);
+    }
+};
+
 /// Declares every file under a generator custom/template tree as a
 /// content-tracked input; the cache needs regeneration on custom code updates.
 fn addDirectoryInputs(b: *std.Build, run: *std.Build.Step.Run, directory: std.Build.Cache.Path) void {
@@ -224,14 +233,10 @@ fn addDirectoryInputs(b: *std.Build, run: *std.Build.Step.Run, directory: std.Bu
         )),
     };
     defer dir.close(io);
-    const directory_path = generatorInputPath(b, directory.toString(b.allocator) catch @panic("OOM"));
+    const directory_path = b.path(directory.sub_path);
     b.dependOnDirectoryContents(directory_path);
 
-    const Entry = struct {
-        path: []const u8,
-        is_dir: bool,
-    };
-    var entries: std.ArrayList(Entry) = .empty;
+    var entries: std.ArrayList(WalkEntry) = .empty;
     var it = dir.iterate();
     while (it.next(io) catch |err| @panic(b.fmt(
         "cannot read generator input directory '{f}': {t}",
@@ -247,11 +252,7 @@ fn addDirectoryInputs(b: *std.Build, run: *std.Build.Step.Run, directory: std.Bu
             .is_dir = is_dir,
         }) catch @panic("OOM");
     }
-    std.sort.heap(Entry, entries.items, {}, struct {
-        fn lessThan(_: void, a: Entry, rhs: Entry) bool {
-            return std.mem.lessThan(u8, a.path, rhs.path);
-        }
-    }.lessThan);
+    std.sort.heap(WalkEntry, entries.items, {}, WalkEntry.lessThan);
 
     for (entries.items) |entry| {
         if (entry.is_dir) {
@@ -270,10 +271,10 @@ pub fn stageBindgenLayer(
     generated: std.Build.LazyPath,
 ) std.Build.LazyPath {
     return stageLayer(b, .{
-        .layer_root = .initCwd(layer_root),
+        .layer_root = packagePath(b, layer_root),
         .owned_subtrees = &bindgen_output.owned_subtrees,
         .owned_files = &bindgen_output.owned_files,
-        .other_root = .initCwd(codegen_root),
+        .other_root = packagePath(b, codegen_root),
         .other_owned_subtrees = &codegen_output.owned_subtrees,
         .other_owned_files = &codegen_output.owned_files,
         .generated = generated,
@@ -287,10 +288,10 @@ pub fn stageCodegenLayer(
     generated: std.Build.LazyPath,
 ) std.Build.LazyPath {
     return stageLayer(b, .{
-        .layer_root = .initCwd(layer_root),
+        .layer_root = packagePath(b, layer_root),
         .owned_subtrees = &codegen_output.owned_subtrees,
         .owned_files = &codegen_output.owned_files,
-        .other_root = .initCwd(bindgen_root),
+        .other_root = packagePath(b, bindgen_root),
         .other_owned_subtrees = &bindgen_output.owned_subtrees,
         .other_owned_files = &bindgen_output.owned_files,
         .generated = generated,
@@ -326,7 +327,7 @@ fn stageLayer(b: *std.Build, options: StageOptions) std.Build.LazyPath {
         for (options.other_owned_files) |file| {
             excluded_files.append(b.allocator, normalizePath(b, file)) catch @panic("OOM");
         }
-    } else if (sameCacheDirectory(root.root_dir, other_root.root_dir)) {
+    } else if (cacheDirectoryEql(b, root.root_dir, other_root.root_dir)) {
         if (nestedRelativePath(root.sub_path, other_root.sub_path)) |nested| {
             excluded_subtrees.append(b.allocator, nested) catch @panic("OOM");
         }
@@ -338,38 +339,38 @@ fn stageLayer(b: *std.Build, options: StageOptions) std.Build.LazyPath {
     return files.getDirectory();
 }
 
+/// Resolves `sub_path` against this package's build root, not the process
+/// cwd, so a dependency's layers resolve inside the dependency.
+fn packagePath(b: *std.Build, sub_path: []const u8) std.Build.Cache.Path {
+    return b.root().join(b.allocator, sub_path) catch @panic("OOM");
+}
+
+/// Joins a `Cache.Path`'s `sub_path` with `sub_path` for `b.path`: the path's
+/// root may be cwd-relative, but its `sub_path` is relative to that root.
+fn joinSubPath(b: *std.Build, root: std.Build.Cache.Path, sub_path: []const u8) []const u8 {
+    return b.pathJoin(&.{ root.sub_path, sub_path });
+}
+
 fn normalizePath(b: *std.Build, path: []const u8) []const u8 {
     const copy = b.allocator.dupe(u8, path) catch @panic("OOM");
     std.mem.replaceScalar(u8, copy, '\\', '/');
-    var start: usize = 0;
-    while (std.mem.startsWith(u8, copy[start..], "./")) start += 2;
-    var end: usize = copy.len;
-    while (end > start and copy[end - 1] == '/') end -= 1;
-    return copy[start..end];
+    var normalized: []const u8 = copy;
+    while (std.mem.cutPrefix(u8, normalized, "./")) |rest| normalized = rest;
+    return std.mem.trimEnd(u8, normalized, "/");
 }
 
-fn sameCacheDirectory(a: std.Build.Cache.Directory, b: std.Build.Cache.Directory) bool {
-    if (a.eql(b)) return true;
-    const a_path = a.path orelse return false;
-    const b_path = b.path orelse return false;
-    if (a_path.len != b_path.len) return false;
-    for (a_path, b_path) |a_byte, b_byte| {
-        const a_slash = if (a_byte == '\\') '/' else a_byte;
-        const b_slash = if (b_byte == '\\') '/' else b_byte;
-        if (builtin.os.tag == .windows) {
-            if (std.ascii.toLower(a_slash) != std.ascii.toLower(b_slash)) return false;
-        } else if (a_slash != b_slash) {
-            return false;
-        }
-    }
-    return true;
+fn cacheDirectoryEql(b: *std.Build, a: std.Build.Cache.Directory, other: std.Build.Cache.Directory) bool {
+    if (a.eql(other)) return true;
+    const a_path = normalizePath(b, a.path orelse return false);
+    const other_path = normalizePath(b, other.path orelse return false);
+    if (builtin.os.tag == .windows) return std.ascii.eqlIgnoreCase(a_path, other_path);
+    return std.mem.eql(u8, a_path, other_path);
 }
 
 fn nestedRelativePath(parent: []const u8, child: []const u8) ?[]const u8 {
     if (parent.len == 0) return child;
-    if (!std.mem.startsWith(u8, child, parent)) return null;
-    if (child.len <= parent.len or child[parent.len] != '/') return null;
-    return child[parent.len + 1 ..];
+    const nested = std.mem.cutPrefix(u8, child, parent) orelse return null;
+    return std.mem.cutPrefix(u8, nested, "/");
 }
 
 fn addDurableFiles(
@@ -387,17 +388,9 @@ fn addDurableFiles(
     ));
     defer dir.close(io);
 
-    const normalized_dir_path = normalizePath(
-        b,
-        root.joinString(b.allocator, relative_dir) catch @panic("OOM"),
-    );
-    b.dependOnDirectoryContents(generatorInputPath(b, normalized_dir_path));
+    b.dependOnDirectoryContents(b.path(joinSubPath(b, root, relative_dir)));
 
-    const Entry = struct {
-        path: []const u8,
-        is_dir: bool,
-    };
-    var entries: std.ArrayList(Entry) = .empty;
+    var entries: std.ArrayList(WalkEntry) = .empty;
     var it = dir.iterate();
     while (it.next(io) catch |err| @panic(b.fmt(
         "cannot read generator layer directory '{f}/{s}': {t}",
@@ -415,21 +408,13 @@ fn addDurableFiles(
         if (isExcluded(child, is_dir, excluded_subtrees, excluded_files)) continue;
         entries.append(b.allocator, .{ .path = child, .is_dir = is_dir }) catch @panic("OOM");
     }
-    std.sort.heap(Entry, entries.items, {}, struct {
-        fn lessThan(_: void, a: Entry, rhs: Entry) bool {
-            return std.mem.lessThan(u8, a.path, rhs.path);
-        }
-    }.lessThan);
+    std.sort.heap(WalkEntry, entries.items, {}, WalkEntry.lessThan);
 
     for (entries.items) |entry| {
         if (entry.is_dir) {
             addDurableFiles(b, files, root, entry.path, excluded_subtrees, excluded_files);
         } else {
-            const normalized_src = normalizePath(
-                b,
-                root.joinString(b.allocator, entry.path) catch @panic("OOM"),
-            );
-            _ = files.addCopyFile(generatorInputPath(b, normalized_src), entry.path);
+            _ = files.addCopyFile(b.path(joinSubPath(b, root, entry.path)), entry.path);
         }
     }
 }
@@ -531,7 +516,7 @@ fn buildTests(b: *std.Build, opt: BuildTestOptions) *std.Build.Step.Compile {
 }
 
 /// Host-side generator executable. `.safe` keeps every runtime check while
-/// running about 2.6x faster than `.debug`; the generated output is identical.
+/// running faster than `.debug`; the generated output is identical.
 pub fn buildGenerator(b: *std.Build, opt: BuildGeneratorOptions) *std.Build.Step.Compile {
     return b.addExecutable(.{
         .name = "generator",

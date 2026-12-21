@@ -26,12 +26,9 @@ const Probe = struct {
     expected: []const u8,
 };
 
-/// Builds the expected-error compile steps and returns them. The caller registers
-/// the named step and decides what depends on it.
-///
-/// A probe is any `.zig` file under `<layer>/tests/compile_errors/` whose first
-/// line is `// @expect <diagnostic text>`; files without that first line are
-/// ignored. The expected text lives in the probe.
+/// Builds the expected-error compile steps and returns them. The caller
+/// registers the named step and decides what depends on it; probe discovery
+/// and the `// @expect` format are in docs/more/build.md.
 pub fn compileErrorProbes(b: *std.Build, options: Options) []const *std.Build.Step.Compile {
     const probes = discoverCompileErrorProbes(b, options.source_root);
 

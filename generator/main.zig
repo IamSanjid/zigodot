@@ -1,7 +1,7 @@
 pub const std_options: std.Options = .{ .logFn = logFn };
 
-// global silent no need to manuall disable on each "sub-command" options
-var silent: bool = false;
+// One global switch: sub-commands do not each declare --silent.
+var silent = false;
 
 fn logFn(
     comptime message_level: std.log.Level,
@@ -9,7 +9,6 @@ fn logFn(
     comptime format: []const u8,
     args: anytype,
 ) void {
-    // errors get special treatment.
     if (message_level != .err and silent) return;
     return std.log.defaultLog(message_level, scope, format, args);
 }

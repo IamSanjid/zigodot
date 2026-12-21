@@ -83,25 +83,40 @@ pub const BundleOptions = struct {
     compatibility_minimum: []const u8 = "4.7.2",
     /// Allow the editor to hot-reload the library.
     reloadable: bool = true,
+    /// Installation directory shared by the library and its descriptor.
+    /// `.default` keeps Zig's standard layout: the descriptor at the install
+    /// prefix root and the library in `bin/` (Windows) or `lib/` (otherwise).
+    /// Any other value installs both directly in that directory, with the
+    /// descriptor's `[libraries]` entries rendered as bare file names;
+    /// `.disabled` installs neither. The prefix still comes from `--prefix`.
+    dest_dir: std.Build.Step.InstallArtifact.Options.Dir = .default,
 };
 
-/// Installs `library` and its descriptor as one bundle directly under the
-/// install prefix. Zig's normal install rules place Windows DLLs in `bin/` and
-/// other dynamic libraries in `lib/`; the descriptor sits at the prefix root.
-/// Use `zig build --prefix <dir>` to choose the bundle root. The returned
-/// step depends on both installs; the caller attaches it explicitly with
+/// Installs `library` and its descriptor as one bundle. With the default
+/// `dest_dir` the descriptor sits at the install prefix root and Zig's normal
+/// install rules place Windows DLLs in `bin/` and other dynamic libraries in
+/// `lib/`; an explicit `dest_dir` puts both in that directory instead. Use
+/// `zig build --prefix <dir>` to choose the bundle root. The returned step
+/// depends on both installs; the caller attaches it explicitly with
 /// `b.getInstallStep().dependOn(bundle)`.
 pub fn addBundle(b: *std.Build, library: *std.Build.Step.Compile, options: BundleOptions) *std.Build.Step {
     if (!library.isDynamicLibrary()) {
         std.debug.panic("addBundle requires a dynamic library, got '{s}'", .{library.name});
     }
 
-    const install_library = b.addInstallArtifact(library, .{});
+    const install_library = b.addInstallArtifact(library, .{ .dest_dir = options.dest_dir });
+
+    const descriptor_dir: ?std.Build.InstallDir = switch (options.dest_dir) {
+        .disabled => null,
+        .default => .prefix,
+        .override => |dir| dir,
+    };
+    const install_root = descriptor_dir orelse return &install_library.step;
 
     const descriptor_name = b.fmt("{s}.gdextension", .{library.name});
     const files = b.addWriteFiles();
     const descriptor = files.add(descriptor_name, renderDescriptor(b, library.name, options));
-    const install_descriptor = b.addInstallFile(descriptor, descriptor_name);
+    const install_descriptor = b.addInstallFileWithDir(descriptor, install_root, descriptor_name);
 
     install_descriptor.step.dependOn(&install_library.step);
     return &install_descriptor.step;
@@ -111,11 +126,17 @@ const descriptor_template = @embedFile("templates/.gdextension");
 
 fn renderDescriptor(b: *std.Build, library_name: []const u8, options: BundleOptions) []const u8 {
     var rendered: []const u8 = b.allocator.dupe(u8, descriptor_template) catch @panic("OOM");
+    const bin_prefix, const lib_prefix = switch (options.dest_dir) {
+        .default => .{ "bin/", "lib/" },
+        else => .{ "", "" },
+    };
     const replacements = [_][2][]const u8{
         .{ "${EntrySymbol}", options.entry_symbol },
         .{ "${CompatibilityMinimum}", options.compatibility_minimum },
         .{ "${Reloadable}", if (options.reloadable) "true" else "false" },
         .{ "${LibraryName}", library_name },
+        .{ "${BinDir}", bin_prefix },
+        .{ "${LibDir}", lib_prefix },
     };
     for (replacements) |replacement| {
         const next = std.mem.replaceOwned(u8, b.allocator, rendered, replacement[0], replacement[1]) catch @panic("OOM");
