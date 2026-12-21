@@ -83,40 +83,44 @@ pub const BundleOptions = struct {
     compatibility_minimum: []const u8 = "4.7.2",
     /// Allow the editor to hot-reload the library.
     reloadable: bool = true,
-    /// Installation directory shared by the library and its descriptor.
-    /// `.default` keeps Zig's standard layout: the descriptor at the install
-    /// prefix root and the library in `bin/` (Windows) or `lib/` (otherwise).
-    /// Any other value installs both directly in that directory, with the
-    /// descriptor's `[libraries]` entries rendered as bare file names;
-    /// `.disabled` installs neither. The prefix still comes from `--prefix`.
+    /// Library install destination, with `InstallArtifact` semantics.
+    /// `.default` keeps Zig's standard rules: `bin/` for the Windows DLL and
+    /// `lib/` otherwise. `.disabled` installs no library and no descriptor.
     dest_dir: std.Build.Step.InstallArtifact.Options.Dir = .default,
+    /// Descriptor install destination; null installs no descriptor, for
+    /// projects that commit their own. The `[libraries]` entries are rendered
+    /// relative to it.
+    descriptor_dir: ?std.Build.InstallDir = .prefix,
 };
 
-/// Installs `library` and its descriptor as one bundle. With the default
-/// `dest_dir` the descriptor sits at the install prefix root and Zig's normal
-/// install rules place Windows DLLs in `bin/` and other dynamic libraries in
-/// `lib/`; an explicit `dest_dir` puts both in that directory instead. Use
-/// `zig build --prefix <dir>` to choose the bundle root. The returned step
-/// depends on both installs; the caller attaches it explicitly with
+/// Installs `library` and its descriptor as one bundle: the descriptor is
+/// written as `<library>.gdextension` and its `[libraries]` entries resolve the
+/// library from wherever both install. The returned step depends on the
+/// installs it performs; the caller attaches it explicitly with
 /// `b.getInstallStep().dependOn(bundle)`.
-pub fn addBundle(b: *std.Build, library: *std.Build.Step.Compile, options: BundleOptions) *std.Build.Step {
+pub fn addBundle(
+    b: *std.Build,
+    library: *std.Build.Step.Compile,
+    options: BundleOptions,
+) *std.Build.Step {
     if (!library.isDynamicLibrary()) {
         std.debug.panic("addBundle requires a dynamic library, got '{s}'", .{library.name});
     }
 
     const install_library = b.addInstallArtifact(library, .{ .dest_dir = options.dest_dir });
 
-    const descriptor_dir: ?std.Build.InstallDir = switch (options.dest_dir) {
-        .disabled => null,
-        .default => .prefix,
-        .override => |dir| dir,
+    const descriptor_dir = switch (options.dest_dir) {
+        .disabled => return &install_library.step,
+        else => options.descriptor_dir orelse return &install_library.step,
     };
-    const install_root = descriptor_dir orelse return &install_library.step;
 
     const descriptor_name = b.fmt("{s}.gdextension", .{library.name});
     const files = b.addWriteFiles();
-    const descriptor = files.add(descriptor_name, renderDescriptor(b, library.name, options));
-    const install_descriptor = b.addInstallFileWithDir(descriptor, install_root, descriptor_name);
+    const descriptor = files.add(
+        descriptor_name,
+        renderDescriptor(b, library.name, options, descriptor_dir),
+    );
+    const install_descriptor = b.addInstallFileWithDir(descriptor, descriptor_dir, descriptor_name);
 
     install_descriptor.step.dependOn(&install_library.step);
     return &install_descriptor.step;
@@ -124,12 +128,15 @@ pub fn addBundle(b: *std.Build, library: *std.Build.Step.Compile, options: Bundl
 
 const descriptor_template = @embedFile("templates/.gdextension");
 
-fn renderDescriptor(b: *std.Build, library_name: []const u8, options: BundleOptions) []const u8 {
+fn renderDescriptor(
+    b: *std.Build,
+    library_name: []const u8,
+    options: BundleOptions,
+    descriptor_dir: std.Build.InstallDir,
+) []const u8 {
     var rendered: []const u8 = b.allocator.dupe(u8, descriptor_template) catch @panic("OOM");
-    const bin_prefix, const lib_prefix = switch (options.dest_dir) {
-        .default => .{ "bin/", "lib/" },
-        else => .{ "", "" },
-    };
+    const bin_prefix = libraryPrefix(b, descriptor_dir, options.dest_dir, .bin);
+    const lib_prefix = libraryPrefix(b, descriptor_dir, options.dest_dir, .lib);
     const replacements = [_][2][]const u8{
         .{ "${EntrySymbol}", options.entry_symbol },
         .{ "${CompatibilityMinimum}", options.compatibility_minimum },
@@ -139,11 +146,84 @@ fn renderDescriptor(b: *std.Build, library_name: []const u8, options: BundleOpti
         .{ "${LibDir}", lib_prefix },
     };
     for (replacements) |replacement| {
-        const next = std.mem.replaceOwned(u8, b.allocator, rendered, replacement[0], replacement[1]) catch @panic("OOM");
+        const next = std.mem.replaceOwned(
+            u8,
+            b.allocator,
+            rendered,
+            replacement[0],
+            replacement[1],
+        ) catch @panic("OOM");
         b.allocator.free(rendered);
         rendered = next;
     }
     return rendered;
+}
+
+/// The library directory relative to the descriptor, forward-slashed and with
+/// a trailing separator; empty when they share a directory.
+fn libraryPrefix(
+    b: *std.Build,
+    descriptor_dir: std.Build.InstallDir,
+    dest_dir: std.Build.Step.InstallArtifact.Options.Dir,
+    default_dir: std.Build.InstallDir,
+) []const u8 {
+    const library_dir: std.Build.InstallDir = switch (dest_dir) {
+        .override => |dir| dir,
+        else => default_dir,
+    };
+    return relativeInstallPrefix(b, descriptor_dir, library_dir);
+}
+
+fn installDirSubPath(dir: std.Build.InstallDir) []const u8 {
+    return switch (dir) {
+        .prefix => "",
+        .bin => "bin",
+        .lib => "lib",
+        .header => "include",
+        .custom => |path| path,
+    };
+}
+
+fn installDirComponents(arena: std.mem.Allocator, path: []const u8) []const []const u8 {
+    var components: std.ArrayList([]const u8) = .empty;
+    var it = std.mem.tokenizeAny(u8, path, "/\\");
+    while (it.next()) |component| components.append(arena, component) catch @panic("OOM");
+    return components.toOwnedSlice(arena) catch @panic("OOM");
+}
+
+/// Relative path from `from` to `to` below the install prefix; empty when they
+/// are the same, otherwise forward-slashed with a trailing separator.
+///
+/// Computed from components because `std.fs.path.relativeAllocPosix` overruns
+/// its buffer for short component names in this Zig version. Leading `..`
+/// components are only exact while `from` does not escape the prefix further
+/// than `to`: past that point the result depends on the prefix's own name.
+fn relativeInstallPrefix(
+    b: *std.Build,
+    from: std.Build.InstallDir,
+    to: std.Build.InstallDir,
+) []const u8 {
+    const arena = b.allocator;
+    const from_components = installDirComponents(arena, installDirSubPath(from));
+    const to_components = installDirComponents(arena, installDirSubPath(to));
+
+    var common: usize = 0;
+    while (common < from_components.len and common < to_components.len and
+        std.mem.eql(u8, from_components[common], to_components[common])) : (common += 1)
+    {}
+
+    var prefix: std.ArrayList(u8) = .empty;
+    for (from_components[common..]) |_| prefix.appendSlice(arena, "../") catch @panic("OOM");
+    for (to_components[common..], 0..) |component, index| {
+        if (index != 0) prefix.append(arena, '/') catch @panic("OOM");
+        prefix.appendSlice(arena, component) catch @panic("OOM");
+    }
+    if (prefix.items.len != 0 and prefix.items[prefix.items.len - 1] != '/') {
+        prefix.append(arena, '/') catch @panic("OOM");
+    }
+    const result = prefix.toOwnedSlice(arena) catch @panic("OOM");
+    std.mem.replaceScalar(u8, result, '\\', '/');
+    return result;
 }
 
 const std = @import("std");

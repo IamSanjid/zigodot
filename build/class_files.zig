@@ -5,7 +5,6 @@
 pub const ScanOptions = struct {
     /// Generated module path, relative to the build root.
     generated_module_path: []const u8,
-    /// Optimization mode for the scanner executable.
     optimize: std.lang.OptimizeMode = .fast,
     /// Root-relative glob patterns; matches are ORed.
     patterns: []const []const u8 = &.{"**/*.zig"},
@@ -23,23 +22,15 @@ pub const ScanOptions = struct {
 
 /// Adds a build step that scans `sub_path` and writes `generated_module_path`.
 pub fn scanAndGenerate(b: *Build, sub_path: []const u8, options: ScanOptions) *Build.Step.Run {
-    const dependency = options.dependency;
-    if (dependency == null and (!b.package.isRoot() or !hasDependency(b, "zlob"))) @panic(
-        "pass .dependency = <zigodot dependency> to scanAndGenerate when calling from another package",
-    );
-    const zlob = if (dependency) |dep| dep.module("zlob") else b.dependency("zlob", .{
-        .target = b.graph.host,
-        .optimize = .fast,
-        .@"static-only" = true,
-    }).module("zlob");
-    const tool_root = if (dependency) |dep|
-        dep.path("build/tools/class_files_scan_and_gen.zig")
-    else
-        b.path("build/tools/class_files_scan_and_gen.zig");
+    const zlob = dependency_assets.zlob(b, options.dependency);
     const class_files_scan_and_gen = b.addExecutable(.{
         .name = "class_files_scan_and_gen",
         .root_module = b.createModule(.{
-            .root_source_file = tool_root,
+            .root_source_file = dependency_assets.file(
+                b,
+                options.dependency,
+                "build/tools/class_files_scan_and_gen.zig",
+            ),
             .target = b.graph.host,
             .optimize = options.optimize,
             .imports = &.{
@@ -71,10 +62,4 @@ pub fn scanAndGenerate(b: *Build, sub_path: []const u8, options: ScanOptions) *B
 
 const std = @import("std");
 const Build = std.Build;
-
-fn hasDependency(b: *Build, name: []const u8) bool {
-    for (b.package.available_deps) |dep| {
-        if (std.mem.eql(u8, dep[0], name)) return true;
-    }
-    return false;
-}
+const dependency_assets = @import("dependency.zig");

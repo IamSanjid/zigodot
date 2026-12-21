@@ -348,9 +348,12 @@ fn packagePath(b: *std.Build, sub_path: []const u8) std.Build.Cache.Path {
 /// Joins a `Cache.Path`'s `sub_path` with `sub_path` for `b.path`: the path's
 /// root may be cwd-relative, but its `sub_path` is relative to that root.
 fn joinSubPath(b: *std.Build, root: std.Build.Cache.Path, sub_path: []const u8) []const u8 {
-    return b.pathJoin(&.{ root.sub_path, sub_path });
+    const joined = root.join(b.allocator, sub_path) catch @panic("OOM");
+    return joined.sub_path;
 }
 
+/// Normalizes a path for equality checks: forward slashes, no leading `./`, no
+/// trailing `/`.
 fn normalizePath(b: *std.Build, path: []const u8) []const u8 {
     const copy = b.allocator.dupe(u8, path) catch @panic("OOM");
     std.mem.replaceScalar(u8, copy, '\\', '/');
@@ -359,14 +362,18 @@ fn normalizePath(b: *std.Build, path: []const u8) []const u8 {
     return std.mem.trimEnd(u8, normalized, "/");
 }
 
+/// Whether two cache directories are the same: by handle, or by normalized
+/// path (case-insensitive on Windows).
 fn cacheDirectoryEql(b: *std.Build, a: std.Build.Cache.Directory, other: std.Build.Cache.Directory) bool {
     if (a.eql(other)) return true;
     const a_path = normalizePath(b, a.path orelse return false);
     const other_path = normalizePath(b, other.path orelse return false);
-    if (builtin.os.tag == .windows) return std.ascii.eqlIgnoreCase(a_path, other_path);
+    if (builtin.os.tag == .windows) return std.os.windows.eqlIgnoreCaseWtf8(a_path, other_path);
     return std.mem.eql(u8, a_path, other_path);
 }
 
+/// Returns `child` relative to `parent` when it is strictly below it; null
+/// otherwise.
 fn nestedRelativePath(parent: []const u8, child: []const u8) ?[]const u8 {
     if (parent.len == 0) return child;
     const nested = std.mem.cutPrefix(u8, child, parent) orelse return null;

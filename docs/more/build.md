@@ -302,6 +302,7 @@ pub const BundleOptions = struct {
     compatibility_minimum: []const u8 = "4.7.2",
     reloadable: bool = true,
     dest_dir: std.Build.Step.InstallArtifact.Options.Dir = .default,
+    descriptor_dir: ?std.Build.InstallDir = .prefix, // null: install no descriptor
 };
 
 pub fn addBundle(b: *std.Build, library: *std.Build.Step.Compile, options: BundleOptions) *std.Build.Step;
@@ -310,27 +311,29 @@ pub fn addBundle(b: *std.Build, library: *std.Build.Step.Compile, options: Bundl
 - The library installs through `b.addInstallArtifact(library, .{ .dest_dir = options.dest_dir })`.
   With the default `dest_dir` that means Zig's standard rules: `bin/` on
   Windows (DLL with its PDB) and `lib/` otherwise (macOS, Linux, wasm32).
-- The descriptor installs as `<LibraryName>.gdextension` at the install-prefix
-  root through a standard install-file step, beside the top-level `bin/`/`lib/`
-  directories. An explicit `dest_dir` installs both the library and the
-  descriptor directly in that directory instead (a `custom` dir is relative to
-  the prefix), and `.disabled` installs neither; the prefix itself still comes
-  from `--prefix`.
+  `.disabled` installs no library and no descriptor.
+- The descriptor installs as `<LibraryName>.gdextension` at `descriptor_dir`
+  (the install-prefix root by default) through a standard install-file step.
+  `descriptor_dir = null` installs no descriptor, for a project that commits
+  its own. Both `dest_dir` and `descriptor_dir` accept `custom` paths relative
+  to the prefix; the prefix itself comes from `--prefix`.
 - `addBundle` renders `build/templates/.gdextension` at configure time,
   substituting `${EntrySymbol}`, `${CompatibilityMinimum}`, `${Reloadable}`,
-  `${LibraryName}`, and the `${BinDir}`/`${LibDir}` path prefixes. The
-  template's `[libraries]` entries already match the install layout above:
-  `bin/`/`lib/` for the default, bare file names when both install in one
-  directory.
+  `${LibraryName}`, and the `${BinDir}`/`${LibDir}` path prefixes. Those
+  prefixes are the path from the descriptor to the library for each platform
+  group: `bin/`/`lib/` for the default, `../bin/`-style when the descriptor
+  lives elsewhere, and bare file names when they share a directory. Both
+  destinations are relative to the prefix.
 - `addBundle` returns the step to attach; it does not attach it itself. The
   caller uses `b.getInstallStep().dependOn(bundle)`, and the returned step
   depends on the library install, so the single dependency installs both files.
   A non-dynamic library panics.
 
 No project `-Dinstall_dir` exists: the default install location is Zig's
-standard `--prefix` (`zig-out` by default), and `BundleOptions.dest_dir` is the
-programmatic override for callers that need a different directory inside that
-prefix. `zig build --prefix <bundle-root>` produces:
+standard `--prefix` (`zig-out` by default), and `BundleOptions.dest_dir` and
+`descriptor_dir` are the programmatic overrides for callers that need a
+different layout inside that prefix. `zig build --prefix <bundle-root>`
+produces:
 
 ```text
 <bundle-root>/<LibraryName>.gdextension

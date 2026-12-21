@@ -6,13 +6,14 @@ const Roots = struct {
     codegen: []const u8,
 };
 
-/// Selects the source roots for the repository or generated-project layout at the current directory.
+/// Selects the source roots for the repository or generated-project layout at
+/// the current directory; panics in any other directory.
 fn probeRoots(io: Io) Roots {
     const cwd = Io.Dir.cwd();
-    if (pathExists(io, cwd, "src/godot/godot.zig")) {
+    if (hasPath(io, cwd, "src/godot/godot.zig")) {
         return .{ .bindgen = "src/godot/bindings", .codegen = "src/godot" };
     }
-    if (pathExists(io, cwd, "src/godot.zig")) {
+    if (hasPath(io, cwd, "src/godot.zig")) {
         return .{ .bindgen = "src/bindings", .codegen = "src" };
     }
     @panic("tests must run from the repository or a generated project root");
@@ -93,7 +94,7 @@ test "commit replaces generated units and keeps unowned files" {
 
     try expectExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "keep.zig" }));
     try expectExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/fresh.zig" }));
-    try std.testing.expect(!pathExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/removed.zig" })));
+    try std.testing.expect(!hasPath(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/removed.zig" })));
     const constants = try cwd.readFileAlloc(io, try std.fs.path.join(arena, &.{ output_dir, "constants.zig" }), arena, .unlimited);
     try std.testing.expectEqualStrings("// new constants\n", constants);
 }
@@ -143,7 +144,7 @@ test "a run that fails before commit leaves the output tree untouched and remove
     try expectExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/keep.zig" }));
     const wrapper_path = try std.fs.path.join(arena, &.{ output_dir, "interface.zig" });
     try std.testing.expectEqualStrings("// previous wrapper\n", try Io.Dir.cwd().readFileAlloc(io, wrapper_path, arena, .unlimited));
-    try std.testing.expect(!pathExists(io, cwd, staging_root));
+    try std.testing.expect(!hasPath(io, cwd, staging_root));
 }
 
 test "mid-render failure through the real bindgen run discards staging and preserves the previous tree" {
@@ -200,7 +201,7 @@ test "mid-render failure through the real bindgen run discards staging and prese
     try std.testing.expectEqualStrings("// previous constants\n", try readFileAt(arena, io, output_dir, "constants.zig"));
     try std.testing.expectEqualStrings("// previous class\n", try readFileAt(arena, io, output_dir, "classes/old.zig"));
     try std.testing.expectEqualStrings("// hand written\n", try readFileAt(arena, io, output_dir, "keep.zig"));
-    try std.testing.expect(!pathExists(io, Io.Dir.cwd(), try std.fs.path.join(arena, &.{ output_dir, "builtins" })));
+    try std.testing.expect(!hasPath(io, Io.Dir.cwd(), try std.fs.path.join(arena, &.{ output_dir, "builtins" })));
 
     try expectNoStagingDirs(arena, io, tmp_root);
 }
@@ -228,14 +229,14 @@ test "failed publish rename rolls the previous subtree back and keeps staging" {
     try std.testing.expectError(error.TestInjectedCommitFailure, staging.commit(&subtree_units, &no_files));
     try std.testing.expect(staging.preserve);
     try expectExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/old.zig" }));
-    try std.testing.expect(!pathExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/fresh.zig" })));
+    try std.testing.expect(!hasPath(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/fresh.zig" })));
     try expectExists(io, cwd, try std.fs.path.join(arena, &.{ staging.root, "classes/fresh.zig" }));
 
     staging.fail_commit_unit = null;
     staging.preserve = false;
     try staging.commit(&subtree_units, &no_files);
     try expectExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/fresh.zig" }));
-    try std.testing.expect(!pathExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/old.zig" })));
+    try std.testing.expect(!hasPath(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/old.zig" })));
 }
 
 test "commit failure during publish rolls every owned unit back" {
@@ -300,7 +301,7 @@ test "commit failure during publish rolls every owned unit back" {
         "builtins/generated/fresh.zig",
         "utility/fresh.zig",
     }) |path| {
-        try std.testing.expect(!pathExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, path })));
+        try std.testing.expect(!hasPath(io, cwd, try std.fs.path.join(arena, &.{ output_dir, path })));
     }
 
     const journal = try readFileAt(arena, io, staging.root, "journal");
@@ -314,7 +315,7 @@ test "commit failure during publish rolls every owned unit back" {
     for (codegen_output.owned_files) |file| {
         try std.testing.expectEqualStrings("// new file\n", try readFileAt(arena, io, output_dir, file));
     }
-    try std.testing.expect(!pathExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/old.zig" })));
+    try std.testing.expect(!hasPath(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/old.zig" })));
 }
 
 test "concurrent runs on one output root are rejected by the run lock" {
@@ -386,8 +387,8 @@ test "two runs delete artifacts dropped from the plan and keep hand-written sibl
         try manifest_mod.reconcile(arena, io, cache_root, output_dir, &previous, &second_manifest);
     }
 
-    try std.testing.expect(!pathExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/old.zig" })));
-    try std.testing.expect(!pathExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "singletons.zig" })));
+    try std.testing.expect(!hasPath(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/old.zig" })));
+    try std.testing.expect(!hasPath(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "singletons.zig" })));
     try expectExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/new.zig" }));
     try std.testing.expectEqualStrings("// hand written\n", try readFileAt(arena, io, output_dir, "hand_written.zig"));
     try std.testing.expectEqualStrings("// constants v2\n", try readFileAt(arena, io, output_dir, "constants.zig"));
@@ -435,7 +436,7 @@ test "a failed commit leaves the previous manifest and tree intact" {
 
     try std.testing.expectEqualStrings("// previous class\n", try readFileAt(arena, io, output_dir, "classes/old.zig"));
     try std.testing.expectEqualStrings("// previous constants\n", try readFileAt(arena, io, output_dir, "constants.zig"));
-    try std.testing.expect(!pathExists(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/fresh.zig" })));
+    try std.testing.expect(!hasPath(io, cwd, try std.fs.path.join(arena, &.{ output_dir, "classes/fresh.zig" })));
 
     const persisted = (try manifest_mod.load(arena, io, cache_root, output_dir)).?;
     try std.testing.expectEqualStrings(previous_bytes, try manifest_mod.encode(arena, &persisted));
@@ -681,12 +682,12 @@ test "planned artifact sets cover the generated trees exactly" {
         try std.testing.expectEqualStrings(first, second);
     }
 
-    if (try anyOwnedUnitExists(arena, io, roots.bindgen, &bindgen_output.owned_subtrees, &bindgen_output.owned_files)) {
+    if (try hasAnyOwnedUnit(arena, io, roots.bindgen, &bindgen_output.owned_subtrees, &bindgen_output.owned_files)) {
         const bindgen_actual = try collectOwnedTree(arena, io, roots.bindgen, &bindgen_output.owned_subtrees, &bindgen_output.owned_files);
         try artifact_set.verifyPaths(&bindgen_set, bindgen_actual);
         try expectNonEmptyArtifacts(arena, io, roots.bindgen, &bindgen_set);
     }
-    if (try anyOwnedUnitExists(arena, io, roots.codegen, &codegen_output.owned_subtrees, &codegen_output.owned_files)) {
+    if (try hasAnyOwnedUnit(arena, io, roots.codegen, &codegen_output.owned_subtrees, &codegen_output.owned_files)) {
         const codegen_actual = try collectOwnedTree(arena, io, roots.codegen, &codegen_output.owned_subtrees, &codegen_output.owned_files);
         try artifact_set.verifyPaths(&codegen_set, codegen_actual);
         try expectNonEmptyArtifacts(arena, io, roots.codegen, &codegen_set);
@@ -700,7 +701,7 @@ test "generated codegen tree never imports the retired runtime module" {
     const io = std.testing.io;
     const roots = probeRoots(io);
 
-    if (!try anyOwnedUnitExists(arena, io, roots.codegen, &codegen_output.owned_subtrees, &codegen_output.owned_files)) {
+    if (!try hasAnyOwnedUnit(arena, io, roots.codegen, &codegen_output.owned_subtrees, &codegen_output.owned_files)) {
         return;
     }
 
@@ -717,7 +718,7 @@ test "generated codegen tree never imports the retired runtime module" {
     }
 }
 
-fn anyOwnedUnitExists(
+fn hasAnyOwnedUnit(
     arena: std.mem.Allocator,
     io: Io,
     root: []const u8,
@@ -725,10 +726,10 @@ fn anyOwnedUnitExists(
     files: []const []const u8,
 ) !bool {
     for (subtrees) |subtree| {
-        if (pathExists(io, Io.Dir.cwd(), try std.fs.path.join(arena, &.{ root, subtree }))) return true;
+        if (hasPath(io, Io.Dir.cwd(), try std.fs.path.join(arena, &.{ root, subtree }))) return true;
     }
     for (files) |file| {
-        if (pathExists(io, Io.Dir.cwd(), try std.fs.path.join(arena, &.{ root, file }))) return true;
+        if (hasPath(io, Io.Dir.cwd(), try std.fs.path.join(arena, &.{ root, file }))) return true;
     }
     return false;
 }
@@ -763,7 +764,7 @@ fn collectOwnedTree(
     }
     for (files) |file| {
         const path = try std.fs.path.join(arena, &.{ root, file });
-        if (pathExists(io, cwd, path)) try paths.append(arena, try arena.dupe(u8, file));
+        if (hasPath(io, cwd, path)) try paths.append(arena, try arena.dupe(u8, file));
     }
 
     return paths.toOwnedSlice(arena);
@@ -802,9 +803,9 @@ test "run lock and manifest share the explicit state root, never the output tree
         defer staging.deinit();
 
         try expectExists(io, cwd, lock_path);
-        try std.testing.expect(!pathExists(io, cwd, manifest_path));
+        try std.testing.expect(!hasPath(io, cwd, manifest_path));
 
-        try std.testing.expect(!pathExists(io, cwd, try std.fs.path.join(arena, &.{
+        try std.testing.expect(!hasPath(io, cwd, try std.fs.path.join(arena, &.{
             std.fs.path.dirname(output_dir).?, ".generator-locks",
         })));
 
@@ -959,7 +960,7 @@ test "run lock leaves no generator-locks directory beside the output root" {
     defer staging.deinit();
 
     const parent = std.fs.path.dirname(output_dir).?;
-    try std.testing.expect(!pathExists(io, cwd, try std.fs.path.join(arena, &.{ parent, ".generator-locks" })));
+    try std.testing.expect(!hasPath(io, cwd, try std.fs.path.join(arena, &.{ parent, ".generator-locks" })));
     try expectExists(io, cwd, try cache_mod.lockPath(arena, io, state_root, output_dir));
     const gitignore = try cwd.readFileAlloc(io, ".gitignore", arena, .unlimited);
     try std.testing.expect(std.mem.indexOf(u8, gitignore, "generator-locks") == null);
@@ -998,13 +999,13 @@ fn readFileAt(arena: std.mem.Allocator, io: Io, dir: []const u8, file: []const u
     return Io.Dir.cwd().readFileAlloc(io, path, arena, .unlimited);
 }
 
-fn pathExists(io: Io, dir: Io.Dir, path: []const u8) bool {
+fn hasPath(io: Io, dir: Io.Dir, path: []const u8) bool {
     dir.access(io, path, .{}) catch return false;
     return true;
 }
 
 fn expectExists(io: Io, dir: Io.Dir, path: []const u8) !void {
-    try std.testing.expect(pathExists(io, dir, path));
+    try std.testing.expect(hasPath(io, dir, path));
 }
 
 fn fixturePlan(

@@ -95,7 +95,7 @@ pub fn main(init: std.process.Init) !void {
         try std.Io.Dir.cwd().createDirPath(io, outdir);
     }
 
-    const legacy_layout = try pathExists(
+    const legacy_layout = try hasPath(
         io,
         try std.fs.path.join(arena, &.{ repo_root, "src", "godot", "godot.zig" }),
     );
@@ -138,7 +138,7 @@ pub fn main(init: std.process.Init) !void {
     try writeManifest(arena, io, template_manifest, outdir, name_ident, fingerprint);
 }
 
-fn pathExists(io: std.Io, path: []const u8) !bool {
+fn hasPath(io: std.Io, path: []const u8) !bool {
     std.Io.Dir.cwd().access(io, path, .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => return err,
@@ -146,9 +146,8 @@ fn pathExists(io: std.Io, path: []const u8) !bool {
     return true;
 }
 
-/// null  -> directory doesn't exist
-/// true  -> exists and is empty
-/// false -> exists and has entries
+/// Returns null when the directory does not exist, otherwise whether it has no
+/// entries.
 fn dirIsEmpty(io: std.Io, path: []const u8) !?bool {
     var dir = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return null,
@@ -229,7 +228,7 @@ fn copyFromRepoDirTo(
         return err;
     }
     std.log.debug("copied '{s}/{s}' into '{s}': {d} files, {d} directories, {d} other", .{
-        repo_root, tree.source, out_dir, ctx.files, ctx.dirs, ctx.skipped,
+        repo_root, tree.source, out_dir, ctx.files, ctx.dirs, ctx.other,
     });
 }
 
@@ -244,10 +243,12 @@ const CopyWalk = struct {
     dest_prefix: []const u8,
     files: usize = 0,
     dirs: usize = 0,
-    skipped: usize = 0,
+    other: usize = 0,
     failure: ?anyerror = null,
     failure_path: ?[]const u8 = null,
 
+    /// Maps `source_rel`, which must start with `source`, to its output path
+    /// under `dest_prefix`.
     fn destPath(self: *CopyWalk, source_rel: []const u8) ![]const u8 {
         return std.mem.concat(self.arena, u8, &.{
             self.dest_prefix,
@@ -290,7 +291,7 @@ fn copyEntry(context: ?*anyopaque, entry: *const zlob.walk.Entry) zlob.walk.Visi
             ctx.files += 1;
         },
         else => {
-            ctx.skipped += 1;
+            ctx.other += 1;
             std.log.warn("template: skipping {s} entry '{s}'", .{
                 @tagName(entry.kind), rel,
             });

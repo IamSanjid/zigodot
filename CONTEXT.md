@@ -235,8 +235,9 @@ build/                    build helpers, example scan wiring, and template suppo
   generator.zig           bindgen/codegen wiring (`gen` runs both concurrently; `codegen` alone does not run bindgen), generator tests, tree check
   tests.zig               test actions: layer tests, compile probes, live Godot fixture
   class_files.zig
+  dependency.zig          shared zlob/tool asset resolution for helpers called from another package
   template.zig            template step wiring; embeds the copied root files
-  templates/              template assets: README.md, build.zig.zon, .gdextension,
+  templates/              template assets: README.md, .gitignore, .gdextension,
                           default/{build.zig,entrypoint.zig}, minimal/{build.zig,entrypoint.zig};
                           .gdextension is embedded by build/godot.zig for descriptor rendering
   tools/class_files_scan_and_gen.zig
@@ -827,11 +828,10 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   the root and template `build.zig`s are their consumers. The template
   generator (`build/template.zig` plus `build/tools/template_gen.zig`) writes
   root project files only, never a `.gdextension`; the descriptor is build
-  output at the install-prefix bundle root (library in `bin/` on Windows with
-  its PDB, `lib/` otherwise including macOS, Linux, and wasm32). The bundle
-  root is Zig's standard `--prefix`; `BundleOptions.dest_dir` is the
-  programmatic override that installs both files in one directory. There is no
-  `-Dinstall_dir` or descriptor-placement option.
+  output, with the library in `bin/` on Windows (with its PDB) or `lib/`
+  otherwise, including macOS, Linux, and wasm32. `BundleOptions.dest_dir` and
+  `descriptor_dir` are the programmatic install overrides; the prefix itself is
+  Zig's standard `--prefix`. There is no `-Dinstall_dir` option.
 - Generated bindings do not depend on annotations or registration.
 - Engine entry points resolve lazily through the hand-written
   `src/bindings/lazy.zig`: atomic acquire/release caches for class method

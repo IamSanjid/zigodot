@@ -3,6 +3,7 @@ pub const std_options: std.Options = .{ .logFn = logFn };
 // One global switch: sub-commands do not each declare --silent.
 var silent = false;
 
+/// Drops non-error logs while `--silent` is set; errors always pass through.
 fn logFn(
     comptime message_level: std.log.Level,
     comptime scope: @EnumLiteral(),
