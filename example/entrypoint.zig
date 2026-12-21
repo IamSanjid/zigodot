@@ -79,5 +79,5 @@ const std = @import("std");
 const godot = @import("godot");
 const gdi = godot.bindings.interface;
 
-const example_runtime = @import("example.runtime.gen.zig");
-const example_editor = @import("example.editor.gen.zig");
+const example_runtime = @import("runtime.gen.zig");
+const example_editor = @import("editor.gen.zig");

@@ -376,12 +376,12 @@ zig build test-gen
 `gen` runs bindgen and codegen concurrently, the example class-namespace scan,
 and the generated-tree check; `bindgen` and `codegen` remain requestable on
 their own, and `codegen` does not run bindgen. `test-gen` runs the generator
-unit tests from `generator/tests.zig`. Default outputs are `src/godot/bindings` for
-bindgen and `src/godot` for codegen.
+unit tests from `generator/tests.zig`. Default outputs are the bindgen layer
+root for bindgen and the codegen layer root for codegen.
 
 ## Shared naming
 
-[src/godot/naming.zig](../../../src/godot/naming.zig) is the single naming policy
+`naming.zig` is the single naming policy
 for generator output and hand-written reflection: `naming.zig` preserves
 generated bindgen/codegen spelling, and `naming.godot` covers engine-facing
 method, property, signal, constant and enum-variant names. Godot enum values are
@@ -390,8 +390,8 @@ classes and builtins declare `GodotClassName`, which `StringName.fromType` uses
 exactly and falls back to the short Zig type name only when it is absent.
 `StringName.fromTypeName` is the explicit Pascal-case conversion helper.
 
-The same `naming` module serves the host generator and the target `src/godot`,
-inheriting target and optimize mode from each owning module. Use the convert
+The same `naming` module serves the host generator and the target extension
+module, inheriting target and optimize mode from each owning module. Use the convert
 helpers rather than importing `casez` directly:
 `naming.comptimeConvert(.godot, .method, name)`,
 `naming.allocConvert(.zig, .type, allocator, name)`, or
@@ -404,7 +404,7 @@ naming policy evolve without touching every emitter.
 - Bindgen writes generated binding trees but never generates or overwrites the
   hand-written `bindings.zig` module root, `lazy.zig` entry-point caches, or
   `tests.zig` test root.
-- Codegen never overwrites `src/godot/bindings` or hand-written builtins.
+- Codegen never overwrites the bindgen layer or hand-written builtins.
 - Codegen never generates `builtins/builtins.zig` for now.
 - Generated dispatch code imports the hand-written `dispatcher.zig` as
   `dispatcher` and `reflect/reflect.zig` as `reflect` (for `default()`,

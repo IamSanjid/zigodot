@@ -67,7 +67,7 @@ against the resolved type before output. Codegen builtin plans keep public
 spellings only and leave the slot unrecorded, so those renderers use the public
 type.
 
-Hand-written code applies the same rule in `src/godot/abi.zig`: `readArgument` /
+Hand-written code applies the same rule in `abi.zig`: `readArgument` /
 `writeReturn` marshal a value from its Zig type, while generated bindings keep
 their own inline conversions and stay independent of the hand-written layer.
 

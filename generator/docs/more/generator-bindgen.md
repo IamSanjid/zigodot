@@ -1,6 +1,6 @@
 # Generator bindgen backend
 
-Bindgen emits the raw standalone bindings under `src/godot/bindings` by default.
+Bindgen emits the raw standalone bindings under the bindgen layer root by default.
 It is independent of codegen, and every generated wrapper takes an explicit
 `dispatcher: anytype`.
 
@@ -182,7 +182,7 @@ process-lifetime pointer; the wrapper caches nothing.
   the run before any output is written.
 - Class `Virtual` metadata includes inherited virtuals, with the derived class as
   the callback self type.
-- Generated spelling comes from `src/godot/naming.zig`; generated classes and
+- Generated spelling comes from the shared `naming.zig` module; generated classes and
   builtins declare `GodotClassName` with the exact engine spelling for
   reflection.
 

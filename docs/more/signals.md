@@ -252,7 +252,7 @@ defer bound.deinit();
   `callable_options` argument is exactly the `fromClosure` options with
   `Ctx = Callable.MemberContext(@TypeOf(target))`; there is no nested
   `.callable_options` field. Parameter contracts are on the constructors in
-  `src/godot/callable.zig`, and [callables.md](callables.md) owns the
+  `src/callable.zig`, and [callables.md](callables.md) owns the
   cross-module lifecycle; a missing or unknown closure options field is a
   compile error naming the signal.
 - `connect` is the borrowed opaque form: it accepts any engine `Callable` and

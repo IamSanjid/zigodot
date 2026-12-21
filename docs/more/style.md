@@ -183,21 +183,21 @@ the hand-written modules, not re-exported by the facade.
 
 ## Tests
 
-- Tests mirror the module layout under `src/godot/tests/`. `src/godot/tests.zig`
+- Tests mirror the module layout under `src/tests/`. `src/tests.zig`
   is the test root and imports `tests/all.zig`, which imports every test file;
   `zig build test-godot` builds and runs it, including the semantic analysis of
-  the generated bindings/codegen in `src/godot/tests/classes.zig`.
+  the generated bindings/codegen in `src/tests/classes.zig`.
 - Bindings-module tests are the exception to the normal test layout:
-  `src/godot/bindings/tests.zig` is the bindings test root, imported by the
+  `src/bindings/tests.zig` is the bindings test root, imported by the
   hand-written `bindings/bindings.zig` test hook, and `zig build test-bindings`
   builds and runs it. Keep the fake dispatchers and cache assertions for
   `lazy.zig` there; `lazy.zig` stays implementation-only.
-- Normal hand-written tests under `src/godot/tests/` compile as part of the test
-  module root (`src/godot/tests.zig`). Import the facade and implementation
+- Normal hand-written tests under `src/tests/` compile as part of the test
+  module root (`src/tests.zig`). Import the facade and implementation
   modules with relative paths (`../godot.zig`, `../../conversion.zig`); do not
   import the `godot` module. This keeps internal coverage direct without a
   test-only facade hook.
-- Live tests under `src/godot/tests/live/` are a separate dynamic-library source
+- Live tests under `src/tests/live/` are a separate dynamic-library source
   tree for the optional `zig build test-godot-live*` steps; `tests/all.zig` does
   not import it. They model an external extension, so they import the hand-written
   layer through the public `godot` module only, never its internals; each fixture
@@ -205,7 +205,7 @@ the hand-written modules, not re-exported by the facade.
   project layout, suite list, and run markers are in
   [build.md](build.md#live-godot-tests).
 - Generated-layer analysis may also use the `bindings` module.
-- `src/godot/tests/compile_errors/` holds standalone test roots that must fail
+- `src/tests/compile_errors/` holds standalone test roots that must fail
   to compile. Each pins one diagnostic and is compiled by
   `zig build test-compile-errors` with `std.Build.Step.Compile.expect_errors`;
   `tests/all.zig` does not import them and they produce nothing to run. Rewording
@@ -220,7 +220,7 @@ the hand-written modules, not re-exported by the facade.
   runner); the build step gates on its `EDITOR TESTS PASSED` stderr marker.
   Never add live fixtures to `tests/all.zig`.
 - Hand-written implementation modules stay test-free: no `test "..."` blocks,
-  coverage fixtures, or `comptimeSelfCheck` under `src/godot/` outside `tests/`.
+  coverage fixtures, or `comptimeSelfCheck` under `src/` outside `tests/`.
   Tests own those checks; the bindings test root above is the only test hook.
 - Test files are hand-written and committed. Generated output is ignored and is
   never edited to make a test pass.

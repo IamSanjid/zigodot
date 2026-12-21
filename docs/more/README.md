@@ -21,17 +21,20 @@ identifier used by the entry symbol, `.gdextension`, and shared library name.
 `-Dlevel=default` keeps the template's generic runtime scan/registration and test
 wiring; `-Dlevel=minimal` keeps bindgen/codegen/gen and the bundle install only
 and omits `src/godot/tests/` and `src/godot/tests.zig`. Both levels omit the
-package example `src/example/`: generated projects start from the template's own
+package example `example/` (it is outside the copied trees): generated projects
+start from the template's own
 `src/entrypoint.zig`, and the default copy's single scan writes
 `src/runtime_classes.gen.zig` (empty until classes are added).
 
-The copy contains the durable trees (`build/`, `gd_interface/`, `generator/`,
-`src/`) except the package example, and new root files (`README.md`,
+The copy contains the durable trees (`build/`, `gd_interface/`, `generator/`)
+and the core tree under `src/godot/` (this checkout's `src/` is written to
+`src/godot/`), plus new root files (`README.md`,
 `build.zig`, `build.zig.zon`, the template's `src/entrypoint.zig`, `.gitignore`,
 `.gitattributes`) with their own package name, fingerprint, and entry symbol.
+The copy's `.gitignore` is the template's own, written for the `src/godot` layout.
 The generator writes no `.gdextension`: the generated `build.zig` renders and
 installs the descriptor at build time through `godot_build.addBundle`. Generated
-bindings, codegen, and the package example under `src/example/` are not copied;
+bindings, codegen, and the package example `example/` are not copied;
 run `zig build gen` in the new project. The full contract is
 [build.md](build.md#project-generation).
 
@@ -58,8 +61,8 @@ repository builds the same way: the default prefix produces
 
 If the generator cannot run, edit the checkout in place: rename `.name` in
 `build.zig.zon` with the fingerprint `zig build` suggests, rename the entry
-symbol in `src/entrypoint.zig` and `.entry_symbol` in `build.zig`, drop or
-replace the package example under `src/example/`, point the two scan
+symbol in `example/entrypoint.zig` and `.entry_symbol` in `build.zig`, drop or
+replace the package example under `example/`, point the two scan
 configurations at your own modules, and install with
 `zig build --prefix <bundle-root>`.
 
@@ -73,7 +76,7 @@ files. Layer rules and dependency direction are in
 ## Optional pieces
 
 The template self-tests are starting points, not requirements; the package
-example under `src/example/` is repository-only and is never copied into
+example under `example/` is repository-only and is never copied into
 generated projects.
 
 - To keep the default template but drop the self-tests, remove the
@@ -146,26 +149,27 @@ optional class-file scans in `zig build gen`; `zig build scan` runs them alone.
 The scanner accepts glob patterns and ignores, so a project can extend it with
 its own patterns: one scan collects runtime classes while excluding
 editor/plugin naming, and a second selects editor helpers and plugins by
-file-name pattern. Both write file-stem aliases for `src` files containing
+file-name pattern. Both write file-stem aliases for source files containing
 `pub const Extends =`:
 
-- Runtime scan writes `src/example.runtime.gen.zig`: patterns `**/*.zig`;
-  ignores `godot/**`, `**/*.gen.zig`, `*Editor*.zig`, `*Plugin.zig`.
-- Editor scan writes `src/example.editor.gen.zig`: patterns
-  `example/*Editor*.zig` and `example/*Plugin*.zig`; ignores `godot/**` and
-  `**/*.gen.zig`.
+- Runtime scan writes `example/runtime.gen.zig`: patterns `**/*.zig`;
+  ignores `**/*.gen.zig`, `*Editor*.zig`, `*Plugin.zig`.
+- Editor scan writes `example/editor.gen.zig`: patterns `*Editor*.zig` and
+  `*Plugin*.zig` over `example/`; ignores `**/*.gen.zig`.
 
 The split is file-name based, not directory based: editor-only package example
-classes live in the flat `src/example/` directory alongside the runtime classes.
+classes live in the flat `example/` directory alongside the runtime classes.
 
-`src/entrypoint.zig` registers them separately: `example_runtime` through
+`example/entrypoint.zig` registers them separately: `example_runtime` through
 `addClasses`, `example_editor` helper classes through `addEditorClasses`, and
-its editor plugin through `addEditorPluginClasses`. The `godot/**` ignore exists
-because codegen classes also declare `Extends`. The scans are package example
+its editor plugin through `addEditorPluginClasses`. In the generated project's
+generic scan, the `godot/**` ignore exists because codegen classes also declare
+`Extends`; this checkout's example scans are rooted at `example/`, outside the
+core tree. The scans are package example
 wiring in `build.zig`; class naming, `ClassOptions.depth`, and group registration
 are in [registration.md](registration.md#scanned-class-groups).
 
-Generated projects never copy `src/example/`: the default template configures
+Generated projects never copy `example/`: the default template configures
 one generic runtime scan writing `src/runtime_classes.gen.zig` over the
 generated project's `src/` (ignoring `godot/**` and `**/*.gen.zig`); the module
 is empty until the project adds classes. The minimal template has no scan.

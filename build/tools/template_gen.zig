@@ -95,6 +95,15 @@ pub fn main(init: std.process.Init) !void {
         try std.Io.Dir.cwd().createDirPath(io, outdir);
     }
 
+    const legacy_layout = try pathExists(
+        io,
+        try std.fs.path.join(arena, &.{ repo_root, "src", "godot", "godot.zig" }),
+    );
+    const core_tree: Tree = if (legacy_layout)
+        .{ .source = "src/godot", .dest_prefix = "src/godot" }
+    else
+        .{ .source = "src", .dest_prefix = "src/godot" };
+
     {
         var copy_group: std.Io.Group = .init;
         errdefer copy_group.cancel(io);
@@ -106,6 +115,11 @@ pub fn main(init: std.process.Init) !void {
                 .{ arena, io, repo_root, tree, outdir, ignore },
             );
         }
+        try copy_group.concurrent(
+            io,
+            copyFromRepoDirToTask,
+            .{ arena, io, repo_root, core_tree, outdir, ignore },
+        );
 
         try copy_group.await(io);
     }
@@ -122,6 +136,14 @@ pub fn main(init: std.process.Init) !void {
     try writeTemplate(io, template, outdir);
 
     try writeManifest(arena, io, template_manifest, outdir, name_ident, fingerprint);
+}
+
+fn pathExists(io: std.Io, path: []const u8) !bool {
+    std.Io.Dir.cwd().access(io, path, .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
 }
 
 /// null  -> directory doesn't exist
@@ -142,29 +164,28 @@ fn copyFromRepoDirToTask(
     arena: std.mem.Allocator,
     io: std.Io,
     repo_root: []const u8,
-    sub_dir: []const u8,
+    tree: Tree,
     out_dir: []const u8,
     ignore: []const u8,
 ) std.Io.Cancelable!void {
-    copyFromRepoDirTo(arena, io, repo_root, sub_dir, out_dir, ignore) catch |e| {
+    copyFromRepoDirTo(arena, io, repo_root, tree, out_dir, ignore) catch |e| {
         std.log.err("Failed to copy: {}", .{e});
         return error.Canceled;
     };
 }
 
-/// Copies the `sub_dir` subtree of `repo_root` into the existing `out_dir`,
-/// keeping the repository-relative destination path (so template output keeps
-/// `build/`, `gd_interface/`, `generator/`, and `src/`). Paths matched by the
-/// repository-root-relative `ignore` document are skipped.
+/// Copies the `tree.source` subtree of `repo_root` into the existing `out_dir`
+/// under `tree.dest_prefix`, preserving the paths below the source. Paths
+/// matched by the repository-root-relative `ignore` document are skipped.
 fn copyFromRepoDirTo(
     arena: std.mem.Allocator,
     io: std.Io,
     repo_root: []const u8,
-    sub_dir: []const u8,
+    tree: Tree,
     out_dir: []const u8,
     ignore: []const u8,
 ) !void {
-    const pattern = try std.fmt.allocPrint(arena, "{s}/**", .{sub_dir});
+    const pattern = try std.fmt.allocPrint(arena, "{s}/**", .{tree.source});
 
     // Both walks share the repository root so entries' relative paths are
     // repository-relative; the source handle copies from the same root.
@@ -178,6 +199,8 @@ fn copyFromRepoDirTo(
         .io = io,
         .source_dir = source_dir,
         .dest_dir = dest_dir,
+        .source = tree.source,
+        .dest_prefix = tree.dest_prefix,
     };
 
     const rules = try zlob.walk.run(arena, repo_root, .{
@@ -201,12 +224,12 @@ fn copyFromRepoDirTo(
 
     if (ctx.failure) |err| {
         std.log.err("cannot copy '{s}/{s}' into '{s}' ('{s}'): {t}", .{
-            repo_root, sub_dir, out_dir, ctx.failure_path orelse "?", err,
+            repo_root, tree.source, out_dir, ctx.failure_path orelse "?", err,
         });
         return err;
     }
     std.log.debug("copied '{s}/{s}' into '{s}': {d} files, {d} directories, {d} other", .{
-        repo_root, sub_dir, out_dir, ctx.files, ctx.dirs, ctx.skipped,
+        repo_root, tree.source, out_dir, ctx.files, ctx.dirs, ctx.skipped,
     });
 }
 
@@ -215,18 +238,27 @@ const CopyContext = struct {
     io: std.Io,
     /// Repository root; files are copied from here by repository-relative path.
     source_dir: std.Io.Dir,
-    /// Template output root; repository-relative paths land unchanged here.
+    /// Template output root; entries land under `dest_prefix` with the source prefix replaced.
     dest_dir: std.Io.Dir,
+    source: []const u8,
+    dest_prefix: []const u8,
     files: usize = 0,
     dirs: usize = 0,
     skipped: usize = 0,
     failure: ?anyerror = null,
     failure_path: ?[]const u8 = null,
 
-    fn recordFailure(self: *CopyContext, entry: *const zlob.walk.Entry, err: anyerror) void {
+    fn destPath(self: *CopyContext, source_rel: []const u8) ![]const u8 {
+        return std.fmt.allocPrint(self.arena, "{s}{s}", .{
+            self.dest_prefix,
+            source_rel[self.source.len..],
+        });
+    }
+
+    fn recordFailure(self: *CopyContext, path: []const u8, err: anyerror) void {
         if (self.failure != null) return;
         self.failure = err;
-        self.failure_path = self.arena.dupe(u8, entry.path) catch null;
+        self.failure_path = self.arena.dupe(u8, path) catch null;
     }
 };
 
@@ -234,22 +266,25 @@ fn copyEntry(context: ?*anyopaque, entry: *const zlob.walk.Entry) zlob.walk.Visi
     const ctx: *CopyContext = @ptrCast(@alignCast(context.?));
     if (ctx.failure != null) return .stop;
 
-    // Repository-relative: the same path the template output keeps.
     const rel = entry.relativePath();
+    const dest_rel = ctx.destPath(rel) catch |err| {
+        ctx.recordFailure(rel, err);
+        return .stop;
+    };
     switch (entry.kind) {
         .directory => {
-            ctx.dest_dir.createDirPath(ctx.io, rel) catch |err| {
-                ctx.recordFailure(entry, err);
+            ctx.dest_dir.createDirPath(ctx.io, dest_rel) catch |err| {
+                ctx.recordFailure(dest_rel, err);
                 return .stop;
             };
             ctx.dirs += 1;
         },
         .file => {
-            ctx.source_dir.copyFile(rel, ctx.dest_dir, rel, ctx.io, .{
+            ctx.source_dir.copyFile(rel, ctx.dest_dir, dest_rel, ctx.io, .{
                 .make_path = true,
                 .replace = true,
             }) catch |err| {
-                ctx.recordFailure(entry, err);
+                ctx.recordFailure(dest_rel, err);
                 return .stop;
             };
             ctx.files += 1;
@@ -429,11 +464,15 @@ fn replacePlaceholders(gpa: std.mem.Allocator, raw: []const u8, placeholders: Pl
     return final;
 }
 
-const durable_trees = [_][]const u8{
-    "build",
-    "gd_interface",
-    "generator",
-    "src",
+const Tree = struct {
+    source: []const u8,
+    dest_prefix: []const u8,
+};
+
+const durable_trees = [_]Tree{
+    .{ .source = "build", .dest_prefix = "build" },
+    .{ .source = "gd_interface", .dest_prefix = "gd_interface" },
+    .{ .source = "generator", .dest_prefix = "generator" },
 };
 
 const std = @import("std");

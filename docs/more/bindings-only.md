@@ -9,12 +9,12 @@ and dispatch policy.
 
 - `gd_interface/` and the generator (`generator/`, `build/generator.zig`) for
   regenerating ABI wrappers.
-- `src/godot/bindings/bindings.zig`, `lazy.zig`, and the generated files beside
+- `src/bindings/bindings.zig`, `lazy.zig`, and the generated files beside
   them. Both are hand-written, not generated output, so keep them when the layer
   root changes. `lazy.zig` must stay at the root beside the generated tree:
   generated wrappers import it at a fixed relative depth for first-use
   entry-point resolution.
-- `src/godot/bindings/tests.zig` only if you keep the bindings-module tests. It
+- `src/bindings/tests.zig` only if you keep the bindings-module tests. It
   is the maintainer test root (`zig build test-bindings`) and is imported by the
   `bindings.zig` test hook, so delete that hook together with the file.
 - `build.zig.zon` dependencies used by the generator, including `translate_c`
@@ -24,7 +24,7 @@ and dispatch policy.
 You can remove the codegen output, `godot.zig`, `dispatcher.zig`,
 `lifecycle.zig`, `log.zig`, `abi.zig`, `ptrcall.zig`, `conversion.zig`,
 `ownership.zig`, `collections.zig`, `heap.zig`, `reflect/`, `annotations/`,
-`registration/`, `src/example*`, and the class-file scanner/`zlob` dependency if
+`registration/`, `example/`, and the class-file scanner/`zlob` dependency if
 you do not use them. Regenerate with `zig build bindgen`, not `zig build gen`.
 
 ## Expose the module

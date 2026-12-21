@@ -1,4 +1,4 @@
-//! Hand-written layer test list. `src/godot/tests.zig` is the test root;
+//! Hand-written layer test list. `src/tests.zig` is the test root;
 //! `zig build test-godot` compiles and runs it against the staged
 //! bindings/codegen modules.
 

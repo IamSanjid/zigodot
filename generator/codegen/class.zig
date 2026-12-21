@@ -1077,7 +1077,7 @@ test "vararg wrapper encodes through variant_args and bridges binding variants" 
     );
     const options: Options = .{
         .api = .{ .extension_api_json = "extension_api.json" },
-        .output_dir = "src/godot",
+        .output_dir = "src",
     };
     planned.imports.variant_args = true;
 
@@ -1190,7 +1190,7 @@ test "class constants, enums and properties render from the plan" {
 fn signalTestOptions() Options {
     return .{
         .api = .{ .extension_api_json = "extension_api.json" },
-        .output_dir = "src/godot",
+        .output_dir = "src",
     };
 }
 

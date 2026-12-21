@@ -224,7 +224,7 @@ pub const ChildEnteredTree = signal_mod.Signal("child_entered_tree", .{
 
 ### Hand-written builtins
 
-These builtins are hand-written under `src/godot/builtins/`:
+These builtins are hand-written:
 
 ```text
 AABB Basis Color Plane Projection Quaternion Rect2 Rect2i RID

@@ -274,7 +274,7 @@ test "hand-written builtin table matches generator-codegen.md" {
     );
     defer std.testing.allocator.free(source);
 
-    const marker = "These builtins are hand-written under `src/godot/builtins/`:";
+    const marker = "These builtins are hand-written:";
     const section_index = std.mem.indexOf(u8, source, marker) orelse
         return error.DocSectionMissing;
     const block_start_rel = std.mem.indexOf(u8, source[section_index..], "```text\n") orelse

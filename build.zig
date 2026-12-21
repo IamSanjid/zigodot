@@ -5,8 +5,8 @@ pub const InitializationLevel = enum(u32) {
     editor = 3,
 };
 
-const source_root = "src/godot";
-const bindgen_layer_root = "src/godot/bindings";
+const source_root = "src";
+const bindgen_layer_root = "src/bindings";
 const codegen_layer_root = source_root;
 
 pub fn build(b: *std.Build) !void {
@@ -75,7 +75,7 @@ pub fn build(b: *std.Build) !void {
 
     const casez = b.dependency("casez", .{}).module("casez");
     const naming = b.createModule(.{
-        .root_source_file = b.path("src/godot/naming.zig"),
+        .root_source_file = b.path("src/naming.zig"),
         .imports = &.{
             .{ .name = "casez", .module = casez },
         },
@@ -233,15 +233,15 @@ pub fn build(b: *std.Build) !void {
 
     // Generates two *.gen.zig files based on the patterns and ignores.
     const scan = tools_build.step("scan", "Generate the extension class namespace modules.");
-    const runtime_classes_scan = class_files.scanAndGenerate(tools_build, "src", .{
-        .generated_module_path = "src/example.runtime.gen.zig",
-        .ignores = &.{ "godot/**", "**/*.gen.zig", "*Editor*.zig", "*Plugin.zig" },
+    const runtime_classes_scan = class_files.scanAndGenerate(tools_build, "example", .{
+        .generated_module_path = "example/runtime.gen.zig",
+        .ignores = &.{ "**/*.gen.zig", "*Editor*.zig", "*Plugin.zig" },
         .cwd = b.path("."),
     });
-    const editor_classes_scan = class_files.scanAndGenerate(tools_build, "src", .{
-        .generated_module_path = "src/example.editor.gen.zig",
-        .patterns = &.{ "example/*Editor*.zig", "example/*Plugin*.zig" },
-        .ignores = &.{ "godot/**", "**/*.gen.zig" },
+    const editor_classes_scan = class_files.scanAndGenerate(tools_build, "example", .{
+        .generated_module_path = "example/editor.gen.zig",
+        .patterns = &.{ "*Editor*.zig", "*Plugin*.zig" },
+        .ignores = &.{"**/*.gen.zig"},
         .cwd = b.path("."),
     });
     scan.dependOn(&runtime_classes_scan.step);
@@ -254,8 +254,8 @@ pub fn build(b: *std.Build) !void {
         .level = template_level,
         .outdir = template_outdir,
         .extra_ignores = if (template_level == .minimal) &.{
-            "src/godot/tests/",
-            "src/godot/tests.zig",
+            "src/tests/",
+            "src/tests.zig",
         } else &.{},
         .optimize = optimize,
     };
@@ -264,7 +264,7 @@ pub fn build(b: *std.Build) !void {
     const lib = b.addLibrary(.{
         .name = @tagName(build_zon.name) ++ "_example",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/entrypoint.zig"),
+            .root_source_file = b.path("example/entrypoint.zig"),
             .imports = &.{
                 .{ .name = "godot", .module = godot },
             },

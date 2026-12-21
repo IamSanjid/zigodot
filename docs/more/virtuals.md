@@ -1,7 +1,7 @@
 # Virtual methods
 
 Virtual registration is metadata-driven. Users write normal Zig methods with the
-generated virtual signature; [registration/virtuals.zig](../../src/godot/registration/virtuals.zig)
+generated virtual signature; [registration/virtuals.zig](../../src/registration/virtuals.zig)
 supplies the C callback. No wrapper per virtual is required.
 
 ## Generated metadata
@@ -131,7 +131,7 @@ encodes the implementation result into the engine slot (transferred for a plain
 value or `.take`; a plain object result is borrowed and the slot takes its own
 reference; `.borrow` copies or retains), and nothing is released after the
 callback. The canonical slot layout comes from
-[abi.zig](../../src/godot/abi.zig), the dependency-free helper also available as
+[abi.zig](../../src/abi.zig), the dependency-free helper also available as
 `godot.abi`, which decides the slot from the Zig type:
 
 - `float` / `real_t` -> `f64` slot + `@floatCast`

@@ -373,7 +373,7 @@ pub const HealthChanged = godot.annotations.Signal("health_changed", .{
   [signals.md#connect](signals.md#connect) and
   [signals.md#connection](signals.md#connection).
 - The marker is the shared hand-written signal core's
-  `Signal(signal_name, signal_args)` descriptor in `src/godot/signal.zig`;
+  `Signal(signal_name, signal_args)` descriptor in `src/signal.zig`;
   `annotations/signal.zig` re-exports it and `Connection` with discovery, so
   marker and generated engine-class descriptors are one type. Marker identity
   does not register generated signals (discovery only scans extension classes);

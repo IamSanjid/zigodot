@@ -155,7 +155,7 @@ extension startup.
 
 ```zig
 try registry.addClasses(
-    .{ @import("example.runtime.gen.zig") },
+    .{ @import("runtime.gen.zig") },
     .{ .auto_onready = true, .is_runtime = false },
     .{ .instance_allocator = allocator },
 );
@@ -295,14 +295,14 @@ try godot.registry().addEditorClasses(
   `godot.lifecycle.deinitialize` unregisters it at the same level. No
   `editor_add_plugin`/`editor_remove_plugin` dispatch happens for it, and a
   game process never sees it.
-- The examples are `src/example/TestEditorOnly.zig`
+- The examples are `example/TestEditorOnly.zig`
   (`example_editor.TestEditorOnly`: `Extends = Node`, a `Base` marker),
-  `src/example/TestEditorDock.zig` (`example_editor.TestEditorDock`:
+  `example/TestEditorDock.zig` (`example_editor.TestEditorDock`:
   `Extends = Control`; `InitCallback` sets the control name, and `_enter_tree`
   constructs a `Label` and hands it to the dock with `.take()`), and
-  `src/example/TestInspectorPlugin.zig` (`example_editor.TestInspectorPlugin`:
+  `example/TestInspectorPlugin.zig` (`example_editor.TestInspectorPlugin`:
   `Extends = EditorInspectorPlugin`; only `_canHandle` is declared, and it
-  claims `TestNode`). `src/entrypoint.zig` registers all three in one group;
+  claims `TestNode`). `example/entrypoint.zig` registers all three in one group;
   `TestEditorPlugin` constructs and installs the dock and inspector helpers
   from its plugin lifecycle ([Editor plugins](#editor-plugins)).
 - Helpers are never instantiated or added by the lifecycle: registration only puts
@@ -371,11 +371,11 @@ try godot.registry().addEditorPluginClasses(
   (`godot.singletons.Engine.get().isEditorHint()`); the lifecycle's internal
   helper wraps exactly that binding.
 
-`src/example/TestEditorPlugin.zig` is the minimal example
+`example/TestEditorPlugin.zig` is the minimal example
 (`example_editor.TestEditorPlugin`: `Extends = EditorPlugin`, a `Base` marker,
 `_enter_tree`/`_exit_tree` overrides, and no explicit `GodotClassName`, so the
 class name falls back to the type name `TestEditorPlugin`) and
-`src/entrypoint.zig` keeps its registration in a separate group at the
+`example/entrypoint.zig` keeps its registration in a separate group at the
 `.editor` level.
 
 The example owns the editor helpers it installs: an `Owned(TestEditorDock)`

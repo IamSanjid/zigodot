@@ -595,19 +595,19 @@ editor-only lists and three public entry points:
   lists, so the minimum-level fallback cannot unregister them twice and covers
   ordinary classes only.
 
-`src/example/TestEditorPlugin.zig` is the minimal plugin
+`example/TestEditorPlugin.zig` is the minimal plugin
 (`example_editor.TestEditorPlugin`, no explicit `GodotClassName`): it extends
 `EditorPlugin`, declares a `Base` marker and `_enter_tree`/`_exit_tree`
 overrides, and owns an `Owned(TestEditorDock)` dock plus a
 `Ref(TestInspectorPlugin)` helper. `_enter_tree` installs both
 (`addControlToDock`, `addInspectorPlugin`); `_exit_tree` removes and releases
-both. `src/entrypoint.zig` registers it with `addEditorPluginClasses` at the
-`.editor` level. Helper examples: `src/example/TestEditorOnly.zig`
-(`example_editor.TestEditorOnly`, extends `Node`), `src/example/TestEditorDock.zig`
+both. `example/entrypoint.zig` registers it with `addEditorPluginClasses` at the
+`.editor` level. Helper examples: `example/TestEditorOnly.zig`
+(`example_editor.TestEditorOnly`, extends `Node`), `example/TestEditorDock.zig`
 (extends `Control`; `_enter_tree` adds a `Label` through the `take()` handoff),
 and
-`src/example/TestInspectorPlugin.zig` (extends `EditorInspectorPlugin`; only
-`_canHandle` is declared, claiming `TestNode`). `src/entrypoint.zig` registers
+`example/TestInspectorPlugin.zig` (extends `EditorInspectorPlugin`; only
+`_canHandle` is declared, claiming `TestNode`). `example/entrypoint.zig` registers
 all three in one `addEditorClasses` group, so they exist in the editor and are
 never added as plugins.
 

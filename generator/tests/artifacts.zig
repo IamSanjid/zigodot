@@ -1,7 +1,22 @@
 const extension_api_path = "gd_interface/extension_api.json";
 const interface_json_path = "gd_interface/gdextension_interface.json";
-const bindgen_root = "src/godot/bindings";
-const codegen_root = "src/godot";
+
+const Roots = struct {
+    bindgen: []const u8,
+    codegen: []const u8,
+};
+
+/// Selects the source roots for the repository or generated-project layout at the current directory.
+fn probeRoots(io: Io) Roots {
+    const cwd = Io.Dir.cwd();
+    if (pathExists(io, cwd, "src/godot/godot.zig")) {
+        return .{ .bindgen = "src/godot/bindings", .codegen = "src/godot" };
+    }
+    if (pathExists(io, cwd, "src/godot.zig")) {
+        return .{ .bindgen = "src/bindings", .codegen = "src" };
+    }
+    @panic("tests must run from the repository or a generated project root");
+}
 
 const golden_root = "generator/tests/fixtures/generated/codegen";
 
@@ -139,10 +154,11 @@ test "mid-render failure through the real bindgen run discards staging and prese
 
     const interface_json = try load.loadInterface(arena, io, interface_json_path);
     const schema = try load.loadExtensionApi(arena, io, extension_api_path);
+    const roots = probeRoots(io);
     const fixture_options: bindgen_options = .{
         .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
         .interface_json = interface_json_path,
-        .output_dir = bindgen_root,
+        .output_dir = roots.bindgen,
     };
     const catalog = try bindgen_catalog.BuiltinCatalog.init(arena, io, schema, fixture_options);
     const api = try Api.initWithInterface(
@@ -433,9 +449,11 @@ test "codegen whole-file artifacts render byte-identically twice and match the g
 
     const interface_json = try load.loadInterface(arena, io, interface_json_path);
     const schema = try load.loadExtensionApi(arena, io, extension_api_path);
+    const roots = probeRoots(io);
+
     const options: codegen_options = .{
         .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
-        .output_dir = codegen_root,
+        .output_dir = roots.codegen,
     };
     const builtins = try builtin_catalog.collect(arena, schema, .float_64);
     const api = try Api.initWithInterface(
@@ -490,6 +508,7 @@ test "class and builtin fixture renders are idempotent and match the golden arti
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const io = std.testing.io;
+    const roots = probeRoots(io);
 
     const interface_json = try load.loadInterface(arena, io, interface_json_path);
     const schema = try load.loadExtensionApi(arena, io, extension_api_path);
@@ -501,7 +520,7 @@ test "class and builtin fixture renders are idempotent and match the golden arti
     const bindgen_opts: bindgen_options = .{
         .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
         .interface_json = interface_json_path,
-        .output_dir = bindgen_root,
+        .output_dir = roots.bindgen,
     };
     const bindgen_catalog_entries = try bindgen_catalog.BuiltinCatalog.init(arena, io, schema, bindgen_opts);
     const bindgen_api = try Api.initWithInterface(
@@ -554,7 +573,7 @@ test "class and builtin fixture renders are idempotent and match the golden arti
 
     const codegen_opts: codegen_options = .{
         .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
-        .output_dir = codegen_root,
+        .output_dir = roots.codegen,
     };
     const codegen_catalog_entries = try builtin_catalog.collect(arena, schema, .float_64);
     const codegen_api = try Api.initWithInterface(
@@ -606,6 +625,7 @@ test "planned artifact sets cover the generated trees exactly" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const io = std.testing.io;
+    const roots = probeRoots(io);
 
     const interface_json = try load.loadInterface(arena, io, interface_json_path);
     const schema = try load.loadExtensionApi(arena, io, extension_api_path);
@@ -613,7 +633,7 @@ test "planned artifact sets cover the generated trees exactly" {
     const bindgen_opts: bindgen_options = .{
         .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
         .interface_json = interface_json_path,
-        .output_dir = bindgen_root,
+        .output_dir = roots.bindgen,
     };
     const bindgen_builtins = try bindgen_catalog.BuiltinCatalog.init(arena, io, schema, bindgen_opts);
     const bindgen_api = try Api.initWithInterface(
@@ -635,7 +655,7 @@ test "planned artifact sets cover the generated trees exactly" {
 
     const codegen_opts: codegen_options = .{
         .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
-        .output_dir = codegen_root,
+        .output_dir = roots.codegen,
     };
     const codegen_builtins = try builtin_catalog.collect(arena, schema, .float_64);
     const codegen_api = try Api.initWithInterface(
@@ -661,15 +681,15 @@ test "planned artifact sets cover the generated trees exactly" {
         try std.testing.expectEqualStrings(first, second);
     }
 
-    if (try anyOwnedUnitExists(arena, io, bindgen_root, &bindgen_output.owned_subtrees, &bindgen_output.owned_files)) {
-        const bindgen_actual = try collectOwnedTree(arena, io, bindgen_root, &bindgen_output.owned_subtrees, &bindgen_output.owned_files);
+    if (try anyOwnedUnitExists(arena, io, roots.bindgen, &bindgen_output.owned_subtrees, &bindgen_output.owned_files)) {
+        const bindgen_actual = try collectOwnedTree(arena, io, roots.bindgen, &bindgen_output.owned_subtrees, &bindgen_output.owned_files);
         try artifact_set.verifyPaths(&bindgen_set, bindgen_actual);
-        try expectNonEmptyArtifacts(arena, io, bindgen_root, &bindgen_set);
+        try expectNonEmptyArtifacts(arena, io, roots.bindgen, &bindgen_set);
     }
-    if (try anyOwnedUnitExists(arena, io, codegen_root, &codegen_output.owned_subtrees, &codegen_output.owned_files)) {
-        const codegen_actual = try collectOwnedTree(arena, io, codegen_root, &codegen_output.owned_subtrees, &codegen_output.owned_files);
+    if (try anyOwnedUnitExists(arena, io, roots.codegen, &codegen_output.owned_subtrees, &codegen_output.owned_files)) {
+        const codegen_actual = try collectOwnedTree(arena, io, roots.codegen, &codegen_output.owned_subtrees, &codegen_output.owned_files);
         try artifact_set.verifyPaths(&codegen_set, codegen_actual);
-        try expectNonEmptyArtifacts(arena, io, codegen_root, &codegen_set);
+        try expectNonEmptyArtifacts(arena, io, roots.codegen, &codegen_set);
     }
 }
 
@@ -678,20 +698,21 @@ test "generated codegen tree never imports the retired runtime module" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const io = std.testing.io;
+    const roots = probeRoots(io);
 
-    if (!try anyOwnedUnitExists(arena, io, codegen_root, &codegen_output.owned_subtrees, &codegen_output.owned_files)) {
+    if (!try anyOwnedUnitExists(arena, io, roots.codegen, &codegen_output.owned_subtrees, &codegen_output.owned_files)) {
         return;
     }
 
     const generated = try collectOwnedTree(
         arena,
         io,
-        codegen_root,
+        roots.codegen,
         &codegen_output.owned_subtrees,
         &codegen_output.owned_files,
     );
     for (generated) |path| {
-        const contents = try readFileAt(arena, io, codegen_root, path);
+        const contents = try readFileAt(arena, io, roots.codegen, path);
         try std.testing.expect(std.mem.indexOf(u8, contents, "runtime.zig") == null);
     }
 }

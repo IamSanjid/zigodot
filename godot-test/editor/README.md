@@ -1,7 +1,7 @@
 # Editor-mode live test
 
 Editor-mode coverage has no GDScript runner: the assertions run from the Zig
-fixture at `src/godot/tests/live/live_editor_plugin.zig`, loaded through
+fixture at `src/tests/live/live_editor_plugin.zig`, loaded through
 `godot-test/editor/test_extension.gdextension`. `godot-test/editor/` is a
 standalone Godot project: `project.godot` and the extension descriptor are
 committed, and only the gitignored `lib/` and `.godot/` are written by the

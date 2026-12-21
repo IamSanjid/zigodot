@@ -1,19 +1,19 @@
 .zig-cache/
 zig-pkg/
 zig-out/
-src/godot/bindings/*
+src/bindings/*
 # Expose bindings through `godot.bindings` without hiding the module entry point.
-!src/godot/bindings/bindings.zig
-!src/godot/bindings/lazy.zig
-!src/godot/bindings/tests.zig
+!src/bindings/bindings.zig
+!src/bindings/lazy.zig
+!src/bindings/tests.zig
 # Codegen output: dispatch glue, classes, builtins, and registries
-src/godot/builtins/generated/*.zig
-src/godot/classes/
-src/godot/utility/
-src/godot/constants.zig
-src/godot/enums.zig
-src/godot/native.zig
-src/godot/singletons.zig
+src/builtins/generated/*.zig
+src/classes/
+src/utility/
+src/constants.zig
+src/enums.zig
+src/native.zig
+src/singletons.zig
 # Class-file scanner output (zig build gen / scan)
 **/*.gen.zig
 # Local maintainer notes

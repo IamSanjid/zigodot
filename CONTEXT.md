@@ -16,13 +16,13 @@ Three kinds of files live here:
 - Durable support code: the hand-written layer and its tests, generator,
   build helpers, and reference docs. Users should be able to keep these
   unchanged while they write their game.
-- Package example: `src/entrypoint.zig`, `src/example/`, the two example
-  scans in `build.zig` writing `src/example.runtime.gen.zig` and
-  `src/example.editor.gen.zig`, and their registration. It is a working
+- Package example: `example/entrypoint.zig`, `example/`, the two example
+  scans in `build.zig` writing `example/runtime.gen.zig` and
+  `example/editor.gen.zig`, and their registration. It is a working
   example for this package, not copied into generated projects: `zig build
-  template` always excludes `src/example/` and replaces `src/entrypoint.zig`
-  with the template's own entrypoint. Generated projects get the template's
-  starting scaffold; the default template's single generic runtime scan writes
+  template` always excludes `example/` and writes the template's own
+  `src/entrypoint.zig` in the generated project. Generated projects get the
+  template's starting scaffold; the default template's single generic runtime scan writes
   `src/runtime_classes.gen.zig` (empty until classes are added), and
   `-Dlevel=minimal` keeps bindgen/codegen/gen and the bundle install only while
   `-Dlevel=default` also keeps the test wiring.
@@ -131,11 +131,11 @@ rules that shape this code:
 ## Layout
 
 ```text
-src/entrypoint.zig        package example entry point; replace this
-src/example/              package example classes (runtime, editor helpers, plugins; not copied)
-src/example.runtime.gen.zig  generated runtime class namespace (ignored)
-src/example.editor.gen.zig   generated editor class namespace (ignored)
-src/godot/                hand-written layer plus generated subtrees
+example/entrypoint.zig    package example entry point; replace this
+example/                  package example classes (runtime, editor helpers, plugins; not copied)
+example/runtime.gen.zig   generated runtime class namespace (ignored)
+example/editor.gen.zig    generated editor class namespace (ignored)
+src/                      hand-written layer plus generated subtrees
   dispatcher.zig          process-wide default dispatcher: Default, default(), dispatch()
   lifecycle.zig           registry state and engine class-registration callbacks
   log.zig                 richLogFn for std_options
@@ -422,7 +422,7 @@ annotations.
 
 ## Bootstrap
 
-The example entry point is [src/entrypoint.zig](src/entrypoint.zig). It exports
+The example entry point is [example/entrypoint.zig](example/entrypoint.zig). It exports
 `zigodot_init`, checks the Godot version, calls `godot.init`, registers the
 generated runtime namespace (`example_runtime`), registers the example
 editor-only helper classes (`addEditorClasses`: `TestEditorOnly`,
@@ -442,17 +442,17 @@ build option, and installs the lifecycle initialize/deinitialize callbacks.
 ## Generated class namespaces
 
 An advanced pattern-scanning example runs two scans that write the modules this
-checkout's `src/entrypoint.zig` imports: one collects runtime classes while
+checkout's `example/entrypoint.zig` imports: one collects runtime classes while
 excluding editor/plugin naming, and a second selects editor helpers and plugins
-by file-name pattern from the flat `src/example/`.
+by file-name pattern from the flat `example/`.
 
-- Runtime scan: `src/example.runtime.gen.zig`, for package example extension
+- Runtime scan: `example/runtime.gen.zig`, for package example extension
   runtime classes, ignoring `*Editor*.zig` and `*Plugin.zig`.
-- Editor scan: `src/example.editor.gen.zig`, for package example editor-only
-  helper classes and editor plugins, matching `example/*Editor*.zig` and
-  `example/*Plugin*.zig`.
+- Editor scan: `example/editor.gen.zig`, for package example editor-only
+  helper classes and editor plugins, matching `*Editor*.zig` and
+  `*Plugin*.zig`.
 
-`src/entrypoint.zig` registers the runtime-class module through `addClasses`, the
+`example/entrypoint.zig` registers the runtime-class module through `addClasses`, the
 editor helpers through `addEditorClasses`, and the editor plugin through
 `addEditorPluginClasses`. Both modules are gitignored build artifacts. Patterns,
 ignores, naming, and group registration are in
@@ -817,9 +817,9 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
 
 ## Boundaries
 
-- Bindgen owns `src/godot/bindings` but never generates or overwrites the
+- Bindgen owns `src/bindings` but never generates or overwrites the
   hand-written `bindings.zig`, `lazy.zig`, or `tests.zig` in that root. Codegen
-  writes only its generated subtrees under `src/godot`; it never writes
+  writes only its generated subtrees under `src`; it never writes
   `godot.zig`, `dispatcher.zig`, `lifecycle.zig`, or other hand-written files.
 - The build helpers are host-side project code: `build/godot.zig` owns the
   reusable `addBundle` (dynamic library install plus descriptor rendering and
@@ -833,7 +833,7 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   descriptor-placement option.
 - Generated bindings do not depend on annotations or registration.
 - Engine entry points resolve lazily through the hand-written
-  `src/godot/bindings/lazy.zig`: atomic acquire/release caches for class method
+  `src/bindings/lazy.zig`: atomic acquire/release caches for class method
   binds, builtin methods/constructors/destructors/operators, utility functions,
   and singletons. Generated binding files import the helper relatively and
   declare no mutable entry-point caches; duplicate first-use lookups are allowed.
@@ -861,16 +861,16 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   only, never policy.
 - Codegen does not generate `godot.zig`, `dispatcher.zig`, `lifecycle.zig`, or
   any other hand-written file.
-- Hand-written unit tests live under `src/godot/tests/`;
-  `src/godot/tests.zig` is the root that `zig build test-godot` builds and runs,
+- Hand-written unit tests live under `src/tests/`;
+  `src/tests.zig` is the root that `zig build test-godot` builds and runs,
   importing `tests/all.zig`. Normal tests are compiled in the hand-written test
   module and use relative imports for both the facade and implementation
-  modules; they do not import the `godot` module. `src/godot/tests/live/` is a separate
+  modules; they do not import the `godot` module. `src/tests/live/` is a separate
   dynamic-library source tree for `test-godot-live`, uses the public `godot`
   module, and is not imported by the test root.
 - The bindings module is a separate Zig module, so its hand-written tests have
-  their own root at `src/godot/bindings/tests.zig` (imported by the `test` hook
-  in `src/godot/bindings/bindings.zig`) and their own step,
+  their own root at `src/bindings/tests.zig` (imported by the `test` hook
+  in `src/bindings/bindings.zig`) and their own step,
   `zig build test-bindings`. `lazy.zig` stays implementation-only; its
   fake-dispatcher tests live in `tests.zig`.
 - `zig build test` depends on `test-godot` and `test-bindings`; the project owns
@@ -880,7 +880,7 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   to `test`.
   `test-compile-errors` discovers probe roots by their first-line
   `// @expect ...` directive and compiles one per pinned diagnostic under
-  `src/godot/tests/compile_errors/` with `expect_errors`, so a removed or
+  `src/tests/compile_errors/` with `expect_errors`, so a removed or
   reworded diagnostic fails that step. Probes are excluded from the test root and
   never run. The `test-godot-live*` steps are opt-in,
   host-only (the target must match the build host), and use `-Dgodot_bin` when
@@ -1061,14 +1061,18 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
   this repository checkout's two package example scans are an advanced
   pattern-scanning example: one collects runtime classes while excluding
   editor/plugin naming, and one selects editor helpers and plugins by file-name
-  pattern, writing `src/example.runtime.gen.zig` and
-  `src/example.editor.gen.zig`. `zig build gen` (or `zig build scan`) generates
+  pattern, writing `example/runtime.gen.zig` and
+  `example/editor.gen.zig`. `zig build gen` (or `zig build scan`) generates
   the configured modules.
 - Template generation is implemented by `zig build template`: it copies
-  `build/`, `gd_interface/`, `generator/`, and `src/` except `src/entrypoint.zig`
-  and the package example `src/example/`, then writes the root project files
-  with a fresh name, fingerprint, and entry symbol from the selected template's
-  own entrypoint. It writes no `.gdextension`: the copy's `build.zig` calls
+  `build/`, `gd_interface/`, `generator/`, and the core tree (`src/` in a
+  new-layout checkout lands at `src/godot/` in the generated project; a legacy
+  `src/godot/` checkout is copied as-is); the package example `example/` is
+  never copied. It then writes the root project files, including the selected
+  template's own `src/entrypoint.zig` and `.gitignore` (`-Dlevel=minimal` omits
+  the generated project's `src/godot/tests/` and `src/godot/tests.zig`), with a
+  fresh name, fingerprint, and entry symbol. It writes no `.gdextension`: the copy's
+  `build.zig` calls
   `addBundle` to render the descriptor and attaches the returned step to the
   install step, and the bundle root is chosen with Zig's `--prefix`. The
   contract is

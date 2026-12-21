@@ -26,7 +26,7 @@ pub fn _physicsProcessFoo(delta: f32) void {
 `zig build scan` / `class_files.scanAndGenerate` finds `.zig` files containing `pub const Extends =` with configurable excludes and generates a namespace module.
 
 
-the `src/godot/bindings` for internal classes and their methods + op will try to follow this format:
+the `src/bindings` for internal classes and their methods + op will try to follow this format:
 ```zig
     pub fn getSupport(dispatcher: anytype, self: *const Aabb, p_direction: Vector3) Vector3 {
         var args: [1]c.GDExtensionConstTypePtr = undefined;

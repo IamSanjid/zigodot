@@ -20,7 +20,7 @@ where it adopts or transfers the handle. It declares `Element` (or
 ## Representation
 
 Each wrapper is a normal Zig value type in
-[src/godot/collections.zig](../../src/godot/collections.zig) with one public
+[src/collections.zig](../../src/collections.zig) with one public
 `inner: builtins.Array`/`builtins.Dictionary` handle, an `Element` (or
 `Key`/`Value`) type declaration for the plain element types, and a private
 `Conversion` marker whose declaration name is free (`GodotConversion` here).

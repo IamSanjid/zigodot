@@ -13,7 +13,7 @@ engine-signal descriptors. See
 
 The constructors are thin aliases on the generated `Callable`: the
 implementation is the internal hand-written
-[callable.zig](../../src/godot/callable.zig) module, and no policy lives in
+[callable.zig](../../src/callable.zig) module, and no policy lives in
 generated output. See
 [architecture.md#dependency-direction](architecture.md#dependency-direction).
 
@@ -57,7 +57,7 @@ The member constructors take the allocator, the borrowed `target`, the comptime
 `method`, an optional borrowed `object` for the object form, and one comptime
 `options` struct holding exactly the `fromClosure` callable options. There is no
 nested `.callable_options` field and no member spec struct; the field contracts
-are on the constructors in [callable.zig](../../src/godot/callable.zig).
+are on the constructors in [callable.zig](../../src/callable.zig).
 
 All forms fail on allocation failure.
 

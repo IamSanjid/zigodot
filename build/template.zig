@@ -3,14 +3,14 @@ pub const Options = struct {
     level: Level = .default,
     template_manifest: []const u8 = "./build.zig.zon",
     outdir: ?[]const u8 = null,
-    /// Project-specific paths to omit from the copy. The generic template
-    /// helper always skips the root entrypoint and the package example; other
-    /// scaffold-specific paths belong to the caller's build.zig.
+    /// Project-specific paths to omit from the copy. Scaffold-specific paths
+    /// belong to the caller's build.zig.
     extra_ignores: []const []const u8 = &.{},
     optimize: std.lang.Optimize = .debug,
 };
 
 const gitignore = @embedFile("../.gitignore");
+const template_gitignore = @embedFile("templates/.gitignore");
 
 pub fn gen(b: *std.Build, options: Options) *std.Build.Step {
     const casez = b.dependency("casez", .{}).module("casez");
@@ -33,14 +33,14 @@ pub fn gen(b: *std.Build, options: Options) *std.Build.Step {
         .readme = readme,
         .build_zig = @embedFile("templates/default/build.zig"),
         .entrypoint = @embedFile("templates/default/entrypoint.zig"),
-        .gitignore = gitignore,
+        .gitignore = template_gitignore,
         .gitattributes = gitattributes,
     });
     templates.addOption(Template, "minimal", .{
         .readme = readme,
         .build_zig = @embedFile("templates/minimal/build.zig"),
         .entrypoint = @embedFile("templates/minimal/entrypoint.zig"),
-        .gitignore = gitignore,
+        .gitignore = template_gitignore,
         .gitattributes = gitattributes,
     });
 
@@ -70,9 +70,6 @@ pub fn gen(b: *std.Build, options: Options) *std.Build.Step {
     run.addArg(@tagName(options.level));
     run.addArg(outdir);
     run.addArgs(options.extra_ignores);
-    // some default extra ingores
-    run.addArg("src/entrypoint.zig");
-    run.addArg("src/example/");
     // user provided extra_ignores
     run.addPassthruArgs();
 

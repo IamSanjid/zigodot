@@ -18,7 +18,7 @@ build contract.
   output directories. Its generated-tree check validates the source tree, so a
   stale source tree does not gate package/module builds by design.
 - The repository layer roots are fixed constants in `build.zig`: bindgen at
-  `src/godot/bindings` and codegen at `src/godot`. Package/module builds stage
+  `src/bindings` and codegen at `src`. Package/module builds stage
   durable files from those fixed roots and overlay each backend's generated
   output in the cache; the bindgen layer root is independent of the codegen
   root. `-Dbindgen_output_dir` and `-Dcodegen_output_dir` control only the
@@ -61,15 +61,15 @@ build contract.
 | Step | Writes | Notes |
 |---|---|---|
 | `zig build` | install prefix (`zig-out` by default) | Generates cached bindgen/codegen trees on demand from the declared inputs and stages them with durable layer files; no source-tree `zig build gen` is needed for bindings/codegen. The repository checkout's package example imports the two gitignored scan namespaces, so a fresh checkout runs `zig build scan` (or `zig build gen`) once before `zig build`. A generated project copy starts without generated output: run `zig build gen` first; the default template's single runtime scan writes `src/runtime_classes.gen.zig` (empty until classes are added), while `-Dlevel=minimal` has no scan or registration, and both levels omit the package example. Installs the extension bundle through `godot_build.addBundle` (the root `build.zig` attaches the returned step): `<prefix>/<library>.gdextension` at the prefix root plus the dynamic library in `<prefix>/bin` on Windows (DLL and PDB) or `<prefix>/lib` otherwise (macOS, Linux, wasm32). Pass Zig's standard `--prefix` to choose the bundle root. |
-| `zig build template` | the `-Doutdir` tree | Generates a new project copy from this checkout: copies `build/`, `gd_interface/`, `generator/`, and `src/` except `src/entrypoint.zig` and the package example `src/example/`, writes the root template files and the selected template's own entrypoint, writes no `.gdextension`, and never copies generated output. See [Project generation](#project-generation). |
+| `zig build template` | the `-Doutdir` tree | Generates a new project copy from this checkout: copies `build/`, `gd_interface/`, `generator/`, and the core tree (this checkout's `src/` is written as `src/godot/`; a legacy checkout's `src/godot/` is copied as-is), writes the root template files, the template's own `src/entrypoint.zig` and `.gitignore`, writes no `.gdextension`, and never copies generated output or the package example `example/`. See [Project generation](#project-generation). |
 | `zig build gen` | bindgen + codegen output + configured class-file namespaces | Explicit source-tree generation route; uses `bindgen_output_dir`/`codegen_output_dir`. Also runs the post-generation check: the persisted ownership manifests must match the plans and the generated trees. |
 | `zig build bindgen` | raw generated bindings | Manual source-tree bindgen only; uses `bindgen_output_dir`. |
 | `zig build codegen` | codegen output | Manual source-tree codegen only (no bindgen); uses `codegen_output_dir`. `zig build gen` runs both backends. |
 | `zig build scan` | configured class-file namespaces | The repository checkout's package example has two scans in `build.zig`; the default template has one generic runtime scan writing `src/runtime_classes.gen.zig`; `minimal` has none. Needed once on a fresh checkout or default copy before `zig build`. |
 | `zig build test-gen` | generator test binary | Host-side generator tests. Pass `-Dtest-filter=<text>` to run matching tests only. |
-| `zig build test-bindings` | bindings test binary | Hand-written bindings-layer tests: `src/godot/bindings/tests.zig` is the test root (imported by the hand-written `bindings.zig` hook) and covers the atomic lazy entry-point helpers in `lazy.zig`. It builds the staged bindings module (cached bindgen output over durable layer files) without running source-tree generation. Kept separate from `test-godot` because the bindings module is a separate Zig module. The action is built by `build/tests.zig`. |
-| `zig build test-godot` | test binary | Hand-written layer tests: builds and runs the staged `tests.zig` (the durable copy from `src/godot`, which imports `tests/all.zig`) against the staged generated modules; no source-tree generation runs. The action is built by `build/tests.zig`. |
-| `zig build test-compile-errors` | nothing (analysis only) | Compiles one probe root per pinned diagnostic under `src/godot/tests/compile_errors/` with `expect_errors`; passes only when the expected text matches. Step defined in `build.zig`; probes built by `build/tests.zig`. |
+| `zig build test-bindings` | bindings test binary | Hand-written bindings-layer tests: `src/bindings/tests.zig` is the test root (imported by the hand-written `bindings.zig` hook) and covers the atomic lazy entry-point helpers in `lazy.zig`. It builds the staged bindings module (cached bindgen output over durable layer files) without running source-tree generation. Kept separate from `test-godot` because the bindings module is a separate Zig module. The action is built by `build/tests.zig`. |
+| `zig build test-godot` | test binary | Hand-written layer tests: builds and runs the staged `tests.zig` (the durable copy from `src`, which imports `tests/all.zig`) against the staged generated modules; no source-tree generation runs. The action is built by `build/tests.zig`. |
+| `zig build test-compile-errors` | nothing (analysis only) | Compiles one probe root per pinned diagnostic under `src/tests/compile_errors/` with `expect_errors`; passes only when the expected text matches. Step defined in `build.zig`; probes built by `build/tests.zig`. |
 | `zig build test-godot-live-runtime` | `godot-test/runtime/lib` | Optional game-process live smoke test. Uses `-Dgodot_bin` or searches PATH, requires the host target, builds a separate dynamic library, installs it into the ignored `godot-test/runtime/lib/`, seeds the ignored `godot-test/runtime/.godot/extension_list.cfg`, then runs the `godot-test/runtime/` GDScript suites headlessly and requires the `LIVE TESTS PASSED` stderr marker and exit code 0. Not part of `test`; step defined in `build.zig`, action built by `build/tests.zig`. |
 | `zig build test-godot-live-editor` | `godot-test/editor/lib` | Optional editor-mode live test, independent of the runtime step: the same built library installed into the ignored `godot-test/editor/lib/`, with that project's ignored `.godot/extension_list.cfg` seeded, run in a headless editor and requiring the `EDITOR TESTS PASSED` stderr marker and exit code 0. Not part of `test`; step defined in `build.zig`, action built by `build/tests.zig`. |
 | `zig build test-godot-live` | both live projects | Both halves, each in its own committed project: the game-process suites in `godot-test/runtime/` plus the headless-editor plugin test in `godot-test/editor/`. The projects are independent (each run writes only its own `.godot/` and `lib/`), so the two runs are concurrent rather than serialized. |
@@ -93,8 +93,8 @@ is that `zig build test` depends on `test-godot` and `test-bindings`;
 `test-compile-errors` plus the three `test-godot-live*` steps are opt-in
 template self-tests that `test` and `test-godot` never depend on. The staged tree
 contains the durable `tests.zig`/`tests/` copy from the fixed codegen layer
-`src/godot` plus codegen output, and the bindings module roots at the fixed
-bindgen layer `src/godot/bindings`; `-Dbindgen_output_dir`/
+`src` plus codegen output, and the bindings module roots at the fixed
+bindgen layer `src/bindings`; `-Dbindgen_output_dir`/
 `-Dcodegen_output_dir` do not affect the staged modules or their tests.
 The test steps consume the same staged trees as `zig build` and do not run
 source-tree generation.
@@ -127,7 +127,7 @@ the template drops template self-tests by:
 
 ### Compile-failure probes
 
-`src/godot/tests/compile_errors/` holds standalone test roots, one per pinned
+`src/tests/compile_errors/` holds standalone test roots, one per pinned
 diagnostic. `zig build test-compile-errors` builds each with
 `std.Build.Step.Compile.expect_errors`, which succeeds only when compilation
 fails with the expected diagnostic text, so a deleted or reworded diagnostic
@@ -176,7 +176,7 @@ zig build test-godot-live -Dgodot_bin=/path/to/godot
   architecture because a local Godot process loads the built library. A
   cross-target request fails with a diagnostic.
 - They build a dynamic library named `test_extension` from
-  `src/godot/tests/live/entrypoint.zig`. That file only exports the entry symbol
+  `src/tests/live/entrypoint.zig`. That file only exports the entry symbol
   and registers fixture classes; `live_node.zig`, `live_methods.zig`,
   `live_abstract.zig`, `live_owned_node.zig`, `live_typed_node.zig`,
   `live_resource.zig`, `live_callable.zig`, `live_editor_plugin.zig`,
@@ -354,7 +354,7 @@ const godot_build = @import("build/godot.zig");
 const lib = b.addLibrary(.{
     .name = "my_extension",
     .root_module = b.createModule(.{
-        .root_source_file = b.path("src/entrypoint.zig"),
+        .root_source_file = b.path("example/entrypoint.zig"),
         .imports = &.{.{ .name = "godot", .module = godot }},
         .target = target,
         .optimize = optimize,
@@ -403,8 +403,8 @@ choose the bundle root with `--prefix`.
 | `-Dinterface_json` | `gd_interface/gdextension_interface.json` | GDExtension interface JSON input. |
 | `-Dextension_api_json` | `gd_interface/extension_api.json` | Godot extension API JSON input. |
 | `-Dbuild_configuration` | target pointer width | `float_32`/`float_64`/`double_32`/`double_64` layout configuration. Must match the engine precision. |
-| `-Dbindgen_output_dir` | `src/godot/bindings` | Source-tree output directory for the manual `zig build bindgen`/`gen` route only; must contain the hand-written `bindings.zig` module root plus its `lazy.zig`/`tests.zig` support files. Package/module builds ignore this option and stage the fixed repository bindgen layer `src/godot/bindings` under the cache. |
-| `-Dcodegen_output_dir` | `src/godot` | Source-tree output directory for the manual `zig build codegen`/`gen` route only; must contain `dispatcher.zig`, `godot.zig`, and `naming.zig` (plus the rest of the hand-written modules). Package/module builds ignore this option and stage the fixed repository codegen layer `src/godot` (with the nested bindgen layer staged separately); `naming.zig` also comes from `src/godot`. Generated code imports hand-written files at fixed relative depths; hand-written tests are separate under `src/godot/tests/`. |
+| `-Dbindgen_output_dir` | `src/bindings` | Source-tree output directory for the manual `zig build bindgen`/`gen` route only; must contain the hand-written `bindings.zig` module root plus its `lazy.zig`/`tests.zig` support files. Package/module builds ignore this option and stage the fixed repository bindgen layer `src/bindings` under the cache. |
+| `-Dcodegen_output_dir` | `src` | Source-tree output directory for the manual `zig build codegen`/`gen` route only; must contain `dispatcher.zig`, `godot.zig`, and `naming.zig` (plus the rest of the hand-written modules). Package/module builds ignore this option and stage the fixed repository codegen layer `src` (with the nested bindgen layer staged separately); `naming.zig` also comes from `src`. Generated code imports hand-written files at fixed relative depths; hand-written tests are separate under `src/tests/`. |
 | `-Dinterface_import` | `godot_interface` | Module name generated bindings use for the translated interface. |
 | `-Dmember_init` | `zero` | Initialization of generated extern struct members. |
 | `-Dstrip_deprecation` | `false` | Strip deprecated interface/API members from generated output. |
@@ -432,22 +432,23 @@ do not reuse a generated tree across different configurations.
 The defaults are:
 
 ```text
-src/godot/bindings/          generated raw ABI + hand-written bindings.zig/lazy.zig/tests.zig
-src/godot/classes/           generated class wrappers
-src/godot/builtins/generated/
-src/godot/utility/
-src/godot/constants.zig
-src/godot/enums.zig
-src/godot/native.zig
-src/godot/singletons.zig
-src/example.runtime.gen.zig  generated runtime class namespace (package example)
-src/example.editor.gen.zig   generated editor class namespace (package example)
+src/bindings/          generated raw ABI + hand-written bindings.zig/lazy.zig/tests.zig
+src/classes/           generated class wrappers
+src/builtins/generated/
+src/utility/
+src/constants.zig
+src/enums.zig
+src/native.zig
+src/singletons.zig
+example/runtime.gen.zig  generated runtime class namespace (package example)
+example/editor.gen.zig   generated editor class namespace (package example)
 ```
 
 The template generator uses the repository `.gitignore` as its copy filter and
-always omits `src/entrypoint.zig` and the package example `src/example/`, so a
+writes the template's own `src/entrypoint.zig` and `.gitignore`; the package
+example `example/` is outside the copied trees, so a
 generated project starts without this output or the package example and keeps
-the default ignore rules. The default template's own scan writes
+the template's ignore rules. The default template's own scan writes
 `src/runtime_classes.gen.zig`. See
 [Generated-output policy for a template copy](#generated-output-policy-for-a-template-copy).
 
@@ -455,12 +456,12 @@ The repository has two fixed layer roots, not two arbitrary output folders.
 Package/module builds always stage these roots; the `*_output_dir` options
 select only where the manual source-tree generation route writes:
 
-- `src/godot/bindings` is the bindgen layer: the bindgen tree includes the
+- `src/bindings` is the bindgen layer: the bindgen tree includes the
   hand-written `bindings.zig` module entry point and its `lazy.zig`/`tests.zig`
   support files. Generated binding files import `lazy.zig` relatively. Cached
   staging builds the bindings module from this layer's durable files plus
   cached bindgen output, independently of the codegen stage root.
-- `src/godot` is the codegen layer and the parent of the hand-written layer
+- `src` is the codegen layer and the parent of the hand-written layer
   (`dispatcher.zig`, `lifecycle.zig`, `log.zig`, `godot.zig`, `naming.zig`,
   `abi.zig`, `ptrcall.zig`, `conversion.zig`, `signal.zig`, and the other
   hand-written modules), because generated imports are relative to that layout.
@@ -470,8 +471,8 @@ select only where the manual source-tree generation route writes:
   before overlaying codegen output; the nested bindgen layer is not copied into
   the codegen stage.
 - Hand-written tests are not part of either layer root; they are
-  committed source under `src/godot/tests/`. The bindings module's tests are the
-  exception: they live at `src/godot/bindings/tests.zig` beside the
+  committed source under `src/tests/`. The bindings module's tests are the
+  exception: they live at `src/bindings/tests.zig` beside the
   module they test.
 
 The repository `.gitignore` knows only the fixed layer paths; overriding
@@ -525,7 +526,7 @@ JSON inputs also invalidates the cached build stage directly; no prior
 Generation deletes generated files that the previous ownership manifest owned
 and the new plan no longer contains, and prunes the directories that empty. It
 never deletes hand-written files. When changing versions, remove the generated
-subtrees first while preserving `src/godot/bindings/bindings.zig`, `lazy.zig`,
+subtrees first while preserving `src/bindings/bindings.zig`, `lazy.zig`,
 `tests.zig`, and the hand-written builtin files, then regenerate. Update the
 descriptor's `compatibility_minimum` and the entrypoint version check together
 with the inputs you actually ship:
@@ -592,7 +593,7 @@ Options:
 |---|---|---|
 | `-Doutdir` | yes | Destination directory. It must be empty or nonexistent; it is created recursively. Without it the step fails. |
 | `-Dname` | no | Project name; defaults to the outdir basename. `${Name}` keeps the given spelling; `${NameIdent}` is the same name converted to snake_case for the package name, entry symbol, and the generated library/descriptor name. |
-| `-Dlevel` | no | `default` (default) keeps the template's generic runtime scan/registration and test wiring; `minimal` keeps bindgen/codegen/gen and the bundle install only and also omits `src/godot/tests/` and `src/godot/tests.zig`, supplied by this repository's `build.zig` as `extra_ignores`. Both levels always exclude the package example `src/example/`. |
+| `-Dlevel` | no | `default` (default) keeps the template's generic runtime scan/registration and test wiring; `minimal` keeps bindgen/codegen/gen and the bundle install only and also omits the generated project's `src/godot/tests/` and `src/godot/tests.zig`, supplied by this repository's `build.zig` as source-side `src/tests/` and `src/tests.zig` `extra_ignores`. Both levels never copy the package example `example/` (it is outside the copied trees). |
 
 Descriptor placement is not a template option: the generated project passes
 its library to `addBundle` and exposes `-Dcompatibility_minimum` (default
@@ -603,13 +604,15 @@ bundle root is Zig's standard `--prefix`. There is no `-Dinstall_dir`,
 Behavior:
 
 1. It copies the repository-relative subtrees `build/`, `gd_interface/`,
-   `generator/`, and `src/`, skipping paths matched by the repository
-   `.gitignore` (caches, `zig-pkg/`, `zig-out/`, generated bindings/codegen
-   trees, `*.gen.zig`) and always skipping `src/entrypoint.zig` and the package
-   example `src/example/`.
+   `generator/`, and the core tree (`src/` from a new-layout checkout, written
+   to the copy as `src/godot/`; a legacy checkout's `src/godot/` is copied
+   as-is), skipping paths matched by the repository `.gitignore` (caches,
+   `zig-pkg/`, `zig-out/`, generated bindings/codegen trees, `*.gen.zig`). The
+   package example `example/` is never copied (it is outside the copied trees).
 2. It writes `README.md`, `build.zig`, `build.zig.zon`, the template's own
    `src/entrypoint.zig`, `.gitignore`, and `.gitattributes`, and no
-   `.gdextension`. Template text substitutes `${Name}`, `${NameIdent}`,
+   `.gdextension`. The written `.gitignore` is the template's own
+   (`build/templates/.gitignore`), already in the `src/godot` layout. Template text substitutes `${Name}`, `${NameIdent}`,
    `${Fingerprint}`, and `${CurrentZigVersion}`, so every copy gets a fresh
    `.fingerprint`, package name, minimum Zig version, and `<NameIdent>_init`
    entry symbol. The copy's `build.zig` renders the descriptor at install time
@@ -620,11 +623,13 @@ Behavior:
    `src/runtime_classes.gen.zig` (empty until the project adds classes), the
    entrypoint registering `runtime_classes`, and the template test wiring;
    `minimal` writes the minimal entrypoint and `build.zig` with
-   bindgen/codegen/gen and the bundle install only, and also omits
-   `src/godot/tests/` and `src/godot/tests.zig`. The generic
-   `build/template.zig` helper always skips `src/entrypoint.zig` and
-   `src/example/`; the minimal test ignores come from this repository's
-   `build.zig` `extra_ignores`, so a generated copy's own template step passes
+   bindgen/codegen/gen and the bundle install only, and also omits the generated
+   project's `src/godot/tests/` and `src/godot/tests.zig`. The generic
+   `build/template.zig` helper copies the core tree and writes its own
+   `src/entrypoint.zig`; the package example `example/` is outside the copied
+   trees. The minimal test ignores come from this repository's
+   `build.zig` `extra_ignores` (`src/tests/` and `src/tests.zig` on the source
+   side), so a generated copy's own template step passes
    only the helper defaults and its level-specific ignores.
 4. The copy starts without generated output: run `zig build gen` and then
    `zig build --prefix <bundle-root>` in the `-Doutdir` copy. The default copy's
@@ -647,7 +652,7 @@ Limits:
 
 Manual fallback (forking without the generator): copy the tree yourself after
 `zig build gen`, keep the generator inputs, omit the package example
-`src/example/` and repository entrypoint, and rewrite the package
+`example/` (which contains the repository entrypoint), and rewrite the package
 name/fingerprint, the `.entry_symbol` passed to `godot_build.addBundle` in
 `build.zig`, and the scan wiring for your own classes.
 Install with `zig build --prefix <bundle-root>` so the descriptor is rendered

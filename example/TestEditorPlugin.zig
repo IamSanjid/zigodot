@@ -1,6 +1,6 @@
 //! Minimal editor plugin example: logs its tree lifecycle and adds a dock and
 //! an inspector plugin. It is registered only inside the editor; see
-//! `src/entrypoint.zig`.
+//! `example/entrypoint.zig`.
 
 pub const Extends = godot.classes.editor.EditorPlugin;
 

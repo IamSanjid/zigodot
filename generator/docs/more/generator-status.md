@@ -161,8 +161,8 @@ set, so a clean-checkout check is still deferred.
 
 ### Generated formatting
 
-Generated output is not formatted: `zig fmt --check src/godot` fails for 2,205
-of the 2,448 `.zig` files under `src/godot` on the current tree. Formatting
+Generated output is not formatted: `zig fmt --check src` fails for 2,205
+of the 2,449 `.zig` files under `src` on the current tree. Formatting
 policy belongs to the deferred generated-code validation work; only the
 hand-written sources under `generator/` are kept formatted.
 
