@@ -303,6 +303,7 @@ pub const BundleOptions = struct {
     reloadable: bool = true,
     dest_dir: std.Build.Step.InstallArtifact.Options.Dir = .default,
     descriptor_dir: ?std.Build.InstallDir = .prefix, // null: install no descriptor
+    descriptor_name: ?[]const u8 = null,           // defaults to the library name
 };
 
 pub fn addBundle(b: *std.Build, library: *std.Build.Step.Compile, options: BundleOptions) *std.Build.Step;
@@ -312,11 +313,12 @@ pub fn addBundle(b: *std.Build, library: *std.Build.Step.Compile, options: Bundl
   With the default `dest_dir` that means Zig's standard rules: `bin/` on
   Windows (DLL with its PDB) and `lib/` otherwise (macOS, Linux, wasm32).
   `.disabled` installs no library and no descriptor.
-- The descriptor installs as `<LibraryName>.gdextension` at `descriptor_dir`
-  (the install-prefix root by default) through a standard install-file step.
-  `descriptor_dir = null` installs no descriptor, for a project that commits
-  its own. Both `dest_dir` and `descriptor_dir` accept `custom` paths relative
-  to the prefix; the prefix itself comes from `--prefix`.
+- The descriptor installs as `<descriptor_name>.gdextension` (the library name
+  by default) at `descriptor_dir` (the install-prefix root by default) through a
+  standard install-file step. Its `[libraries]` entries always reference the
+  library. `descriptor_dir = null` installs no descriptor, for a project that
+  commits its own. Both `dest_dir` and `descriptor_dir` accept `custom` paths
+  relative to the prefix; the prefix itself comes from `--prefix`.
 - `addBundle` renders `build/templates/.gdextension` at configure time,
   substituting `${EntrySymbol}`, `${CompatibilityMinimum}`, `${Reloadable}`,
   `${LibraryName}`, and the `${BinDir}`/`${LibDir}` path prefixes. Those

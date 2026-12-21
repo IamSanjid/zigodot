@@ -83,6 +83,9 @@ pub const BundleOptions = struct {
     compatibility_minimum: []const u8 = "4.7.2",
     /// Allow the editor to hot-reload the library.
     reloadable: bool = true,
+    /// Descriptor file stem; null uses the library name. The `[libraries]`
+    /// entries always reference the library.
+    descriptor_name: ?[]const u8 = null,
     /// Library install destination, with `InstallArtifact` semantics.
     /// `.default` keeps Zig's standard rules: `bin/` for the Windows DLL and
     /// `lib/` otherwise. `.disabled` installs no library and no descriptor.
@@ -114,13 +117,20 @@ pub fn addBundle(
         else => options.descriptor_dir orelse return &install_library.step,
     };
 
-    const descriptor_name = b.fmt("{s}.gdextension", .{library.name});
+    const descriptor_name = b.fmt(
+        "{s}.gdextension",
+        .{options.descriptor_name orelse library.name},
+    );
     const files = b.addWriteFiles();
     const descriptor = files.add(
         descriptor_name,
         renderDescriptor(b, library.name, options, descriptor_dir),
     );
-    const install_descriptor = b.addInstallFileWithDir(descriptor, descriptor_dir, descriptor_name);
+    const install_descriptor = b.addInstallFileWithDir(
+        descriptor,
+        descriptor_dir,
+        descriptor_name,
+    );
 
     install_descriptor.step.dependOn(&install_library.step);
     return &install_descriptor.step;
