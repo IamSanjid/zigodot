@@ -140,7 +140,7 @@ test "mid-render failure through the real bindgen run discards staging and prese
     const interface_json = try load.loadInterface(arena, io, interface_json_path);
     const schema = try load.loadExtensionApi(arena, io, extension_api_path);
     const fixture_options: bindgen_options = .{
-        .api = .{ .extension_api_json = extension_api_path, .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
         .interface_json = interface_json_path,
         .output_dir = bindgen_root,
     };
@@ -434,7 +434,7 @@ test "codegen whole-file artifacts render byte-identically twice and match the g
     const interface_json = try load.loadInterface(arena, io, interface_json_path);
     const schema = try load.loadExtensionApi(arena, io, extension_api_path);
     const options: codegen_options = .{
-        .api = .{ .extension_api_json = extension_api_path, .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
         .output_dir = codegen_root,
     };
     const builtins = try builtin_catalog.collect(arena, schema, .float_64);
@@ -499,7 +499,7 @@ test "class and builtin fixture renders are idempotent and match the golden arti
     const tmp_root = try tmpRoot(arena, &tmp);
 
     const bindgen_opts: bindgen_options = .{
-        .api = .{ .extension_api_json = extension_api_path, .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
         .interface_json = interface_json_path,
         .output_dir = bindgen_root,
     };
@@ -553,7 +553,7 @@ test "class and builtin fixture renders are idempotent and match the golden arti
     try expectGolden(arena, io, bindgen_runs[0], bindgen_golden_root, "classes/core/script_language.zig");
 
     const codegen_opts: codegen_options = .{
-        .api = .{ .extension_api_json = extension_api_path, .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
         .output_dir = codegen_root,
     };
     const codegen_catalog_entries = try builtin_catalog.collect(arena, schema, .float_64);
@@ -611,7 +611,7 @@ test "planned artifact sets cover the generated trees exactly" {
     const schema = try load.loadExtensionApi(arena, io, extension_api_path);
 
     const bindgen_opts: bindgen_options = .{
-        .api = .{ .extension_api_json = extension_api_path, .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
         .interface_json = interface_json_path,
         .output_dir = bindgen_root,
     };
@@ -634,7 +634,7 @@ test "planned artifact sets cover the generated trees exactly" {
     try std.testing.expect(bindgen_set.count() > 0);
 
     const codegen_opts: codegen_options = .{
-        .api = .{ .extension_api_json = extension_api_path, .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = extension_api_path, .build_configuration = .float_64 },
         .output_dir = codegen_root,
     };
     const codegen_builtins = try builtin_catalog.collect(arena, schema, .float_64);

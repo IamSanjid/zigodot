@@ -9,7 +9,7 @@ pub fn build(
     options: Options,
     templates: *const template_mod.Set,
 ) !plan.Plan {
-    const config = options.api.builtin_build_conf;
+    const config = options.api.build_configuration;
     const real_name = config.realTypeName();
 
     var pool: TypePool = .init(arena);

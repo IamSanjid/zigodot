@@ -214,7 +214,7 @@ test "planning fails closed on unknown native member types" {
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_64 },
         .interface_json = "interface.json",
         .output_dir = "out",
     };
@@ -239,7 +239,7 @@ test "planning fails closed on unknown singleton types" {
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_64 },
         .interface_json = "interface.json",
         .output_dir = "out",
     };
@@ -322,7 +322,7 @@ test "build resolves layout, scalars, enums, imports and globals" {
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_64 },
         .interface_json = "interface.json",
         .output_dir = "out",
     };
@@ -466,7 +466,7 @@ test "build resolves native members, singletons and utility signatures" {
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_64 },
         .interface_json = "interface.json",
         .output_dir = "out",
     };
@@ -649,7 +649,7 @@ test "build plans class shells, own wrappers and inherited forwarders" {
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_64 },
         .interface_json = "interface.json",
         .output_dir = "out",
     };

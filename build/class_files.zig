@@ -13,16 +13,17 @@ pub const ScanOptions = struct {
     /// Generated codegen classes also declare `Extends`, so exclude the
     /// hand-written layer when scanning the whole `src` tree.
     ignores: []const []const u8 = &.{"**/*.gen.zig"},
+    /// Working directory for the scan; null leaves the build default.
+    cwd: ?std.Build.LazyPath = null,
 };
 
 /// Adds a build step that scans `sub_path` and writes `generated_module_path`.
 pub fn scanAndGenerate(b: *Build, sub_path: []const u8, options: ScanOptions) *Build.Step.Run {
     const zlob = b.dependency("zlob", .{
         .target = b.graph.host,
-        .optimize = .fast, // zlob needs to be as fast as possible
+        .optimize = .fast,
         .@"static-only" = true,
     }).module("zlob");
-
     const class_files_scan_and_gen = b.addExecutable(.{
         .name = "class_files_scan_and_gen",
         .root_module = b.createModule(.{
@@ -38,7 +39,7 @@ pub fn scanAndGenerate(b: *Build, sub_path: []const u8, options: ScanOptions) *B
     const run = b.addRunArtifact(class_files_scan_and_gen);
     run.has_side_effects = true;
     run.stdio = .inherit;
-    run.setCwd(b.path("."));
+    if (options.cwd) |cwd| run.setCwd(cwd);
     run.addDirectoryArg2(std.Build.LazyPath.cache_root, .{ .make_absolute = true });
     run.addDirectoryArg2(b.path(sub_path), .{ .make_absolute = true });
     // The scanner writes this path; the absolute file arg keeps path

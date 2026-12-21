@@ -2,8 +2,7 @@
 
 Codegen emits the automatic-dispatch layer: its wrappers call
 `dispatcher.default()` and convert between codegen-facing types and binding
-types. `--out-dir` / `--output-dir` is required, `--out-dir` being canonical;
-there is no fixed output path.
+types. `--output-dir` is required; there is no fixed output path.
 
 Codegen resolves and verifies its render plan before creating the output root,
 then `dispatch.zig` walks the plan's tagged declaration list. Renderers emit

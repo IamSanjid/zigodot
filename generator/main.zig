@@ -1,3 +1,19 @@
+pub const std_options: std.Options = .{ .logFn = logFn };
+
+// global silent no need to manuall disable on each "sub-command" options
+var silent: bool = false;
+
+fn logFn(
+    comptime message_level: std.log.Level,
+    comptime scope: @EnumLiteral(),
+    comptime format: []const u8,
+    args: anytype,
+) void {
+    // errors get special treatment.
+    if (message_level != .err and silent) return;
+    return std.log.defaultLog(message_level, scope, format, args);
+}
+
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
@@ -18,6 +34,13 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
+    for (args) |arg| {
+        if (std.mem.eql(u8, arg, "--silent") or std.mem.eql(u8, arg, "-s")) {
+            silent = true;
+            break;
+        }
+    }
+
     const command = args[1];
     if (std.mem.eql(u8, command, "bindgen")) {
         return bindgen.run(arena, init.io, args[2..]);
@@ -35,7 +58,7 @@ fn writeUsage() !void {
     std.debug.print(
         \\Usage:
         \\  generator bindgen --interface-json=<path> --extension-api-json=<path> --output-dir=<path> [--cache-root=<path>]
-        \\  generator codegen --extension-api-json=<path> --out-dir=<path> [--interface-json=<path>] [--cache-root=<path>]
+        \\  generator codegen --extension-api-json=<path> --output-dir=<path> [--interface-json=<path>] [--cache-root=<path>]
         \\
         \\Shared options:
         \\  --benchmark           Print a per-phase wall-time table and the process
@@ -63,7 +86,10 @@ fn writeUsage() !void {
         \\                        default differs per backend
         \\                        (`generator/bindgen/custom` /
         \\                        `generator/codegen/custom`).
-        \\  --builtin-build-conf <float_32|float_64|double_32|double_64>
+        \\  --silent, -s          Disable non-error diagnostic logging; errors are
+        \\                        always logged. The build passes it for cacheable
+        \\                        declared-output runs.
+        \\  --build-configuration <float_32|float_64|double_32|double_64>
         \\  --member-initialization <none|undefined|zero>
         \\  --strip-deprecation <true|false>
         \\

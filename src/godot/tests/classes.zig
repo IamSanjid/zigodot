@@ -1,10 +1,10 @@
 //! Full semantic analysis of generated bindings/codegen output.
 //!
-//! `zig build test-godot` regenerates bindings/codegen for the selected build
-//! configuration, then compiles and runs this test root. The generated layers
-//! are lazy in Zig, so `refAllDecls` is used to force their declarations through
-//! the semantic analyzer even though most of them are not called by runtime
-//! tests.
+//! `zig build test-godot` compiles and runs this test root against the staged
+//! bindings/codegen modules for the selected build configuration. The generated
+//! layers are lazy in Zig, so `refAllDecls` is used to force their declarations
+//! through the semantic analyzer even though most of them are not called by
+//! runtime tests.
 
 fn refAllDeclsShallow(comptime M: type) void {
     @setEvalBranchQuota(1_000_000);

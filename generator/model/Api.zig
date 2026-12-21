@@ -46,7 +46,6 @@ pub fn initWithInterface(
         return err;
     };
     api_version.warnIfUntested(schema.header, header_report);
-    try type_coverage.logReport(arena, schema, resolver_config.interface);
 
     return .{
         .schema = schema,
@@ -133,7 +132,6 @@ const diagnostics = @import("../diagnostics.zig");
 const api_version = @import("api_version.zig");
 const BuildConfiguration = @import("build_configuration.zig").BuildConfiguration;
 const builtin_catalog = @import("builtin_catalog.zig");
-const type_coverage = @import("types/coverage.zig");
 const TypeResolver = @import("types/resolver.zig").TypeResolver;
 
 pub const Schema = @import("../input/ExtensionApiJson.zig");

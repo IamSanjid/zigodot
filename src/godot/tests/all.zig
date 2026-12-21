@@ -1,6 +1,6 @@
 //! Hand-written layer test list. `src/godot/tests.zig` is the test root;
-//! `zig build test-godot` compiles and runs it after regenerating
-//! bindings/codegen.
+//! `zig build test-godot` compiles and runs it against the staged
+//! bindings/codegen modules.
 
 test "hand-written layer tests are linked" {
     _ = @import("abi.zig");

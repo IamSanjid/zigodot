@@ -173,7 +173,7 @@ fn writeStruct(
             try writer.writeAll(",\n");
         }
     } else if (builtin.size) |size| {
-        const pointer_align = options.api.builtin_build_conf.pointerAlign();
+        const pointer_align = options.api.build_configuration.pointerAlign();
         try writer.print("    _opaque: [{d}]u8 align({d}),\n", .{ size, pointer_align });
     } else {
         try writer.writeAll("    _opaque: [0]u8,\n");

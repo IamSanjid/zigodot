@@ -5,7 +5,16 @@ pub const InitializationLevel = enum(u32) {
     editor = 3,
 };
 
+const source_root = "src/godot";
+const bindgen_layer_root = "src/godot/bindings";
+const codegen_layer_root = source_root;
+
 pub fn build(b: *std.Build) !void {
+    // Every package build registers the godot, godot-bindings, naming and
+    // build_options modules plus the generator/staging steps they depend on.
+    // Repository builds additionally own the source-tree bindgen/codegen/gen
+    // runs with their generated-tree check, scan, template, the library,
+    // and the test-* steps.
     const optimize = b.standardOptimizeOption(.{});
     const target = b.standardTargetOptions(.{});
 
@@ -14,154 +23,133 @@ pub fn build(b: *std.Build) !void {
         "minimum_initialization_level",
         "Minimum initialization level for the library",
     ) orelse .scene;
-    const gdext_interface_header = b.option(
+    const interface_header = b.option(
         std.Build.LazyPath,
-        "gdext_interface_header",
+        "interface_header",
         "Path to the GDExtension interface header file.",
     ) orelse b.path("gd_interface/gdextension_interface.h");
-    const gdext_interface_json = b.option(
-        []const u8,
-        "gdext_interface_json",
+    const interface_json = b.option(
+        std.Build.LazyPath,
+        "interface_json",
         "Path to the GDExtension interface json file.",
-    ) orelse "gd_interface/gdextension_interface.json";
-    const gdext_extension_api_json = b.option(
-        []const u8,
-        "gdext_extension_api_json",
+    ) orelse b.path("gd_interface/gdextension_interface.json");
+    const extension_api_json = b.option(
+        std.Build.LazyPath,
+        "extension_api_json",
         "Path to the Godot extension_api.json file.",
-    ) orelse "gd_interface/extension_api.json";
-    const default_builtin_build_conf: generator.BuildConfiguration = if (target.result.ptrBitWidth() == 32)
+    ) orelse b.path("gd_interface/extension_api.json");
+    const default_build_configuration: generator.BuildConfiguration = if (target.result.ptrBitWidth() == 32)
         .float_32
     else
         .float_64;
-    const gdext_builtin_build_conf = b.option(
+    const build_configuration = b.option(
         generator.BuildConfiguration,
-        "gdext_builtin_build_conf",
+        "build_configuration",
         "Builtin class layout build configuration; defaults from the target pointer width.",
-    ) orelse default_builtin_build_conf;
-    const gdext_bindgen_output_dir = b.option(
+    ) orelse default_build_configuration;
+    const interface_import = b.option(
         []const u8,
-        "gdext_bindgen_output_dir",
-        "Bindgen output directory; must contain the hand-written bindings.zig module root.",
-    ) orelse "src/godot/bindings";
-    const gdext_codegen_output_dir = b.option(
-        []const u8,
-        "gdext_codegen_output_dir",
-        "Root directory of the generated codegen layer; must contain dispatcher.zig, godot.zig, naming.zig and variant_args.zig.",
-    ) orelse "src/godot";
-    const gdext_interface_import = b.option(
-        []const u8,
-        "gdext_interface_import",
+        "interface_import",
         "Module name generated bindings import for the GDExtension interface.",
     ) orelse "godot_interface";
-    const gdext_member_init = b.option(
+    const member_init = b.option(
         generator.MemberInitialization,
-        "gdext_member_init",
+        "member_init",
         "Member initialization for generated interface and builtin extern structs.",
     ) orelse .zero;
-    const gdext_strip_deprecation = b.option(
+    const strip_deprecation = b.option(
         bool,
-        "gdext_strip_deprecation",
+        "strip_deprecation",
         "Strip deprecated interface and API members from generated output.",
     ) orelse false;
-    const godot_bin = b.option(
-        []const u8,
-        "godot_bin",
-        "Godot executable used by the test-godot-live* steps; searches PATH when omitted.",
-    );
 
     // translate-c runs on the build host; the generated module is still
     // configured for the requested target by Translator.init.
     const translate_c = b.dependencyCanonical("translate_c", .{ .target = b.graph.host });
     const godot_interface: Translator = .init(b, translate_c, .{
-        .c_source_file = gdext_interface_header,
+        .c_source_file = interface_header,
         .target = target,
         .optimize = optimize,
-        .default_init = gdext_member_init != .none,
+        .default_init = member_init != .none,
     });
-
-    const layer_root = gdext_codegen_output_dir;
-    const bindings_root = b.fmt("{s}/bindings.zig", .{gdext_bindgen_output_dir});
-    const naming_root = b.fmt("{s}/naming.zig", .{layer_root});
 
     const casez = b.dependency("casez", .{}).module("casez");
     const naming = b.createModule(.{
-        .root_source_file = b.path(naming_root),
+        .root_source_file = b.path("src/godot/naming.zig"),
         .imports = &.{
             .{ .name = "casez", .module = casez },
         },
     });
 
-    const generator_executable = generator.buildGenerator(b, naming);
+    const generator_executable = generator.buildGenerator(b, .{
+        .naming = naming,
+        .root_source_file = b.path("generator/main.zig"),
+    });
 
     const api_opts: generator.ApiOptions = .{
-        .extension_api_json = gdext_extension_api_json,
-        .builtin_build_conf = gdext_builtin_build_conf,
-        .member_initialization = gdext_member_init,
-        .strip_deprecation = gdext_strip_deprecation,
+        .extension_api_json = extension_api_json,
+        .build_configuration = build_configuration,
+        .member_initialization = member_init,
+        .strip_deprecation = strip_deprecation,
     };
 
-    const bindgen_opt: generator.RunBindgenOptions = .{
+    const bindgen_run_opts: generator.RunBindgenOptions = .{
         .api = api_opts,
         .generator = generator_executable,
-        .interface_json = gdext_interface_json,
-        .output_dir = gdext_bindgen_output_dir,
-        .interface_import = gdext_interface_import,
+        .interface_json = interface_json,
+        .interface_import = interface_import,
     };
-    const run_bindgen = generator.runBindgen(b, bindgen_opt);
-    const bindgen_step = b.step("bindgen", "Generate godot bindings");
-    bindgen_step.dependOn(&run_bindgen.step);
 
-    const codegen_opt: generator.RunCodegenOptions = .{
+    const codegen_run_opts: generator.RunCodegenOptions = .{
         .api = api_opts,
         .generator = generator_executable,
-        .output_dir = gdext_codegen_output_dir,
-        .interface_json = gdext_interface_json,
+        .interface_json = interface_json,
     };
-    const run_codegen = generator.runCodegen(b, codegen_opt);
-    // A standalone `codegen` request keeps its documented bindgen-first order.
-    // `gen` below depends on both runs directly, so the two backends (disjoint
-    // output subtrees, separate run locks) execute concurrently there.
-    const codegen_step = b.step("codegen", "Generate the automatic-dispatch codegen layer");
-    codegen_step.dependOn(&run_codegen.step);
 
-    // The generated trees are gitignored build output, so drift from the plan
-    // is checked right after generation: the filtered test is skipped on a tree
-    // that was never generated, but fails as soon as generated files exist.
-    const generated_tree_check = generator.buildAndRunGeneratedTreeCheck(b, .{
-        .naming = naming,
-        .builtin_build_conf = gdext_builtin_build_conf,
-        .member_initialization = gdext_member_init,
-        .strip_deprecation = gdext_strip_deprecation,
-        .extension_api_json = gdext_extension_api_json,
-        .interface_json = gdext_interface_json,
-        .bindgen_output_dir = gdext_bindgen_output_dir,
-        .codegen_output_dir = gdext_codegen_output_dir,
+    const bindgen_run = generator.runBindgen(b, bindgen_run_opts, .{
+        .output = .declared_dir,
+        .stdio = .silent,
+        .cwd = b.path("."),
     });
-    generated_tree_check.step.dependOn(&run_bindgen.step);
-    generated_tree_check.step.dependOn(&run_codegen.step);
+    const bindgen_dir = generator.stageBindgenLayer(
+        b,
+        bindgen_layer_root,
+        codegen_layer_root,
+        bindgen_run.output_dir.?,
+    );
+    const codegen_run = generator.runCodegen(b, codegen_run_opts, .{
+        .output = .declared_dir,
+        .stdio = .silent,
+        .cwd = b.path("."),
+    });
+    const codegen_dir = generator.stageCodegenLayer(
+        b,
+        codegen_layer_root,
+        bindgen_layer_root,
+        codegen_run.output_dir.?,
+    );
 
-    const gen_step = b.step("gen", "Generate bindings, codegen, and the scanned class namespace");
-    gen_step.dependOn(&run_bindgen.step);
-    gen_step.dependOn(&run_codegen.step);
-    gen_step.dependOn(&generated_tree_check.step);
+    const build_options_step = b.addOptions();
+    build_options_step.addOption(
+        InitializationLevel,
+        "minimum_initialization_level",
+        minimum_initialization_level,
+    );
+    const build_options = build_options_step.createModule();
 
-    const build_options = b.addOptions();
-    build_options.addOption(InitializationLevel, "minimum_initialization_level", minimum_initialization_level);
-    const build_options_module = build_options.createModule();
-
-    const bindings = b.createModule(.{
-        .root_source_file = b.path(bindings_root),
+    const bindings = b.addModule("godot-bindings", .{
+        .root_source_file = bindgen_dir.path(b, "bindings.zig"),
         .imports = &.{
-            .{ .name = gdext_interface_import, .module = godot_interface.mod },
+            .{ .name = interface_import, .module = godot_interface.mod },
         },
         .target = target,
         .optimize = optimize,
     });
 
-    const godot = b.createModule(.{
-        .root_source_file = b.path(b.fmt("{s}/godot.zig", .{layer_root})),
+    const godot = b.addModule("godot", .{
+        .root_source_file = codegen_dir.path(b, "godot.zig"),
         .imports = &.{
-            .{ .name = "build_options", .module = build_options_module },
+            .{ .name = "build_options", .module = build_options },
             .{ .name = "bindings", .module = bindings },
             .{ .name = "naming", .module = naming },
         },
@@ -169,14 +157,111 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
     });
 
+    if (!b.package.isRoot()) return;
+
+    const bindgen_output_dir = b.option(
+        []const u8,
+        "bindgen_output_dir",
+        "Source-tree output directory for zig build bindgen/gen; module builds stage the fixed bindgen layer.",
+    ) orelse bindgen_layer_root;
+    const codegen_output_dir = b.option(
+        []const u8,
+        "codegen_output_dir",
+        "Source-tree output directory for zig build codegen/gen; module builds stage the fixed codegen layer.",
+    ) orelse codegen_layer_root;
+    const godot_bin = b.option(
+        []const u8,
+        "godot_bin",
+        "Godot executable used by the test-godot-live* steps; searches PATH when omitted.",
+    );
+
+    const source_bindgen = generator.runBindgen(b, bindgen_run_opts, .{
+        .output = .{ .source_tree = bindgen_output_dir },
+        .stdio = .inherit,
+        .cwd = b.path("."),
+    });
+    const source_codegen = generator.runCodegen(b, codegen_run_opts, .{
+        .output = .{ .source_tree = codegen_output_dir },
+        .stdio = .inherit,
+        .cwd = b.path("."),
+    });
+
+    // The generated trees are gitignored build output, so drift from the plan
+    // is checked right after generation: the filtered test is skipped on a tree
+    // that was never generated, but fails as soon as generated files exist.
+    const generated_tree_check = generator.buildAndRunGeneratedTreeCheck(b, .{
+        .naming = naming,
+        .root_source_file = b.path("generator/checks.zig"),
+        .build_configuration = build_configuration,
+        .member_initialization = member_init,
+        .strip_deprecation = strip_deprecation,
+        .extension_api_json = extension_api_json,
+        .interface_json = interface_json,
+        .bindgen_output_dir = bindgen_output_dir,
+        .codegen_output_dir = codegen_output_dir,
+        .cwd = b.path("."),
+    });
+    generated_tree_check.step.dependOn(&source_bindgen.run.step);
+    generated_tree_check.step.dependOn(&source_codegen.run.step);
+
+    const bindgen_step = b.step(
+        "bindgen",
+        "Generate godot bindings into the source tree (manual/maintainer route; " ++
+            "module builds generate into the cache automatically)",
+    );
+    bindgen_step.dependOn(&source_bindgen.run.step);
+
+    const codegen_step = b.step(
+        "codegen",
+        "Generate the automatic-dispatch codegen layer into the source tree " ++
+            "(manual/maintainer route; module builds generate into the cache automatically)",
+    );
+    codegen_step.dependOn(&source_codegen.run.step);
+
+    const gen_step = b.step(
+        "gen",
+        "Generate bindings, codegen, and the scanned class namespace into the source tree " ++
+            "(manual/maintainer route; module builds generate into the cache automatically)",
+    );
+    gen_step.dependOn(&source_bindgen.run.step);
+    gen_step.dependOn(&source_codegen.run.step);
+    gen_step.dependOn(&generated_tree_check.step);
+
+    // tools realm, separate from normal build/install.
+    const tools_build = b.createNamespace();
+    const template_name = tools_build.option([]const u8, "name", "Template out project name");
+    const template_level = tools_build.option(template.Level, "level", "Template out project level") orelse .default;
+    const template_outdir = tools_build.option([]const u8, "outdir", "Template out dir, required when running template!");
+
+    // Generates a *.gen.zig file based on the patterns and ignores.
+    const scan = tools_build.step("scan", "Generate the extension class namespace modules.");
+    const runtime_classes_scan = class_files.scanAndGenerate(tools_build, "src", .{
+        .generated_module_path = "src/runtime_classes.gen.zig",
+        .ignores = &.{ "godot/**", "**/*.gen.zig" },
+        .cwd = b.path("."),
+    });
+    scan.dependOn(&runtime_classes_scan.step);
+    gen_step.dependOn(scan);
+
+    const template_step = tools_build.step("template", "Generate template based on the current structure.");
+    const template_gen_options: template.Options = .{
+        .name = template_name,
+        .level = template_level,
+        .outdir = template_outdir,
+        .extra_ignores = if (template_level == .minimal) &.{
+            "src/godot/tests/",
+            "src/godot/tests.zig",
+        } else &.{},
+        .optimize = optimize,
+    };
+    template_step.dependOn(template.gen(tools_build, template_gen_options));
+
     const lib = b.addLibrary(.{
         .name = @tagName(build_zon.name),
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/entrypoint.zig"),
             .imports = &.{
                 .{ .name = "godot", .module = godot },
-                // Opt-in raw ABI layer for bindings-only entry points.
-                // .{ .name = "bindings", .module = bindings },
             },
             .target = target,
             .optimize = optimize,
@@ -201,20 +286,22 @@ pub fn build(b: *std.Build) !void {
     // set ZIG_BUILD_ERROR_STYLE=minimal and retry with `zig build test-gen --summary all`.
     const test_gen = generator.buildTestsAndRun(test_build, .{
         .naming = naming,
+        .root_source_file = b.path("generator/tests.zig"),
         .test_filter = test_filter,
+        .cwd = b.path("."),
     });
     const test_gen_step = test_build.step("test-gen", "Run all generator unit tests");
     test_gen_step.dependOn(&test_gen.run.step);
 
     const test_options: tests.Options = .{
-        .layer_root = layer_root,
+        .godot_dir = codegen_dir,
+        .source_root = source_root,
         .bindings = bindings,
-        .build_options = build_options_module,
+        .build_options = build_options,
         .godot = godot,
         .naming = naming,
         .target = target,
         .optimize = optimize,
-        .generated_steps = &.{ &run_bindgen.step, &run_codegen.step },
         .godot_bin = godot_bin,
     };
 
@@ -262,41 +349,6 @@ pub fn build(b: *std.Build) !void {
     const test_step = test_build.step("test", "Run project tests");
     test_step.dependOn(test_godot_step);
     test_step.dependOn(test_bindings_step);
-
-    // tools realm, should be a seperated from normal build/install.
-    const tools_build = b.createNamespace();
-    const template_name = tools_build.option([]const u8, "name", "Template out project name");
-    const template_level = tools_build.option(template.Level, "level", "Template out project level") orelse .default;
-    const template_outdir = tools_build.option([]const u8, "outdir", "Template out dir, required when running template!");
-
-    // Generates two *.gen.zig files based on the patterns and ignores.
-    const scan = tools_build.step("scan", "Generate the extension class namespace modules.");
-    const runtime_classes_scan = class_files.scanAndGenerate(tools_build, "src", .{
-        .generated_module_path = "src/example.runtime.gen.zig",
-        .ignores = &.{ "godot/**", "**/*.gen.zig", "*Editor*.zig", "*Plugin.zig" },
-    });
-    const editor_classes_scan = class_files.scanAndGenerate(tools_build, "src", .{
-        .generated_module_path = "src/example.editor.gen.zig",
-        .patterns = &.{ "example/*Editor*.zig", "example/*Plugin.zig" },
-        .ignores = &.{ "godot/**", "**/*.gen.zig" },
-    });
-    scan.dependOn(&runtime_classes_scan.step);
-    scan.dependOn(&editor_classes_scan.step);
-    gen_step.dependOn(scan);
-
-    const template_step = tools_build.step("template", "Generate template based on the current structure.");
-    const template_gen_options: template.Options = .{
-        .name = template_name,
-        .level = template_level,
-        .outdir = template_outdir,
-        .extra_ignores = if (template_level == .minimal) &.{
-            "src/example/",
-            "src/godot/tests/",
-            "src/godot/tests.zig",
-        } else &.{},
-        .optimize = optimize,
-    };
-    template_step.dependOn(template.gen(tools_build, template_gen_options));
 }
 
 const std = @import("std");
@@ -304,8 +356,8 @@ const std = @import("std");
 const build_zon = @import("build.zig.zon");
 const Translator = @import("translate_c").Translator;
 
-const class_files = @import("build/class_files.zig");
-const generator = @import("build/generator.zig");
-const godot_build = @import("build/godot.zig");
+pub const class_files = @import("build/class_files.zig");
+pub const generator = @import("build/generator.zig");
+pub const godot_build = @import("build/godot.zig");
 const tests = @import("build/tests.zig");
-const template = @import("build/template.zig");
+pub const template = @import("build/template.zig");

@@ -8,7 +8,7 @@ then the codegen-facing convenience types.
 | Godot API type | Public binding/codegen type | Ptrcall slot |
 |---|---|---|
 | `int` | per `meta`: `i8`/`u8`/`i16`/`u16`/`i32`/`u32`/`i64`/`u64`/`u32` (`char32`); no meta -> `i64` | `i64`, except `meta:"uint64"` -> `u64` |
-| `float` (`meta` absent/`float`) | `real_t` (`f32`/`f64` by `builtin_build_conf`) | `f64` |
+| `float` (`meta` absent/`float`) | `real_t` (`f32`/`f64` by `build_configuration`) | `f64` |
 | utility `float` | `f64` | `f64` |
 | `float` (`meta:"double"`) | `f64` | `f64` |
 | `bool` | `bool` | `u8` |
@@ -21,7 +21,7 @@ then the codegen-facing convenience types.
 | native struct | `bindings.native.X` / `native.X` | pointer to the value |
 | `Object` | class pointer | pointer-to-pointer |
 
-`real_t` comes from `builtin_build_conf`: `float_32`/`float_64` -> `f32`,
+`real_t` comes from `build_configuration`: `float_32`/`float_64` -> `f32`,
 `double_32`/`double_64` -> `f64`. It selects public float precision and builtin
 struct layout, not the ptrcall slot width: a public `f32` float is converted to
 an `f64` slot at the binding boundary, and `meta:"double"` is a public `f64`.
@@ -33,7 +33,7 @@ single-precision configurations and `double` in double-precision ones. Fixed
 C++ floats such as `Color` stay `meta:"float"`/`f32` in both.
 
 Utility functions are C++ `double` operations, so their public `float`
-signatures are `f64` in both backends regardless of `builtin_build_conf`.
+signatures are `f64` in both backends regardless of `build_configuration`.
 
 Engine-class signal descriptors are not ptrcall signatures: signal arguments
 travel as Variants, so an API `float` signal argument is always `f64` regardless
@@ -57,7 +57,7 @@ Class methods use `object_method_bind_ptrcall`; builtin methods use
 | `RefCounted` in a virtual | `Ref<T>` storage, not a raw object pointer |
 | `Variant` | pointer to the Variant value |
 
-Canonical slot width is independent of `builtin_build_conf`: normal enums and
+Canonical slot width is independent of `build_configuration`: normal enums and
 packed bitfields use the canonical `i64` slot regardless of public 32/64-bit
 backing width.
 

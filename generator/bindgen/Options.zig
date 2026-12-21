@@ -23,7 +23,7 @@ pub fn parseFromArgs(args: []const [:0]const u8) !BindgenOptions {
     return .{
         .api = try ApiOptions.parseFromArgs(args),
         .interface_json = try cli.requiredAny(args, &.{ "--interface-json", "--interface_json" }),
-        .output_dir = try cli.requiredAny(args, &.{ "--output-dir", "--output_dir", "--out-dir", "--out_dir" }),
+        .output_dir = try cli.requiredAny(args, &.{"--output-dir"}),
         .interface_import = try cli.parseOptional(
             []const u8,
             args,
@@ -52,7 +52,7 @@ pub fn format(self: BindgenOptions, writer: *Io.Writer) void {
     writer.print("  --output-dir={s}\n", .{self.output_dir}) catch {};
     writer.print("  --cache-root={s}\n", .{self.cache_root}) catch {};
     writer.print("  --custom-root={s}\n", .{self.custom_root}) catch {};
-    writer.print("  --builtin-build-conf={s}\n", .{@tagName(self.api.builtin_build_conf)}) catch {};
+    writer.print("  --build-configuration={s}\n", .{@tagName(self.api.build_configuration)}) catch {};
     writer.print("  --interface-import={s}\n", .{self.interface_import}) catch {};
     writer.print("  --member-initialization={s}\n", .{@tagName(self.api.member_initialization)}) catch {};
     writer.print("  --strip-deprecation={}\n", .{self.api.strip_deprecation}) catch {};
@@ -62,8 +62,8 @@ test "bindgen options parse a complete invocation" {
     const options = try BindgenOptions.parseFromArgs(&.{
         "--interface-json=in.json",
         "--extension-api-json=extension_api.json",
-        "--out-dir=out",
-        "--builtin-build-conf=double_32",
+        "--output-dir=out",
+        "--build-configuration=double_32",
         "--member-initialization=zero",
         "--strip-deprecation=true",
         "--cache-root=cache",
@@ -72,7 +72,7 @@ test "bindgen options parse a complete invocation" {
     try std.testing.expectEqualStrings("extension_api.json", options.api.extension_api_json);
     try std.testing.expectEqualStrings("out", options.output_dir);
     try std.testing.expectEqual(MemberInitialization.zero, options.api.member_initialization);
-    try std.testing.expectEqual(BuildConfiguration.double_32, options.api.builtin_build_conf);
+    try std.testing.expectEqual(BuildConfiguration.double_32, options.api.build_configuration);
     try std.testing.expect(options.api.strip_deprecation);
     try std.testing.expectEqualStrings("cache", options.cache_root);
     try std.testing.expectEqualStrings("generator/bindgen/custom", options.custom_root);
@@ -82,11 +82,11 @@ test "bindgen options defaults and legacy underscores" {
     const options = try BindgenOptions.parseFromArgs(&.{
         "--interface_json=in.json",
         "--extension_api_json=extension_api.json",
-        "--output_dir=out",
+        "--output-dir=out",
     });
     try std.testing.expectEqualStrings("godot_interface", options.interface_import);
     try std.testing.expectEqual(MemberInitialization.none, options.api.member_initialization);
-    try std.testing.expectEqual(BuildConfiguration.float_64, options.api.builtin_build_conf);
+    try std.testing.expectEqual(BuildConfiguration.float_64, options.api.build_configuration);
     try std.testing.expectEqualStrings(cache.default_root, options.cache_root);
     try std.testing.expectEqualStrings(custom_code.default_root, options.custom_root);
 }

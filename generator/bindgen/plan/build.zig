@@ -3,7 +3,7 @@ pub const defaults = @import("build/defaults.zig");
 pub const members = @import("build/members.zig");
 
 pub fn build(arena: Allocator, io: Io, api: Api, options: Options, templates: *const template_mod.Set) !plan.Plan {
-    const config = options.api.builtin_build_conf;
+    const config = options.api.build_configuration;
     const real_name = config.realTypeName();
 
     var pool: TypePool = .init(arena);

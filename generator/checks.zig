@@ -8,16 +8,16 @@ test "output ownership manifests match the generated trees" {
 
     const schema = try load.loadExtensionApi(arena, io, paths.extension_api_json);
     const interface_json = try load.loadInterface(arena, io, paths.interface_json);
-    const builtin_build_conf = std.meta.stringToEnum(
+    const build_configuration = std.meta.stringToEnum(
         BuildConfiguration,
-        generated.builtin_build_conf,
+        generated.build_configuration,
     ) orelse return error.InvalidBuildConfiguration;
     const member_initialization = std.meta.stringToEnum(
         MemberInitialization,
         generated.member_initialization,
     ) orelse return error.InvalidMemberInitialization;
 
-    const bindgen_opts = bindgenOptions(paths, builtin_build_conf, member_initialization, generated.strip_deprecation);
+    const bindgen_opts = bindgenOptions(paths, build_configuration, member_initialization, generated.strip_deprecation);
     var bindgen_custom_cache = bindgen_custom.Cache.init(arena, io);
     var bindgen_run_opts = bindgen_opts;
     bindgen_run_opts.custom_cache = &bindgen_custom_cache;
@@ -26,7 +26,7 @@ test "output ownership manifests match the generated trees" {
     const bindgen_api = try Api.initWithInterface(
         arena,
         schema,
-        builtin_build_conf,
+        build_configuration,
         bindgen_builtins.entries,
         .{
             .names = .bindgen,
@@ -47,16 +47,16 @@ test "output ownership manifests match the generated trees" {
         &bindgen_output.owned_files,
     );
 
-    const codegen_opts = codegenOptions(paths, builtin_build_conf, member_initialization, generated.strip_deprecation);
+    const codegen_opts = codegenOptions(paths, build_configuration, member_initialization, generated.strip_deprecation);
     var codegen_custom_cache = codegen_custom.Cache.init(arena, io);
     var codegen_run_opts = codegen_opts;
     codegen_run_opts.custom_cache = &codegen_custom_cache;
     const codegen_templates_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
-    const codegen_builtins = try builtin_catalog.collect(arena, schema, builtin_build_conf);
+    const codegen_builtins = try builtin_catalog.collect(arena, schema, build_configuration);
     const codegen_api = try Api.initWithInterface(
         arena,
         schema,
-        builtin_build_conf,
+        build_configuration,
         codegen_builtins,
         .{
             .names = .codegen,
@@ -89,7 +89,7 @@ test "check option plumbing carries non-default paths and roots" {
     try std.testing.expectEqualStrings("probe/extension_api.json", bindgen.api.extension_api_json);
     try std.testing.expectEqualStrings("probe/gdextension_interface.json", bindgen.interface_json);
     try std.testing.expectEqualStrings("probe/bindgen", bindgen.output_dir);
-    try std.testing.expectEqual(BuildConfiguration.float_32, bindgen.api.builtin_build_conf);
+    try std.testing.expectEqual(BuildConfiguration.float_32, bindgen.api.build_configuration);
     try std.testing.expectEqual(MemberInitialization.zero, bindgen.api.member_initialization);
     try std.testing.expect(bindgen.api.strip_deprecation);
 
@@ -97,7 +97,7 @@ test "check option plumbing carries non-default paths and roots" {
     try std.testing.expectEqualStrings("probe/extension_api.json", codegen.api.extension_api_json);
     try std.testing.expectEqualStrings("probe/gdextension_interface.json", codegen.interface_json.?);
     try std.testing.expectEqualStrings("probe/codegen", codegen.output_dir);
-    try std.testing.expectEqual(BuildConfiguration.double_32, codegen.api.builtin_build_conf);
+    try std.testing.expectEqual(BuildConfiguration.double_32, codegen.api.build_configuration);
     try std.testing.expectEqual(MemberInitialization.undefined, codegen.api.member_initialization);
     try std.testing.expect(codegen.api.strip_deprecation);
 }
@@ -120,14 +120,14 @@ fn checkPaths(options: anytype) CheckPaths {
 
 fn bindgenOptions(
     paths: CheckPaths,
-    builtin_build_conf: BuildConfiguration,
+    build_configuration: BuildConfiguration,
     member_initialization: MemberInitialization,
     strip_deprecation: bool,
 ) bindgen_options {
     return .{
         .api = .{
             .extension_api_json = paths.extension_api_json,
-            .builtin_build_conf = builtin_build_conf,
+            .build_configuration = build_configuration,
             .member_initialization = member_initialization,
             .strip_deprecation = strip_deprecation,
         },
@@ -138,14 +138,14 @@ fn bindgenOptions(
 
 fn codegenOptions(
     paths: CheckPaths,
-    builtin_build_conf: BuildConfiguration,
+    build_configuration: BuildConfiguration,
     member_initialization: MemberInitialization,
     strip_deprecation: bool,
 ) codegen_options {
     return .{
         .api = .{
             .extension_api_json = paths.extension_api_json,
-            .builtin_build_conf = builtin_build_conf,
+            .build_configuration = build_configuration,
             .member_initialization = member_initialization,
             .strip_deprecation = strip_deprecation,
         },

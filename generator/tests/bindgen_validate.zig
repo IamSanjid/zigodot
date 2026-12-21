@@ -91,7 +91,7 @@ fn buildValidateTest(arena: Allocator, io: Io, custom_root: []const u8) !Validat
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_64 },
         .interface_json = "interface.json",
         .output_dir = "out",
         .custom_root = custom_root,

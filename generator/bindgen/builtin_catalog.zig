@@ -4,7 +4,7 @@ pub const BuiltinCatalog = struct {
     entries: []const Entry,
 
     pub fn init(arena: Allocator, io: Io, api: Schema, options: Options) !BuiltinCatalog {
-        const config = options.api.builtin_build_conf;
+        const config = options.api.build_configuration;
         const sizes = api.sizesFor(@tagName(config)) orelse {
             diagnostics.reportWith(
                 .missing_builtin_sizes,

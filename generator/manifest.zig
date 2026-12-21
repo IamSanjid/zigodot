@@ -501,13 +501,13 @@ test "manifest encoding is deterministic and round-trips" {
 
     const first = try build(arena, .{
         .generator = "bindgen",
-        .identity = &.{ "strip-deprecation=false", "builtin-build-conf=float_64" },
+        .identity = &.{ "strip-deprecation=false", "build-configuration=float_64" },
         .subtrees = &.{ "utility", "builtins" },
         .files = &.{ "utility/utility.zig", "builtins/builtins.zig" },
     });
     const second = try build(arena, .{
         .generator = "bindgen",
-        .identity = &.{ "builtin-build-conf=float_64", "strip-deprecation=false" },
+        .identity = &.{ "build-configuration=float_64", "strip-deprecation=false" },
         .subtrees = &.{ "builtins", "utility" },
         .files = &.{ "builtins/builtins.zig", "utility/utility.zig" },
     });

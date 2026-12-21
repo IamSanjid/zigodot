@@ -20,10 +20,8 @@ export fn ${NameIdent}_init(
         return false;
     }
 
-    // Editor-only classes are excluded here: `ClassOptions` applies to the
-    // whole call, so they use the editor-only APIs below.
     godot.registry().addClasses(
-        .{example_runtime},
+        .{runtime_classes},
         .{
             .auto_onready = true,
             // Editor class: no runtime placeholder in the editor.
@@ -36,35 +34,6 @@ export fn ${NameIdent}_init(
         return false;
     };
 
-    // Editor-only helper classes: registered only inside the editor, with no
-    // plugin add. The editor level is required for editor-only registration.
-    // `TestEditorPlugin` creates these two and adds them to the editor.
-    godot.registry().addEditorClasses(
-        .{ example_editor.TestEditorOnly, example_editor.TestEditorDock, example_editor.TestInspectorPlugin },
-        .{},
-        .{
-            .instance_allocator = godot.engine_allocator,
-            .register_at_level = .editor,
-        },
-    ) catch |err| {
-        std.log.err("editor-only class registration failed: {t}", .{err});
-        return false;
-    };
-
-    // The runtime registers and adds this class only inside the editor, at the
-    // level where its `EditorPlugin` parent class exists.
-    godot.registry().addEditorPluginClasses(
-        .{example_editor.TestEditorPlugin},
-        .{},
-        .{
-            .instance_allocator = godot.engine_allocator,
-            .register_at_level = .editor,
-        },
-    ) catch |err| {
-        std.log.err("editor plugin registration failed: {t}", .{err});
-        return false;
-    };
-
     return true;
 }
 
@@ -73,5 +42,4 @@ const std = @import("std");
 const godot = @import("godot");
 const gdi = godot.bindings.interface;
 
-const example_runtime = @import("example.runtime.gen.zig");
-const example_editor = @import("example.editor.gen.zig");
+const runtime_classes = @import("runtime_classes.gen.zig");

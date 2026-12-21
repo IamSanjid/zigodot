@@ -25,7 +25,7 @@ pub const MemberInitialization = api_options.MemberInitialization;
 pub fn parseFromArgs(args: []const [:0]const u8) !CodegenOptions {
     return .{
         .api = try ApiOptions.parseFromArgs(args),
-        .output_dir = try cli.requiredAny(args, &.{ "--output-dir", "--output_dir", "--out-dir", "--out_dir" }),
+        .output_dir = try cli.requiredAny(args, &.{"--output-dir"}),
         .bindings_module = try cli.parseOptional(
             []const u8,
             args,
@@ -61,7 +61,7 @@ pub fn format(self: CodegenOptions, writer: *Io.Writer) void {
     writer.print("  --custom-root={s}\n", .{self.custom_root}) catch {};
     writer.print("  --bindings-module={s}\n", .{self.bindings_module}) catch {};
     if (self.interface_json) |path| writer.print("  --interface-json={s}\n", .{path}) catch {};
-    writer.print("  --builtin-build-conf={s}\n", .{@tagName(self.api.builtin_build_conf)}) catch {};
+    writer.print("  --build-configuration={s}\n", .{@tagName(self.api.build_configuration)}) catch {};
     writer.print("  --member-initialization={s}\n", .{@tagName(self.api.member_initialization)}) catch {};
     writer.print("  --strip-deprecation={}\n", .{self.api.strip_deprecation}) catch {};
 }
@@ -69,7 +69,7 @@ pub fn format(self: CodegenOptions, writer: *Io.Writer) void {
 test "codegen options parse the canonical invocation" {
     const options = try CodegenOptions.parseFromArgs(&.{
         "--extension-api-json=extension_api.json",
-        "--out-dir=auto",
+        "--output-dir=auto",
         "--bindings-module=bindings",
         "--cache-root=cache",
         "--custom-root=custom",

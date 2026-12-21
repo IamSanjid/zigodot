@@ -138,13 +138,13 @@ test "both plans project the same lowered declaration facts" {
     const io = std.testing.io;
     const bindgen_templates_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
     const bindgen_planned = try bindgen_plan_build.build(arena, io, bindgen_api, bindgen_options{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = config },
         .interface_json = "interface.json",
         .output_dir = "bindgen-out",
     }, &bindgen_templates_set);
     const codegen_templates_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     const codegen_planned = try codegen_plan_build.build(arena, io, codegen_api, codegen_options{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = config },
         .output_dir = "codegen-out",
     }, &codegen_templates_set);
 
@@ -897,7 +897,7 @@ fn expectDefaultGuardFailure(
     const io = std.testing.io;
     const bindgen_templates_set = try bindgen_templates.load(arena, io, bindgen_options.default_custom_root);
     try std.testing.expectError(expected, bindgen_plan_build.build(arena, io, bindgen_api, bindgen_options{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = config },
         .interface_json = "interface.json",
         .output_dir = "bindgen-out",
     }, &bindgen_templates_set));
@@ -907,7 +907,7 @@ fn expectDefaultGuardFailure(
 
     const codegen_templates_set = try codegen_templates.load(arena, io, codegen_options.default_custom_root);
     try std.testing.expectError(expected, codegen_plan_build.build(arena, io, codegen_api, codegen_options{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = config },
         .output_dir = "codegen-out",
     }, &codegen_templates_set));
     try std.testing.expectEqual(@as(usize, 2), sink.count);

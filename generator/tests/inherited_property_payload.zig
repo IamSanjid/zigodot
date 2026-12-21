@@ -59,7 +59,7 @@ test "custom extend on an inherited property renders the owner descriptor from t
     const catalog = try builtin_catalog.collect(arena, parsed.value, config);
     const api = try Api.init(arena, parsed.value, config, catalog);
     const build_options: bindgen_options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = config },
         .interface_json = "interface.json",
         .output_dir = "bindgen-out",
     };
@@ -104,7 +104,7 @@ test "custom extend on an inherited property renders the owner descriptor from t
         \\
     );
     const render_options: bindgen_options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = config },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = config },
         .interface_json = "interface.json",
         .output_dir = try std.fs.path.join(arena, &.{ tmp_root, "bindgen" }),
         .custom_root = custom_root,

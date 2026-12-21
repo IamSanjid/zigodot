@@ -47,7 +47,7 @@ pub fn plannedManifest(
     options: Options,
 ) !manifest_mod.Manifest {
     return emit_output.plannedManifest(arena, artifacts, "bindgen", &.{
-        try std.fmt.allocPrint(arena, "builtin-build-conf={s}", .{@tagName(options.api.builtin_build_conf)}),
+        try std.fmt.allocPrint(arena, "build-configuration={s}", .{@tagName(options.api.build_configuration)}),
         try std.fmt.allocPrint(arena, "interface-import={s}", .{options.interface_import}),
         try std.fmt.allocPrint(arena, "member-initialization={s}", .{@tagName(options.api.member_initialization)}),
         try std.fmt.allocPrint(arena, "strip-deprecation={}", .{options.api.strip_deprecation}),

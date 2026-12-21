@@ -4,18 +4,18 @@
 
 /// Inputs resolved by `build.zig`.
 pub const Options = struct {
-    /// Hand-written/codegen layer root, for example `src/godot`.
-    layer_root: []const u8,
+    /// Layer directory containing `tests.zig` and the runtime test tree; the
+    /// root build passes the staged codegen tree.
+    godot_dir: std.Build.LazyPath,
+    /// Source-layer root containing `tests/compile_errors/` and `tests/live/`;
+    /// the root build passes the configured codegen layer root.
+    source_root: []const u8,
     bindings: *std.Build.Module,
     build_options: *std.Build.Module,
     godot: *std.Build.Module,
     naming: *std.Build.Module,
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
-    /// Generation steps the probes and the layer test binary depend on: a test
-    /// compiles both generated trees, so it needs bindgen and codegen even
-    /// though the `codegen` step alone does not run bindgen.
-    generated_steps: []const *std.Build.Step,
     /// Godot executable for the live step; PATH is searched when null.
     godot_bin: ?[]const u8,
 };
@@ -33,7 +33,7 @@ const Probe = struct {
 /// line is `// @expect <diagnostic text>`; files without that first line are
 /// ignored. The expected text lives in the probe.
 pub fn compileErrorProbes(b: *std.Build, options: Options) []const *std.Build.Step.Compile {
-    const probes = discoverCompileErrorProbes(b, options.layer_root);
+    const probes = discoverCompileErrorProbes(b, options.source_root);
 
     // Every probe compiles the whole layer module graph, and expected-error
     // compiles are never cached. Cap the open compilations so a large host does
@@ -43,9 +43,9 @@ pub fn compileErrorProbes(b: *std.Build, options: Options) []const *std.Build.St
     for (probes, 0..) |probe, index| {
         const probe_test = b.addTest(.{
             .root_module = b.createModule(.{
-                .root_source_file = b.path(b.fmt(
-                    "{s}/tests/compile_errors/{s}.zig",
-                    .{ options.layer_root, probe.name },
+                .root_source_file = options.godot_dir.path(b, b.fmt(
+                    "tests/compile_errors/{s}.zig",
+                    .{probe.name},
                 )),
                 .imports = &.{
                     .{ .name = "build_options", .module = options.build_options },
@@ -58,7 +58,6 @@ pub fn compileErrorProbes(b: *std.Build, options: Options) []const *std.Build.St
             }),
         });
         probe_test.expect_errors = .{ .contains = probe.expected };
-        dependOnGenerated(&probe_test.step, options);
         if (index >= probe_parallelism) {
             probe_test.step.dependOn(&probe_steps[index - probe_parallelism].step);
         }
@@ -67,12 +66,8 @@ pub fn compileErrorProbes(b: *std.Build, options: Options) []const *std.Build.St
     return probe_steps;
 }
 
-fn dependOnGenerated(step: *std.Build.Step, options: Options) void {
-    for (options.generated_steps) |generated| step.dependOn(generated);
-}
-
-fn discoverCompileErrorProbes(b: *std.Build, layer_root: []const u8) []const Probe {
-    const relative_dir = b.fmt("{s}/tests/compile_errors", .{layer_root});
+fn discoverCompileErrorProbes(b: *std.Build, source_root: []const u8) []const Probe {
+    const relative_dir = b.fmt("{s}/tests/compile_errors", .{source_root});
     b.dependOnDirectoryContents(b.path(relative_dir));
 
     var dir = b.root().openDir(b.graph.io, relative_dir, .{ .iterate = true }) catch |err| @panic(
@@ -131,7 +126,7 @@ fn discoverCompileErrorProbes(b: *std.Build, layer_root: []const u8) []const Pro
 pub fn godotTests(b: *std.Build, options: Options) *std.Build.Step {
     const godot_tests = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path(b.fmt("{s}/tests.zig", .{options.layer_root})),
+            .root_source_file = options.godot_dir.path(b, "tests.zig"),
             .imports = &.{
                 .{ .name = "build_options", .module = options.build_options },
                 .{ .name = "bindings", .module = options.bindings },
@@ -145,8 +140,6 @@ pub fn godotTests(b: *std.Build, options: Options) *std.Build.Step {
     // Cross-target test binaries cannot always run on the host; still compile
     // and semantically analyze them for the requested target.
     run.skip_foreign_checks = true;
-    dependOnGenerated(&godot_tests.step, options);
-    dependOnGenerated(&run.step, options);
     return &run.step;
 }
 
@@ -157,8 +150,6 @@ pub fn bindingsTests(b: *std.Build, options: Options) *std.Build.Step {
     });
     const run = b.addRunArtifact(bindings_test);
     run.skip_foreign_checks = true;
-    dependOnGenerated(&bindings_test.step, options);
-    dependOnGenerated(&run.step, options);
     return &run.step;
 }
 
@@ -205,7 +196,7 @@ fn installLiveFixture(b: *std.Build, options: Options) ?LiveInstall {
     const live_lib = b.addLibrary(.{
         .name = "test_extension",
         .root_module = b.createModule(.{
-            .root_source_file = b.path(b.fmt("{s}/tests/live/entrypoint.zig", .{options.layer_root})),
+            .root_source_file = b.path(b.fmt("{s}/tests/live/entrypoint.zig", .{options.source_root})),
             .imports = &.{.{ .name = "godot", .module = options.godot }},
             .target = target,
             .optimize = options.optimize,

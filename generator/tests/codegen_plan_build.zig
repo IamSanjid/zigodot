@@ -97,7 +97,7 @@ test "builtin without an offsets entry plans as opaque from its catalog size" {
     const resolver = try TypeResolver.init(arena, schema, "f32", &.{"Vector2"});
     const catalog = try builtin_catalog.collect(arena, schema, .float_32);
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_32 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_32 },
         .output_dir = "out",
     };
 
@@ -144,7 +144,7 @@ test "build plans own and inherited class signals with Variant transport types" 
     const schema: Schema = .{ .classes = &classes, .global_enums = &global_enums };
     const resolver = try TypeResolver.init(arena, schema, "f32", &.{});
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_32 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_32 },
         .output_dir = "out",
     };
 
@@ -232,7 +232,7 @@ test "build plans own and inherited class constants, properties and enums" {
     const schema: Schema = .{ .classes = &classes };
     const resolver = try TypeResolver.init(arena, schema, "f32", &.{"String"});
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_32 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_32 },
         .output_dir = "out",
     };
 
@@ -308,7 +308,7 @@ test "planning fails closed on unknown singleton types" {
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_64);
     const api = try Api.init(arena, parsed.value, .float_64, catalog);
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_64 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_64 },
         .output_dir = "out",
     };
     try std.testing.expectError(error.UnknownSingletonType, build(arena, api, options));
@@ -454,7 +454,7 @@ test "build resolves layout, self-type, defaults, enum facts, imports and global
     const resolver = try TypeResolver.init(arena, parsed.value, "f32", &.{ "Vector2", "Vector3", "AABB" });
     const catalog = try builtin_catalog.collect(arena, parsed.value, .float_32);
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_32 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_32 },
         .output_dir = "out",
     };
 
@@ -582,7 +582,7 @@ test "build resolves native structures, singletons and utility signatures" {
     defer parsed.deinit();
     const resolver = try TypeResolver.init(arena, parsed.value, "f32", &.{});
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_32 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_32 },
         .output_dir = "out",
     };
 
@@ -721,7 +721,7 @@ test "build plans class shells, ordered wrappers, options and resolved class typ
     defer parsed.deinit();
     const resolver = try TypeResolver.init(arena, parsed.value, "f32", &.{ "String", "Vector2" });
     const options: Options = .{
-        .api = .{ .extension_api_json = "extension_api.json", .builtin_build_conf = .float_32 },
+        .api = .{ .extension_api_json = "extension_api.json", .build_configuration = .float_32 },
         .output_dir = "out",
     };
 

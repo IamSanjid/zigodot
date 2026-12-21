@@ -18,15 +18,20 @@ zig build template -Doutdir=/path/to/<godot-project>/zig -Dname=MyGame
 `-Doutdir` is required and must be empty or nonexistent. `-Dname` defaults to
 the outdir's directory name and becomes the package name and the snake_case
 identifier used by the entry symbol, `.gdextension`, and shared library name.
-`-Dlevel=default` keeps the example scaffold and test wiring; `-Dlevel=minimal`
-omits `src/example/`, `src/godot/tests/`, and `src/godot/tests.zig`.
+`-Dlevel=default` keeps the template's generic runtime scan/registration and test
+wiring; `-Dlevel=minimal` keeps bindgen/codegen/gen and the bundle install only
+and omits `src/godot/tests/` and `src/godot/tests.zig`. Both levels omit the
+package example `src/example/`: generated projects start from the template's own
+`src/entrypoint.zig`, and the default copy's single scan writes
+`src/runtime_classes.gen.zig` (empty until classes are added).
 
 The copy contains the durable trees (`build/`, `gd_interface/`, `generator/`,
-`src/`) and new root files (`README.md`, `build.zig`, `build.zig.zon`,
-`src/entrypoint.zig`, `.gitignore`, `.gitattributes`) with their own package
-name, fingerprint, and entry symbol. The generator writes no `.gdextension`:
-the generated `build.zig` renders and installs the descriptor at build time
-through `godot_build.addBundle`. Generated bindings and codegen are not copied;
+`src/`) except the package example, and new root files (`README.md`,
+`build.zig`, `build.zig.zon`, the template's `src/entrypoint.zig`, `.gitignore`,
+`.gitattributes`) with their own package name, fingerprint, and entry symbol.
+The generator writes no `.gdextension`: the generated `build.zig` renders and
+installs the descriptor at build time through `godot_build.addBundle`. Generated
+bindings, codegen, and the package example under `src/example/` are not copied;
 run `zig build gen` in the new project. The full contract is
 [build.md](build.md#project-generation).
 
@@ -52,9 +57,10 @@ repository builds the same way: the default prefix produces
 [build.md](build.md#options).
 
 If the generator cannot run, edit the checkout in place: rename `.name` in
-`build.zig.zon` with the fingerprint `zig build` suggests, and rename the entry
-symbol in `src/entrypoint.zig` and `.entry_symbol` in `build.zig`. Point the
-two scan configurations at your own modules, then install with
+`build.zig.zon` with the fingerprint `zig build` suggests, rename the entry
+symbol in `src/entrypoint.zig` and `.entry_symbol` in `build.zig`, drop or
+replace the package example under `src/example/`, point the two scan
+configurations at your own modules, and install with
 `zig build --prefix <bundle-root>`.
 
 The tree separates generated ABI bindings, generated codegen, and the
@@ -66,36 +72,45 @@ files. Layer rules and dependency direction are in
 
 ## Optional pieces
 
-The example scaffold and template self-tests are starting points, not
-requirements.
+The template self-tests are starting points, not requirements; the package
+example under `src/example/` is repository-only and is never copied into
+generated projects.
 
-- To keep the default scaffold but drop the self-tests, remove the
+- To keep the default template but drop the self-tests, remove the
   `build/tests.zig` import and its test steps, `-Dgodot_bin`, `src/godot/tests/`,
   `src/godot/bindings/tests.zig` with its `bindings.zig` hook, and `godot-test/`.
   Keep `src/godot/bindings/lazy.zig` (generated bindings import it) and
   `build/godot.zig` (`addBundle` is the bundle install path). See
   [build.md](build.md#tests).
-- Generated bindings and codegen trees are ignored and never edited; rebuild
-  them with `zig build gen`. Keep them ignored and generate first, or commit one
-  verified tree and regenerate on Godot upgrades. See
+- Generated bindings and codegen trees are ignored and never edited; a root
+  checkout's `zig build` generates cached staged trees on demand, while
+  `zig build gen` writes the source-tree outputs. The repository's package
+  example imports the gitignored scan namespaces, so a fresh checkout runs
+  `zig build scan` (or `zig build gen`) once before `zig build`. A generated
+  project copy runs `zig build gen` first; both template levels omit the package
+  example, and the default copy's one generic scan writes
+  `src/runtime_classes.gen.zig` (empty until classes are added), while
+  `minimal` has no scan. Or commit one verified tree and regenerate on Godot
+  upgrades. See
   [build.md](build.md#generated-output-policy-for-a-template-copy).
 
 ## Tests
 
 ```powershell
-zig build gen
+zig build scan
 zig build
 zig build test
 ```
 
-`zig build gen` runs bindgen, codegen, and the two example class-file scans.
-`zig build` needs that step on a fresh checkout and installs the bundle.
+`zig build` generates cached bindgen/codegen stages on demand and installs the
+bundle; run `zig build scan` (or `zig build gen`) once on a fresh checkout for
+the package example's class namespaces. `zig build gen` remains available
+for source-tree generation and the two example class-file scans.
 `zig build test` runs `test-godot` (hand-written tests plus generated-module
 analysis) and `test-bindings`. Optional live tests need a 4.8 executable:
 `zig build test-godot-live -Dgodot_bin=/path/to/godot`; cross-target binaries
 are analyzed but run only when the host can execute them. See
-[build.md](build.md#tests) and
-[build.md](build.md#live-godot-tests).
+[build.md](build.md#tests) and [build.md](build.md#live-godot-tests).
 
 ## Godot versions
 
@@ -111,8 +126,10 @@ Replace all three from the same Godot version, then run `zig build gen` and the
 tests. Generated output is not deleted automatically; remove the generated trees
 first while keeping the hand-written `bindings.zig`, `lazy.zig`, `tests.zig`,
 and builtin files. Set `compatibility_minimum` and the entrypoint version check
-to the version you ship. The bundled JSON is 4.8 beta2 while the runtime ABI is
-tested against 4.7+, so 4.8-only APIs require a 4.8 runtime. See
+to the version you ship. The bundled JSON is Godot 4.8 stable (4.8.0) while the
+runtime ABI is developed and tested against Godot 4.7 through 4.8 (the policy
+accepts that range and warns outside it), so 4.8-only APIs require a 4.8
+runtime. See
 [build.md](build.md#godot-version-updates).
 
 ## Using only raw bindings
@@ -124,22 +141,34 @@ dispatcher and allocator caveats.
 
 ## Class-file scanning
 
-Two optional class-file scans run in `zig build gen`; `zig build scan` runs
-them alone. Both write file-stem aliases for `src` files containing
+An advanced pattern-scanning example in this repository checkout runs two
+optional class-file scans in `zig build gen`; `zig build scan` runs them alone.
+The scanner accepts glob patterns and ignores, so a project can extend it with
+its own patterns: one scan collects runtime classes while excluding
+editor/plugin naming, and a second selects editor helpers and plugins by
+file-name pattern. Both write file-stem aliases for `src` files containing
 `pub const Extends =`:
 
 - Runtime scan writes `src/example.runtime.gen.zig`: patterns `**/*.zig`;
   ignores `godot/**`, `**/*.gen.zig`, `*Editor*.zig`, `*Plugin.zig`.
 - Editor scan writes `src/example.editor.gen.zig`: patterns
-  `example/*Editor*.zig` and `example/*Plugin.zig`; ignores `godot/**` and
+  `example/*Editor*.zig` and `example/*Plugin*.zig`; ignores `godot/**` and
   `**/*.gen.zig`.
+
+The split is file-name based, not directory based: editor-only package example
+classes live in the flat `src/example/` directory alongside the runtime classes.
 
 `src/entrypoint.zig` registers them separately: `example_runtime` through
 `addClasses`, `example_editor` helper classes through `addEditorClasses`, and
 its editor plugin through `addEditorPluginClasses`. The `godot/**` ignore exists
-because codegen classes also declare `Extends`. The scans are example wiring in
-`build.zig`; class naming, `ClassOptions.depth`, and group registration are in
-[registration.md](registration.md#scanned-class-groups).
+because codegen classes also declare `Extends`. The scans are package example
+wiring in `build.zig`; class naming, `ClassOptions.depth`, and group registration
+are in [registration.md](registration.md#scanned-class-groups).
+
+Generated projects never copy `src/example/`: the default template configures
+one generic runtime scan writing `src/runtime_classes.gen.zig` over the
+generated project's `src/` (ignoring `godot/**` and `**/*.gen.zig`); the module
+is empty until the project adds classes. The minimal template has no scan.
 
 ## Limits worth knowing
 

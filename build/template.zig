@@ -4,8 +4,8 @@ pub const Options = struct {
     template_manifest: []const u8 = "./build.zig.zon",
     outdir: ?[]const u8 = null,
     /// Project-specific paths to omit from the copy. The generic template
-    /// helper always skips only the root entrypoint; scaffold-specific paths
-    /// belong to the caller's build.zig.
+    /// helper always skips the root entrypoint and the package example; other
+    /// scaffold-specific paths belong to the caller's build.zig.
     extra_ignores: []const []const u8 = &.{},
     optimize: std.lang.Optimize = .debug,
 };
@@ -72,6 +72,7 @@ pub fn gen(b: *std.Build, options: Options) *std.Build.Step {
     run.addArgs(options.extra_ignores);
     // some default extra ingores
     run.addArg("src/entrypoint.zig");
+    run.addArg("src/example/");
     // user provided extra_ignores
     run.addPassthruArgs();
 

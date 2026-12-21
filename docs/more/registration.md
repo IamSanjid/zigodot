@@ -161,9 +161,12 @@ try registry.addClasses(
 );
 ```
 
-The example runs two scans: `example_runtime` registers through `addClasses`,
-`example_editor` registers helpers through `addEditorClasses`, and the plugin
-through `addEditorPluginClasses` ([Editor-only classes](#editor-only-classes)).
+The package example runs two scans as an advanced pattern-scanning example: one
+collects runtime classes while excluding editor/plugin naming, and one selects
+the editor helpers and plugins by file-name pattern. `example_runtime`
+registers through `addClasses`, `example_editor` registers helpers through
+`addEditorClasses`, and the plugin through `addEditorPluginClasses`
+([Editor-only classes](#editor-only-classes)).
 
 Separate generated modules let groups use different `ClassOptions`, allocators,
 or registration levels:

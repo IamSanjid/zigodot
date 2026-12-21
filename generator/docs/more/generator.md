@@ -276,22 +276,45 @@ reference line per inherited declaration.
 
 ## Build integration
 
-`build/generator.zig` owns `buildGenerator`, `runBindgen`, `runCodegen`,
-`buildTestsAndRun` and `buildAndRunGeneratedTreeCheck`.
+`build/generator.zig` owns the generator-focused helpers: `buildGenerator`,
+`runBindgen`, `runCodegen`, `stageBindgenLayer`, `stageCodegenLayer`,
+`buildTestsAndRun`, and `buildAndRunGeneratedTreeCheck`. It does not create,
+name, publish, or gate project modules or steps; the project's `build.zig`
+creates the `godot`/`bindings`/`naming`/`build_options` modules from the
+staged trees and owns its step graph. Layer roots are `LazyPath`s, so staging
+accepts package, caller-root, and dependency paths. Package-owned paths are
+options, not helper-relative literals: the generator entry, generator tests,
+and generated-tree check take their source `LazyPath`, and each backend's
+options supply its custom/template tree root. The helper passes that root with
+`--custom-root=` and declares every file under the tree as a content-tracked
+input, as it does for both `LazyPath` JSON inputs, so edits invalidate cached
+runs. Each backend has one run builder taking its backend options and a
+`RunOptions`: `output = .source_tree` passes a plain `--output-dir=` argument,
+`output = .declared_dir` uses `addOutputDirectoryArg2` and returns the
+declared output directory; `stdio = .inherit` inherits stdio and passes extra
+CLI arguments, while `stdio = .silent` passes `--silent` and leaves the
+step cacheable. Runs, generator tests, the generated-tree check, and the
+class-file scanner take an explicit optional `cwd`; null leaves the build
+default. The stage helpers copy each configured layer root's durable files
+(excluding generator-owned units) and overlay the cached generated output.
 The import-graph layer check is a local maintainer tool, not a build step:
 from the repository root, run `zig run .notes/layer-check/layer_check.zig`
 manually. It walks `generator/` at runtime (untracked by the build graph, so
 a test could pass from cache after an untracked edit); its matrix lives in
 `.notes/layer-check/layers_scan.zig`.
-The run helpers return their starting `*std.Build.Step.Run` and do not take or
-mutate top-level steps. The requestable `codegen` step runs codegen only; the
-test steps depend on both runs because they compile both generated trees.
-`gen` attaches both runs directly: the backends write disjoint output subtrees
-and take separate run locks, so they execute concurrently, and the
-generated-tree check follows both.
+The run helpers return a `RunResult` holding the `*std.Build.Step.Run` and any
+declared output directory; they do not take or mutate top-level steps. The
+requestable `codegen` step runs codegen only; `test-godot` and `test-bindings`
+compile the staged trees, so they depend on the cached declared-dir runs rather
+than the source-tree steps, and `test-godot` roots its test module at the staged
+`tests.zig`. `gen` attaches both source-tree runs directly: the backends write
+disjoint output subtrees and take separate run locks, so they execute
+concurrently, and the generated-tree check follows both.
 
-Generator run steps use inherited stdio so stderr diagnostics are not build
-failures; only a non-zero exit code fails the step.
+Source-tree run steps use inherited stdio so stderr diagnostics are not build
+failures; only a non-zero exit code fails the step. Declared-output run steps
+use the declared output-directory protocol with `--silent`, so non-error
+diagnostic logging is disabled and the build treats them as cacheable.
 
 ### Output ownership
 
