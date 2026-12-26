@@ -531,8 +531,8 @@ Every instantiable class registered through `Registry` supports editor hot
 reload: `Registry` installs a `recreate_instance_func` built by
 `godot.registration.RecreateInstance`. The descriptor must set
 `reloadable = true`; `build/godot.zig`'s `addBundle` does by default
-(`BundleOptions.reloadable`, overridable in the root `build.zig`; a generated
-project exposes `-Dreloadable`). Reloading exists only in editor builds, and the
+(`BundleOptions.reloadable`, overridable in `build.zig`; generated projects
+use the default). Reloading exists only in editor builds, and the
 engine disables it for an extension when a class with a creation callback has no
 recreate callback. An abstract class installs neither callback, so it has no
 instance to reload.

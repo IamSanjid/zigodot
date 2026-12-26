@@ -3,16 +3,16 @@
     .version = "0.0.1",
     .dependencies = .{
         .translate_c = .{
-            .url = "git+https://github.com/IamSanjid/translate-c.git#5420cb2eb99669345f3f9d6627d4be874b5729fe",
-            .hash = "translate_c-3.0.0-dev.5-Q_BUWsBrBwC38DFiB2sIkFnS10dQpnsBPRav3ggw8sdW",
+            .url = "git+https://github.com/IamSanjid/translate-c.git#dbd2adb7401a3a203c246f3f82baf7d228e9664b",
+            .hash = "translate_c-3.0.0-dev.5-Q_BUWsBrBwBX_oEladn-_bAC2b8f_5MJ_pBWbUUPjyoY",
         },
         .casez = .{
             .url = "git+https://github.com/IamSanjid/casez.git#3b12384330dfd56811b31caaf0561e395ae1ace2",
             .hash = "casez-0.0.1-aTb4Gn-PAADH8-nneQBrK6WUyax6clznmmOzAW_A8VEW",
         },
         .zlob = .{
-            .url = "git+https://github.com/IamSanjid/zlob.git?ref=zig-master#105d322eb2317cb35ac48aaccfc7292ff70bf586",
-            .hash = "zlob-1.8.3-zzE2lcZtDACGb-rSqke1xbkW4SzIdA2aCMiJQ7bViOjo",
+            .url = "git+https://github.com/IamSanjid/zlob.git?ref=zig-master#34dbab66ababae282855d7b834149509105b86fc",
+            .hash = "zlob-1.8.4-zzE2lTJVDAD9F2T7sah0djHdS5CR2L-QbyiRduBkzRg_",
         },
     },
     .minimum_zig_version = "0.18.0-dev.1930+b81c05664",

@@ -55,8 +55,8 @@ with the PDB beside it) or `lib/` otherwise (macOS, Linux, wasm32). `<name>` is
 the generated library name, and the descriptor's `[libraries]` paths are
 relative to its own directory, so the bundle can be moved intact. This
 repository builds the same way: the default prefix produces
-`zig-out/zigodot.gdextension` and `zig-out/bin/zigodot.dll` (or
-`zig-out/lib/libzigodot.so`/`.dylib`). Other build options are in
+`zig-out/zigodot_example.gdextension` and `zig-out/bin/zigodot_example.dll`
+(or `zig-out/lib/libzigodot_example.so`/`.dylib`). Other build options are in
 [build.md](build.md#options).
 
 If the generator cannot run, edit the checkout in place: rename `.name` in
@@ -174,6 +174,13 @@ one generic runtime scan writing `src/runtime_classes.gen.zig` over the
 generated project's `src/` (ignoring `godot/**` and `**/*.gen.zig`); the module
 is empty until the project adds classes. The minimal template has no scan.
 
+When calling `class_files.scanAndGenerate` from another package, pass
+`.dependency = <zigodot dependency>` so the helper resolves `zlob` and the
+scanner source from the package (the package publishes `zlob` as
+`dep.module("zlob")`); `null` only works in a root build that has the package's
+build helpers (this checkout or a generated copy). See
+[Using as a package dependency](build.md#using-as-a-package-dependency).
+
 ## Limits worth knowing
 
 - Only the optional live tests run the extension in Godot; inspector rendering
@@ -206,11 +213,12 @@ is empty until the project adds classes. The minimal template has no scan.
 
 ## Building and template work
 
-- [build.md](build.md) - steps, build options, the `addBundle` bundle and
-  descriptor install layout (Zig's standard `--prefix`), generated-output and
-  test layout (including the `test-compile-errors` probes), the optional live
-  Godot tests, Godot version updates, and the `zig build template`
-  project-generation step.
+- [build.md](build.md) - steps, build options, using the package as a
+  dependency (`godot`, `godot-bindings`, and the published `zlob` module), the
+  `addBundle` bundle and descriptor install layout (Zig's standard `--prefix`),
+  generated-output and test layout (including the `test-compile-errors`
+  probes), the optional live Godot tests, Godot version updates, and the
+  `zig build template` project-generation step.
 - [bindings-only.md](bindings-only.md) - using the raw ABI bindings without the
   hand-written layer.
 - [architecture.md](architecture.md) - dependency direction, repository layout,

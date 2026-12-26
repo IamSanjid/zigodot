@@ -36,17 +36,22 @@ build contract.
   generator, `runBindgen`/`runCodegen` in source-tree and declared-dir modes,
   content-tracked JSON/custom-root inputs, durable-only layer staging
   (`stageBindgenLayer`/`stageCodegenLayer`), generator tests, and the
-  generated-tree check. Its paths, custom roots, `cwd`, and JSON inputs are
-  caller-supplied `LazyPath`s and strings; it creates no project modules or
-  named steps and publishes no handles.
+  generated-tree check. Layer roots are package-relative `[]const u8` strings
+  resolved against `b.root()`, and custom roots are fixed per backend
+  (`generator/bindgen/custom`, `generator/codegen/custom`), also resolved
+  against `b.root()`; `cwd` and JSON inputs are caller-supplied `LazyPath`s.
+  It creates no project modules or named steps and publishes no handles.
 - Repository-only steps stay behind root-package gates (`b.package.isRoot()`
-  in `build.zig`): every package build registers the `godot`, `godot-bindings`,
-  `naming`, and `build_options` modules and the generator/staging steps they
-  depend on; repository builds additionally own the source-tree
-  `bindgen`/`codegen`/`gen` runs and generated-tree check, `scan`, `template`,
-  the example library/install, and the `test-*` steps. Generated projects and
-  other consumers wire their own `build.zig` and call the exported helpers
-  directly.
+  in `build.zig`): every package build registers the `godot` and
+  `godot-bindings` modules with `b.addModule`, creates the private `naming` and
+  `build_options` modules with `b.createModule`/`addOptions().createModule()`,
+  publishes `zlob` on the package module table via
+  `b.package.modules.put(b.graph.arena, "zlob", zlob)`, and sets up the
+  generator/staging steps they depend on; repository builds additionally own
+  the source-tree `bindgen`/`codegen`/`gen` runs and generated-tree check,
+  `scan`, `template`, the example library/install, and the `test-*` steps.
+  Generated projects and other consumers wire their own `build.zig` and call
+  the exported helpers directly.
 - A template copy includes the durable generator inputs and layer sources but
   not generated output; a generated project's `build.zig` uses the source-tree
   route, so `zig build gen` produces the sources in the copy. `build.zig.zon`
@@ -301,9 +306,9 @@ pub const BundleOptions = struct {
     entry_symbol: []const u8,       // written as the descriptor's entry_symbol
     compatibility_minimum: []const u8 = "4.7.2",
     reloadable: bool = true,
+    descriptor_name: ?[]const u8 = null,           // defaults to the library name
     dest_dir: std.Build.Step.InstallArtifact.Options.Dir = .default,
     descriptor_dir: ?std.Build.InstallDir = .prefix, // null: install no descriptor
-    descriptor_name: ?[]const u8 = null,           // defaults to the library name
 };
 
 pub fn addBundle(b: *std.Build, library: *std.Build.Step.Compile, options: BundleOptions) *std.Build.Step;
@@ -327,9 +332,12 @@ pub fn addBundle(b: *std.Build, library: *std.Build.Step.Compile, options: Bundl
   lives elsewhere, and bare file names when they share a directory. Both
   destinations are relative to the prefix.
 - `addBundle` returns the step to attach; it does not attach it itself. The
-  caller uses `b.getInstallStep().dependOn(bundle)`, and the returned step
-  depends on the library install, so the single dependency installs both files.
-  A non-dynamic library panics.
+  caller uses `b.getInstallStep().dependOn(bundle)`. When both are enabled the
+  returned descriptor step depends on the library install, so the single
+  dependency installs both files. With `descriptor_dir = null` it returns the
+  library-install step (no descriptor), and with `dest_dir = .disabled` it
+  returns the library-install step that installs nothing. A non-dynamic library
+  panics.
 
 No project `-Dinstall_dir` exists: the default install location is Zig's
 standard `--prefix` (`zig-out` by default), and `BundleOptions.dest_dir` and
@@ -400,9 +408,40 @@ b.step("run-project", "Run the project headlessly").dependOn(run.step());
 Attach the run step to any `b.step(...)`; `headless = false` launches the
 project normally, and `editor = true` opens it in the editor. The helper does
 not yet model export subcommands, but `extra_args` passes them through
-unchanged. The root `build.zig`, both template `build.zig`s, and the
-`test-godot-live*` steps are callers of `addBundle`/`addRun`; generated projects
-choose the bundle root with `--prefix`.
+unchanged. The root `build.zig` and both template `build.zig`s call
+`addBundle`; the `test-godot-live*` steps call `addRun` and install their live
+library with direct `addInstallArtifact` overrides rather than `addBundle`.
+Generated projects choose the bundle root with `--prefix`.
+
+## Using as a package dependency
+
+A consumer's `build.zig` resolves the package and imports its modules:
+
+```zig
+const zigodot_dep = b.dependency("zigodot", .{
+    .target = target,
+    .optimize = optimize,
+});
+const godot = zigodot_dep.module("godot");
+// zigodot_dep.module("godot-bindings") is also available.
+```
+
+The package build registers the `godot` and `godot-bindings` modules with
+`b.addModule` and publishes its resolved `zlob` module on the package module
+table, so `zigodot_dep.module("zlob")` works without declaring `zlob` in the
+consumer's manifest. Repository-only steps (`gen`, `scan`, `template`, the
+example library/install, and the `test-*` steps) are behind
+`b.package.isRoot()` and are not defined in a consumer build.
+
+`godot_build.addBundle` needs no dependency handle: it uses only `std` and the
+embedded descriptor template. `class_files.scanAndGenerate` and
+`template.gen` take an optional `.dependency = zigodot_dep` field; with it they
+resolve `zlob` and the tool source from the dependency. With `null` they
+resolve those assets in the calling root build (this checkout or a generated
+copy); from another package `build/dependency.zig` panics with an actionable
+message. `template.gen` also resolves `casez` from the calling build
+(`b.dependency("casez", .{})`), so a consumer that calls it must declare
+`casez` in its own manifest.
 
 ## Options
 
@@ -428,8 +467,10 @@ choose the bundle root with `--prefix`.
 
 The extension bundle installs at Zig's standard install prefix, not a project
 option; pass `zig build --prefix <dir>` to choose it (see
-[Reusing `build/godot.zig`](#reusing-buildgodotzig)). A generated project also
-exposes `-Dcompatibility_minimum` and `-Dreloadable` for its descriptor.
+[Reusing `build/godot.zig`](#reusing-buildgodotzig)). The root `build.zig` and
+generated projects call `addBundle` with the defaults
+(`compatibility_minimum = "4.7.2"`, `reloadable = true`); edit `build.zig` to
+change them.
 
 The generator runs declare both JSON inputs and every file under the configured custom and
 template roots as content-tracked inputs and pass each backend custom root with
@@ -541,9 +582,9 @@ never deletes hand-written files. When changing versions, remove the generated
 subtrees first while preserving `src/bindings/bindings.zig`, `lazy.zig`,
 `tests.zig`, and the hand-written builtin files, then regenerate. Update the
 descriptor's `compatibility_minimum` and the entrypoint version check together
-with the inputs you actually ship:
-the root `build.zig` calls `addBundle` with the defaults (`4.7.2`, reloadable)
-and a generated project exposes `-Dcompatibility_minimum`/`-Dreloadable`.
+with the inputs you actually ship: the root `build.zig` and generated projects
+call `addBundle` with the defaults (`4.7.2`, reloadable), so edit `build.zig`
+to change them.
 
 The bundled `extension_api.json` identifies itself as Godot 4.8 stable
 (4.8.0); the runtime ABI is developed and tested against Godot 4.7 through 4.8
@@ -608,10 +649,11 @@ Options:
 | `-Dlevel` | no | `default` (default) keeps the template's generic runtime scan/registration and test wiring; `minimal` keeps bindgen/codegen/gen and the bundle install only and also omits the generated project's `src/godot/tests/` and `src/godot/tests.zig`, supplied by this repository's `build.zig` as source-side `src/tests/` and `src/tests.zig` `extra_ignores`. Both levels never copy the package example `example/` (it is outside the copied trees). |
 
 Descriptor placement is not a template option: the generated project passes
-its library to `addBundle` and exposes `-Dcompatibility_minimum` (default
-`4.7.2`) and `-Dreloadable` (default `true`) in its own `build.zig`, and the
-bundle root is Zig's standard `--prefix`. There is no `-Dinstall_dir`,
-`-Dgdextension_dir`, descriptor-path, or outdir-parent flag.
+its library to `addBundle` with the defaults
+(`compatibility_minimum = "4.7.2"`, `reloadable = true`) in its own
+`build.zig`; edit that `build.zig` to change them. The bundle root is Zig's
+standard `--prefix`. There is no `-Dinstall_dir`, `-Dgdextension_dir`,
+descriptor-path, or outdir-parent flag.
 
 Behavior:
 

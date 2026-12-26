@@ -280,15 +280,17 @@ reference line per inherited declaration.
 `runBindgen`, `runCodegen`, `stageBindgenLayer`, `stageCodegenLayer`,
 `buildTestsAndRun`, and `buildAndRunGeneratedTreeCheck`. It does not create,
 name, publish, or gate project modules or steps; the project's `build.zig`
-creates the `godot`/`bindings`/`naming`/`build_options` modules from the
-staged trees and owns its step graph. Layer roots are `LazyPath`s, so staging
-accepts package, caller-root, and dependency paths. Package-owned paths are
-options, not helper-relative literals: the generator entry, generator tests,
-and generated-tree check take their source `LazyPath`, and each backend's
-options supply its custom/template tree root. The helper passes that root with
-`--custom-root=` and declares every file under the tree as a content-tracked
-input, as it does for both `LazyPath` JSON inputs, so edits invalidate cached
-runs. Each backend has one run builder taking its backend options and a
+creates the `godot`/`godot-bindings`/`naming`/`build_options` modules (with
+`godot` and `godot-bindings` rooted in the staged trees) and owns its step
+graph. Layer roots are package-relative strings resolved against `b.root()`,
+so staging resolves inside the calling package (including a dependency's own
+build). Package-owned source paths are options, not helper-relative literals: the generator entry,
+generator tests, and generated-tree check take their source `LazyPath`, while
+each backend's custom root is fixed under `generator/<backend>/custom` and
+resolved against `b.root()`. The helper passes that root with `--custom-root=`
+and declares every file under the tree as a content-tracked input, as it does
+for both `LazyPath` JSON inputs, so edits invalidate cached runs. Each backend
+has one run builder taking its backend options and a
 `RunOptions`: `output = .source_tree` passes a plain `--output-dir=` argument,
 `output = .declared_dir` uses `addOutputDirectoryArg2` and returns the
 declared output directory; `stdio = .inherit` inherits stdio and passes extra

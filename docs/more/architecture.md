@@ -55,6 +55,7 @@ build/                    build helpers and template support
   generator.zig           bindgen/codegen build wiring
   tests.zig               test actions and live fixture installs
   class_files.zig         optional class-file scan wiring
+  dependency.zig          shared zlob/tool asset resolution for cross-package helpers
   template.zig            template step wiring
   templates/              template assets (root files, levels, descriptor)
   tools/                  class-file scanner and template generator
@@ -171,7 +172,7 @@ The repository is a clone-first template, so keep these categories explicit:
 
 | Category | Files | Copy behavior |
 |---|---|---|
-| durable support | `src/` hand-written core files (written as `src/godot/` in a new-layout copy; a legacy checkout's `src/godot/` is copied as-is), `build/` (helpers and template assets, including `build/templates/.gdextension`), `generator/`, `gd_interface/`, durable docs | Copied by `zig build template` (docs stay in the template repository). The copy's `.gitignore` is the template's own, written for the `src/godot` layout. A generated copy renders its own descriptor from the copied `build/templates/.gdextension`; project generation writes no `.gdextension`. |
+| durable support | `src/` hand-written core files (written as `src/godot/` in a new-layout copy; a legacy checkout's `src/godot/` is copied as-is), `build/` (helpers and template assets, including `build/templates/.gdextension` and `build/templates/.gitignore`, the template's own ignore file written to the copy), `generator/`, `gd_interface/`, durable docs | Copied by `zig build template` (docs stay in the template repository). The copy's `.gitignore` is the template's own, written for the `src/godot` layout. A generated copy renders its own descriptor from the copied `build/templates/.gdextension`; project generation writes no `.gdextension`. |
 | package example | `example/entrypoint.zig`, `example/`, the example scan wiring in `build.zig`, `example/runtime.gen.zig`, `example/editor.gen.zig` | Never copied: `example/` is outside the copied trees at every level, and the generated project's `src/entrypoint.zig` is the template's own entrypoint. A generated project gets the template's starting scaffold; the default template's generic runtime scan writes `src/runtime_classes.gen.zig` (empty until classes are added), while `-Dlevel=minimal` keeps bindgen/codegen/gen and the bundle install only. |
 | generated output | bindgen/codegen subtrees, `*.gen.zig` modules | Never edit; not copied, regenerate with `zig build gen` in the copy. |
 
@@ -199,26 +200,30 @@ policy.
 |---|---|---|
 | `build.zig` (root) | the `build/` helpers, `generator/` | Project build graph: options, step names/dependencies, the dynamic library, `addBundle`, the example class-file scans, test steps, and the template step. Project code, not a reusable helper. |
 | `build/generator.zig` | `std`, `generator/cli/api_options.zig`, `generator/model/build_configuration.zig` | Bindgen/codegen wiring: builds the host generator, runs bindgen/codegen, runs the generator tests and generated-tree manifest check. |
-| `build/class_files.zig` | `std`, `build/dependency.zig` | Optional class-file scan: one generated class-namespace module per call, selected by `patterns` and `ignores` globs. |
-| `build/dependency.zig` | `std` | Shared asset resolution for build helpers called from another package: the `zlob` module and package-relative file paths. |
+| `build/class_files.zig` | `std`, `build/dependency.zig` | Optional class-file scan: one generated class-namespace module per call, selected by `patterns` and `ignores` globs; resolves `zlob` and the scanner source through `build/dependency.zig` (optional `dependency` field). |
+| `build/dependency.zig` | `std` | Shared asset resolution for build helpers called from another package: the `zlob` module and package-root file paths (`dep.path(sub_path)` or `b.path(sub_path)`). |
 | `build/tests.zig` | `std`, `build/godot.zig` | Builds the test actions: the `test-godot` unit tests, `test-bindings`, compile-error probes, and the live fixture installs/runs. |
 | `build/godot.zig` | `std` | Reusable GDExtension and Godot-process helpers: `addRun` (a Godot process step, `RunOrFail`) and `addBundle` (dynamic library install plus descriptor render/install). |
-| `build/template.zig` | `std`, `build/dependency.zig`, `build/tools/template_gen.zig` | Template step wiring: embeds the template assets and `.gitignore`/`.gitattributes`, builds the host generator, and forwards outdir/name/level/extra ignores. |
+| `build/template.zig` | `std`, `build/dependency.zig`, `build/tools/template_gen.zig` | Template step wiring: embeds the template assets and `.gitignore`/`.gitattributes`, builds the host generator, resolves `zlob` and the generator source through `build/dependency.zig`, and forwards outdir/name/level/extra ignores. |
 | `build/tools/template_gen.zig` | `std`, `builtin`, `casez`, `zlob`, generated `options`/`templates` modules | Host template generator: copies the durable subtrees under the ignore filter, writes the root project files, and substitutes placeholders. |
 | `build/tools/class_files_scan_and_gen.zig` | `std`, `zlob` | Class-file scanner implementation used by `build/class_files.zig`. |
 
 Descriptor ownership is one-way: `addBundle` renders
 `build/templates/.gdextension` at configure time, substituting
 `${EntrySymbol}`, `${CompatibilityMinimum}`, `${Reloadable}`,
-`${LibraryName}`, and the `${BinDir}`/`${LibDir}` path prefixes, and installs it
-as `<LibraryName>.gdextension` at `descriptor_dir` (the install-prefix root by
-default). The dynamic library uses `addInstallArtifact` with
-`BundleOptions.dest_dir`, `bin/` on Windows (DLL and PDB) and `lib/` otherwise
-(macOS, Linux, wasm32) by default; the rendered prefixes follow both
-destinations. The descriptor is build output: the root `build.zig` and both
-template `build.zig`s call `addBundle`, and the template helpers never write a
-`.gdextension`. No project `-Dinstall_dir` exists; the bundle root is Zig's
-standard `zig build --prefix`.
+`${LibraryName}`, and the `${BinDir}`/`${LibDir}` path prefixes. The descriptor
+installs as `<descriptor_name>.gdextension`, with `descriptor_name` defaulting
+to the library name, at `descriptor_dir` (the install-prefix root by default);
+`${LibraryName}` and the `[libraries]` entries always reference the library.
+`descriptor_dir = null` installs no descriptor. The dynamic library uses
+`addInstallArtifact` with `BundleOptions.dest_dir`: `bin/` on Windows (DLL and
+PDB) and `lib/` otherwise (macOS, Linux, wasm32) by default, while `.disabled`
+installs neither library nor descriptor. `BundleOptions.dest_dir` and
+`descriptor_dir` are the install overrides, and the rendered
+`${BinDir}`/`${LibDir}` prefixes follow both destinations. The descriptor is
+build output: the root `build.zig` and both template `build.zig`s call
+`addBundle`, and the template helpers never write a `.gdextension`. No project
+`-Dinstall_dir` exists; the bundle root is Zig's standard `zig build --prefix`.
 
 ## Errors and allocation
 

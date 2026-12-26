@@ -825,13 +825,24 @@ opt-in through `ClassOptions.auto_property_cleanup` or a manual
 - The build helpers are host-side project code: `build/godot.zig` owns the
   reusable `addBundle` (dynamic library install plus descriptor rendering and
   installation from `build/templates/.gdextension`) and `addRun` helpers, and
-  the root and template `build.zig`s are their consumers. The template
+  the root and template `build.zig`s are their consumers. `addBundle` installs
+  the descriptor as `<descriptor_name>.gdextension` (`descriptor_name` defaults
+  to the library name); `descriptor_dir = null` installs no descriptor, and
+  `dest_dir = .disabled` installs neither library nor descriptor. The library
+  defaults to `bin/` on Windows (with its PDB) or `lib/` otherwise, including
+  macOS, Linux, and wasm32. `BundleOptions.dest_dir` and `descriptor_dir` are
+  the programmatic install overrides, and `descriptor_name` sets the descriptor
+  file stem; the prefix itself is Zig's standard `--prefix`. There is no
+  `-Dinstall_dir` option. The template
   generator (`build/template.zig` plus `build/tools/template_gen.zig`) writes
   root project files only, never a `.gdextension`; the descriptor is build
-  output, with the library in `bin/` on Windows (with its PDB) or `lib/`
-  otherwise, including macOS, Linux, and wasm32. `BundleOptions.dest_dir` and
-  `descriptor_dir` are the programmatic install overrides; the prefix itself is
-  Zig's standard `--prefix`. There is no `-Dinstall_dir` option.
+  output.
+- Package consumers resolve the `godot` and `godot-bindings` modules plus the
+  published `zlob` module through the dependency handle.
+  `class_files.scanAndGenerate` and `template.gen` take an optional
+  `.dependency` for cross-package calls (null resolves in the calling root
+  build, this checkout or a copy, and panics from another package);
+  `template.gen` also resolves `casez` from the calling build.
 - Generated bindings do not depend on annotations or registration.
 - Engine entry points resolve lazily through the hand-written
   `src/bindings/lazy.zig`: atomic acquire/release caches for class method
